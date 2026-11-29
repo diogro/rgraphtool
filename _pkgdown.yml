@@ -58,6 +58,7 @@ reference:
   - uncertain_block_state
   - dynamics_block_state
   - latent_closure_block_state
+  - sample_block_factor
 - title: Inference
   contents:
   - minimize_blockmodel_dl

@@ -1,3 +1,25 @@
+# rgraphtool 0.6.0
+
+* New `sample_block_factor()`: posterior sampling of a nested block-factor
+  model, a Gaussian model of the rows of a residual matrix with no graph.
+  Items share latent block factors, and block factors share factors at
+  higher levels. Item correlations are `lambda_i lambda_j Theta[b_i, b_j]`,
+  where `Theta` is itself block-factor structured, so anti-correlated
+  blocks and core-periphery structure are modelled, not just assortative
+  blocks.
+  * Loadings are uniform on a grid and integrated out by the sampler, and
+    every level takes the nonparametric partition prior. Nothing is
+    thresholded, and the number of blocks is sampled.
+  * Items with no shared factor stay singletons: on noise, every item.
+  * The sampler is a partially collapsed Gibbs sweep with pair moves above
+    the items and merge-split moves at every level. It matches the
+    enumerated posterior of small problems with one and two levels, and
+    merge-split above the items leaves the sampled posterior unchanged.
+  * Memory is O((N + B) df). No N x N or B x B matrix is formed.
+* `block_factor_labels()` reads labels per level, and
+  `block_factor_robustness()` measures module robustness between
+  independent chains.
+
 # rgraphtool 0.5.6
 
 * `plot_hierarchy()` can mark the groups of one hierarchy level with arcs
