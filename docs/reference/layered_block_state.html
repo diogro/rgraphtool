@@ -5,7 +5,7 @@
       fontURL: "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/output/chtml/fonts/woff-v2"
     }
   };
-</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Flat and nested layered stochastic block models — layered_block_state"><meta name="description" content="Construct, evaluate, and infer flat and hierarchical (nested) layered
+</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Flat and nested layered stochastic block models — layered_block_state"><meta name="description" content="Construct, evaluate, and infer flat and hierarchical (nested) layered
 stochastic block models (Peixoto 2015), supporting both the conditionally
 independent layers model (independent = TRUE) and the discrete
 edge-covariate model (independent = FALSE)."><meta property="og:description" content="Construct, evaluate, and infer flat and hierarchical (nested) layered
@@ -19,7 +19,7 @@ edge-covariate model (independent = FALSE)."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -27,7 +27,8 @@ edge-covariate model (independent = FALSE)."></head><body>
     </button>
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
-      <ul class="navbar-nav me-auto"><li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+      <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../articles/blockmodels-and-hierarchy.html">Get started</a></li>
+<li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><hr class="dropdown-divider"></li>
@@ -80,23 +81,24 @@ edge-covariate model (<code>independent = FALSE</code>).</p>
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">layered_block_state</span><span class="op">(</span><span class="va">graph</span>, <span class="va">layers</span>, independent <span class="op">=</span> <span class="cn">TRUE</span>, blocks <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
-<span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span><span class="op">)</span></span>
-<span><span class="fu">layered_description_length</span><span class="op">(</span><span class="va">state</span>, lmemb <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
+<span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span>, present <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
+<span><span class="fu">layered_description_length</span><span class="op">(</span><span class="va">state</span>, lmemb <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/NULL.html" class="external-link">is.null</a></span><span class="op">(</span><span class="va">state</span><span class="op">$</span><span class="va">present</span><span class="op">)</span>,</span>
+<span>  degree_prior <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="fu">minimize_layered_blockmodel_dl</span><span class="op">(</span><span class="va">graph</span>, <span class="va">layers</span>, independent <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
 <span>  B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>, refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span>,</span>
-<span>  nthreads <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
+<span>  nthreads <span class="op">=</span> <span class="cn">NULL</span>, present <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="fu">nested_layered_block_state</span><span class="op">(</span><span class="va">graph</span>, <span class="va">layers</span>, independent <span class="op">=</span> <span class="cn">TRUE</span>, levels <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
-<span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span><span class="op">)</span></span>
+<span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span>, present <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="fu">nested_layered_level_entropy</span><span class="op">(</span><span class="va">state</span>, degree_prior <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="fu">nested_layered_description_length</span><span class="op">(</span><span class="va">state</span>, degree_prior <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="fu">minimize_nested_layered_blockmodel_dl</span><span class="op">(</span><span class="va">graph</span>, <span class="va">layers</span>, independent <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
 <span>  B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>, refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span>,</span>
-<span>  nthreads <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
+<span>  nthreads <span class="op">=</span> <span class="cn">NULL</span>, present <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -139,7 +141,9 @@ edge-covariate model (<code>independent = FALSE</code>).</p>
 
   <dt id="arg-lmemb">lmemb<a class="anchor" aria-label="anchor" href="#arg-lmemb"></a></dt>
 <dd><p>Whether to include the layer-membership description length term
-  (applicable when <code>independent = TRUE</code>).</p></dd>
+  (applicable when <code>independent = TRUE</code>). Defaults to <code>TRUE</code> when
+  presence is inferred from the edges and <code>FALSE</code> when <code>present</code>
+  was given, since given presence is not encoded.</p></dd>
 
   <dt id="arg-b-min-b-max">B_min, B_max<a class="anchor" aria-label="anchor" href="#arg-b-min-b-max"></a></dt>
 <dd><p>Minimum and maximum number of occupied level-0 groups.</p></dd>
@@ -166,6 +170,18 @@ edge-covariate model (<code>independent = FALSE</code>).</p>
 <dd><p>Optional thread count override (defaults to
   <code><a href="rgraphtool_threads.html">rgraphtool_num_threads()</a></code>).</p></dd>
 
+  <dt id="arg-present">present<a class="anchor" aria-label="anchor" href="#arg-present"></a></dt>
+<dd><p>Optional known per-layer vertex sets for the independent
+  layers model: a logical matrix with one row per vertex and one column per
+  layer (columns may be named by layer label). <code>NULL</code> (default) infers
+  each layer's vertex set from its edges and encodes it (graph-tool's
+  behaviour). When given, each layer is an SBM over its present vertices
+  (which may have degree zero), presence is conditioned on rather than
+  encoded, and the layer-membership term is dropped. Use it when vertex sets
+  differ by design, e.g. genes measured in only some conditions. Every edge
+  endpoint must be present in the edge's layer. Ignored when
+  <code>independent = FALSE</code>.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -174,6 +190,24 @@ edge-covariate model (<code>independent = FALSE</code>).</p>
 directed and undirected graphs (including parallel edges within and across
 layers, self-loops, isolated vertices, and blocks absent from individual
 layers).</p>
+<p>With <code>present</code> given, independent-layers description lengths are exactly
+normalised over graphs on the given vertex sets. Blocks with no present vertex
+in a layer still reserve block-pair edge counts, so the code is slightly
+conservative (sums below one) in that case.</p>
+<p>With edge weights, the weight hyperprior of the independent layers model is
+pooled over layers: every (layer, block pair) weight distribution is drawn from
+one shared hyperprior, as the block pairs are in the edge-covariate model. Both
+models then leave the same summary statistics unencoded, so their difference
+does not depend on the units of the weights. This departs from graph-tool, which
+gives every layer its own hyperprior and so shifts the independent-layers
+description length by \((C - 1)\log s\) (exponential weights, \(C\)
+layers) when weights are multiplied by \(s\). One offset remains for
+<code>"real-normal"</code> weights when the top level holds a single block pair
+(always in a nested hierarchy; a flat fit only at \(B = 1\)): the
+edge-covariate model then has a single top-level weight sum, which has no spread
+to leave unencoded, so the independent-minus-edge-covariate difference changes by
+\(-2\log s\), whatever the number of layers. Weights in natural, unit-free
+scales (such as correlations) avoid the issue.</p>
 <p>Layered states integrate directly with <code><a href="block_state.html">block_membership</a></code>,
 <code><a href="block_state.html">block_sizes</a></code>, <code><a href="minimize_nested_blockmodel_dl.html">nested_levels</a></code>,
 <code><a href="minimize_nested_blockmodel_dl.html">nested_project</a></code>, <code><a href="minimize_nested_blockmodel_dl.html">nested_summary</a></code>,
@@ -214,7 +248,7 @@ edge-valued, and time-varying networks. <em>Physical Review E</em> 92, 042807.</
 <span class="r-in"><span><span class="va">nst</span> <span class="op">&lt;-</span> <span class="fu">minimize_nested_layered_blockmodel_dl</span><span class="op">(</span><span class="va">g</span>, layers <span class="op">=</span> <span class="va">lay</span>,</span></span>
 <span class="r-in"><span>                                             independent <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">nst</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;nested layered block state: degree-corrected, 2 independent layers, 2 levels, B = 1-1, description length 48.3846 nats&gt;</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;nested layered block state: degree-corrected, 2 independent layers, 2 levels (+3 single-group padding), B = 1-1, description length 48.3846 nats&gt;</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

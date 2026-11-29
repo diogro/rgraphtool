@@ -143,7 +143,7 @@ ggplot_graph(graph, pos = NULL, vertex_color = "#4C72B0", vertex_size = 2.6,
 
 - pos:
 
-  Optional \\(N \times 2\\) vertex layout matrix.
+  Optional \\N \times 2\\ vertex layout matrix.
 
 - vertex_color, vertex_border, vertex_size, vertex_halo,
   vertex_halo_color, vertex_halo_size, vertex_visible, vertex_label,
@@ -156,6 +156,8 @@ ggplot_graph(graph, pos = NULL, vertex_color = "#4C72B0", vertex_size = 2.6,
 
   Edge aesthetics matching
   [`plot_graph`](https://diogro.github.io/rgraphtool/reference/plot_graph.md).
+  In `ggplot_graph()` a numeric `edge_color` or `edge_lwd` with one
+  value per edge (graph order) is mapped per edge.
 
 - vorder, eorder:
 

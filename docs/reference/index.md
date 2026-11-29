@@ -156,6 +156,16 @@
   [`closure_description_length()`](https://diogro.github.io/rgraphtool/reference/latent_closure_block_state.md)
   [`infer_triadic_closure()`](https://diogro.github.io/rgraphtool/reference/latent_closure_block_state.md)
   : Latent triadic closure stochastic block model
+- [`sample_block_factor()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  [`block_factor_labels()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  [`block_factor_robustness()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  [`print(`*`<block_factor_posterior>`*`)`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  : Nested block-factor model: posterior sampling
+- [`description_length()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
+  [`state_blocks()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
+  [`is_nested_state()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
+  [`is_block_state()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
+  : Common accessors for block states
 
 ## Inference
 
@@ -198,6 +208,9 @@
   : Bayesian missing and spurious edge prediction and evaluation
 - [`shrinkage_covariance()`](https://diogro.github.io/rgraphtool/reference/shrinkage_covariance.md)
   : Analytical Ledoit-Wolf / Schafer-Strimmer Shrinkage Covariance
+- [`shrink_pcor()`](https://diogro.github.io/rgraphtool/reference/shrink_pcor.md)
+  [`shrink_pcor_lambda()`](https://diogro.github.io/rgraphtool/reference/shrink_pcor.md)
+  : Fast Shrinkage Partial Correlations
 
 ## Model selection
 
@@ -291,6 +304,8 @@
   [`rgraphtool_num_threads()`](https://diogro.github.io/rgraphtool/reference/rgraphtool_threads.md)
   [`rgraphtool_set_num_threads()`](https://diogro.github.io/rgraphtool/reference/rgraphtool_threads.md)
   : Configure parallel worker threads for large-network inference
+- [`parallel_starts()`](https://diogro.github.io/rgraphtool/reference/parallel_starts.md)
+  : Run Independent Starts in Parallel Processes
 - [`kcore_decomposition()`](https://diogro.github.io/rgraphtool/reference/cpp_extensions.md)
   [`vertex_strength()`](https://diogro.github.io/rgraphtool/reference/cpp_extensions.md)
   [`rgraphtool_include_dir()`](https://diogro.github.io/rgraphtool/reference/cpp_extensions.md)

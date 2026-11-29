@@ -12,7 +12,7 @@ compared on the original weight scale.
 compare_weight_models(graph, weights, candidates = NULL, nested = TRUE,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   method = c("map", "posterior"),
-  evidence_method = c("variational", "importance"), nruns = 1L,
+  evidence_method = c("variational", "importance"), nruns = 1L, cores = NULL,
   nsamples = 200L, thin = 5L, burnin = NULL, mle = TRUE, B_min = 1L,
   B_max = Inf, refine = TRUE)
 ```
@@ -76,6 +76,13 @@ compare_weight_models(graph, weights, candidates = NULL, nested = TRUE,
 
   Number of independent minimization restarts per candidate.
 
+- cores:
+
+  Number of worker processes running the `nruns` independent starts in
+  parallel (forked; `NULL` uses `getOption("rgraphtool.cores", 1L)`).
+  Workers run single-threaded; results do not depend on `cores`.
+  Unavailable on Windows.
+
 - nsamples, thin, burnin, mle:
 
   Posterior sampling arguments used when `method = "posterior"`.
@@ -90,13 +97,13 @@ compare_weight_models(graph, weights, candidates = NULL, nested = TRUE,
 
 ## Details
 
-For an invertible continuous weight transformation \\(y_e = f(w_e)\\),
-the induced density on the original weights is \\(p_W(w) = p_Y(f(w))
-\prod_e \|f'(w_e)\|\\), so the adjusted description length and negative
+For an invertible continuous weight transformation \\y_e = f(w_e)\\, the
+induced density on the original weights is \\p_W(w) = p_Y(f(w)) \prod_e
+\|f'(w_e)\|\\, so the adjusted description length and negative
 log-evidence are \$\$-\ln p_W(w) = -\ln p_Y(f(w)) - \sum_e \ln
-\|f'(w_e)\|.\$\$ For `log-normal` (\\(f(w) = \ln w\\)), the Jacobian
-adjustment added to the transformed description length is \\(+\sum_e \ln
-w_e\\).
+\|f'(w_e)\|.\$\$ For `log-normal` (\\f(w) = \ln w\\), the Jacobian
+adjustment added to the transformed description length is \\+\sum_e \ln
+w_e\\.
 
 Note that discrete probability mass functions and continuous probability
 density functions live on different reference measures; by default

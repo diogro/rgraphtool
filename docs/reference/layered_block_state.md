@@ -10,23 +10,24 @@ discrete edge-covariate model (`independent = FALSE`).
 ``` r
 layered_block_state(graph, layers, independent = TRUE, blocks = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
-  weights = NULL, types = NULL, params = "microcanonical")
-layered_description_length(state, lmemb = TRUE, degree_prior = NULL)
+  weights = NULL, types = NULL, params = "microcanonical", present = NULL)
+layered_description_length(state, lmemb = is.null(state$present),
+  degree_prior = NULL)
 minimize_layered_blockmodel_dl(graph, layers, independent = TRUE,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   B_min = 1L, B_max = Inf, refine = TRUE, epsilon = 1e-3,
   weights = NULL, types = NULL, params = "microcanonical",
-  nthreads = NULL)
+  nthreads = NULL, present = NULL)
 nested_layered_block_state(graph, layers, independent = TRUE, levels = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
-  weights = NULL, types = NULL, params = "microcanonical")
+  weights = NULL, types = NULL, params = "microcanonical", present = NULL)
 nested_layered_level_entropy(state, degree_prior = NULL)
 nested_layered_description_length(state, degree_prior = NULL)
 minimize_nested_layered_blockmodel_dl(graph, layers, independent = TRUE,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   B_min = 1L, B_max = Inf, refine = TRUE, epsilon = 1e-3,
   weights = NULL, types = NULL, params = "microcanonical",
-  nthreads = NULL)
+  nthreads = NULL, present = NULL)
 ```
 
 ## Arguments
@@ -77,7 +78,9 @@ minimize_nested_layered_blockmodel_dl(graph, layers, independent = TRUE,
 - lmemb:
 
   Whether to include the layer-membership description length term
-  (applicable when `independent = TRUE`).
+  (applicable when `independent = TRUE`). Defaults to `TRUE` when
+  presence is inferred from the edges and `FALSE` when `present` was
+  given, since given presence is not encoded.
 
 - B_min, B_max:
 
@@ -112,6 +115,19 @@ minimize_nested_layered_blockmodel_dl(graph, layers, independent = TRUE,
   Optional thread count override (defaults to
   [`rgraphtool_num_threads()`](https://diogro.github.io/rgraphtool/reference/rgraphtool_threads.md)).
 
+- present:
+
+  Optional known per-layer vertex sets for the independent layers model:
+  a logical matrix with one row per vertex and one column per layer
+  (columns may be named by layer label). `NULL` (default) infers each
+  layer's vertex set from its edges and encodes it (graph-tool's
+  behaviour). When given, each layer is an SBM over its present vertices
+  (which may have degree zero), presence is conditioned on rather than
+  encoded, and the layer-membership term is dropped. Use it when vertex
+  sets differ by design, e.g. genes measured in only some conditions.
+  Every edge endpoint must be present in the edge's layer. Ignored when
+  `independent = FALSE`.
+
 ## Details
 
 All description lengths match graph-tool 3.9's `LayeredBlockState` and
@@ -119,6 +135,27 @@ All description lengths match graph-tool 3.9's `LayeredBlockState` and
 for directed and undirected graphs (including parallel edges within and
 across layers, self-loops, isolated vertices, and blocks absent from
 individual layers).
+
+With `present` given, independent-layers description lengths are exactly
+normalised over graphs on the given vertex sets. Blocks with no present
+vertex in a layer still reserve block-pair edge counts, so the code is
+slightly conservative (sums below one) in that case.
+
+With edge weights, the weight hyperprior of the independent layers model
+is pooled over layers: every (layer, block pair) weight distribution is
+drawn from one shared hyperprior, as the block pairs are in the
+edge-covariate model. Both models then leave the same summary statistics
+unencoded, so their difference does not depend on the units of the
+weights. This departs from graph-tool, which gives every layer its own
+hyperprior and so shifts the independent-layers description length by
+\\(C - 1)\log s\\ (exponential weights, \\C\\ layers) when weights are
+multiplied by \\s\\. One offset remains for `"real-normal"` weights when
+the top level holds a single block pair (always in a nested hierarchy; a
+flat fit only at \\B = 1\\): the edge-covariate model then has a single
+top-level weight sum, which has no spread to leave unencoded, so the
+independent-minus-edge-covariate difference changes by \\-2\log s\\,
+whatever the number of layers. Weights in natural, unit-free scales
+(such as correlations) avoid the issue.
 
 Layered states integrate directly with
 [`block_membership`](https://diogro.github.io/rgraphtool/reference/block_state.md),
@@ -169,5 +206,5 @@ st
 nst <- minimize_nested_layered_blockmodel_dl(g, layers = lay,
                                              independent = TRUE)
 nst
-#> <nested layered block state: degree-corrected, 2 independent layers, 2 levels, B = 1-1, description length 48.3846 nats>
+#> <nested layered block state: degree-corrected, 2 independent layers, 2 levels (+3 single-group padding), B = 1-1, description length 48.3846 nats>
 ```

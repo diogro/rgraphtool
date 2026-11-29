@@ -13,10 +13,10 @@ compare_layered_models(graph, layers,
   models = c("edge_covariates", "independent_layers"), nested = TRUE,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   method = c("map", "posterior"),
-  evidence_method = c("variational", "importance"), nruns = 1L,
+  evidence_method = c("variational", "importance"), nruns = 1L, cores = NULL,
   nsamples = 200L, thin = 5L, burnin = NULL, mle = TRUE, B_min = 1L,
   B_max = Inf, refine = TRUE, weights = NULL, types = NULL,
-  params = "microcanonical", nthreads = NULL)
+  params = "microcanonical", nthreads = NULL, present = NULL)
 ```
 
 ## Arguments
@@ -73,6 +73,13 @@ compare_layered_models(graph, layers,
 
   Number of independent minimization restarts per candidate.
 
+- cores:
+
+  Number of worker processes running the `nruns` independent starts in
+  parallel (forked; `NULL` uses `getOption("rgraphtool.cores", 1L)`).
+  Workers run single-threaded; results do not depend on `cores`.
+  Unavailable on Windows.
+
 - nsamples, thin, burnin, mle:
 
   Posterior sampling arguments used when `method = "posterior"`.
@@ -101,6 +108,13 @@ compare_layered_models(graph, layers,
 - nthreads:
 
   Optional thread count override.
+
+- present:
+
+  Optional known per-layer vertex sets (a vertices x layers logical
+  matrix) passed to the independent layers model; see
+  [`layered_block_state`](https://diogro.github.io/rgraphtool/reference/layered_block_state.md).
+  The edge-covariate model has no per-layer vertex sets and ignores it.
 
 ## Value
 

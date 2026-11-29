@@ -72,6 +72,21 @@ loaded from `.gt` or imported via `from_igraph()` are stored directly in
 C++ so weighted and layered SBM inference functions and C++ extensions
 can access them immediately.
 
+Round-trips are exact for numeric values (including `NA` doubles and
+integers) but not for every R type, because `graph-tool` property maps
+have no missing values and no factors:
+
+- `NA` in logical properties is written as `FALSE`, and in character
+  properties as `""`; `write_gt()` warns naming the affected properties.
+
+- Edge properties are stored as doubles in memory, so integer edge
+  properties come back as doubles; integer vertex and graph properties
+  stay integer.
+
+- Factors are stored as character.
+
+- `int64` values beyond \\2^{53}\\ lose precision when read.
+
 `as_igraph()` and `from_igraph()` require the optional igraph package
 and preserve vertex counts, directedness, parallel edges, self-loops,
 and graph, vertex, and edge attributes.

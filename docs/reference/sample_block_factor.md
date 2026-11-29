@@ -1,0 +1,206 @@
+# Nested block-factor model: posterior sampling
+
+Posterior sampling of a nested block-factor model, a Gaussian model of
+the rows of `Z`. Items share latent block factors, and block factors
+share factors at higher levels. Item \\j\\ is \\\lambda_j\\ times its
+block's factor plus noise; each factor is \\a\\ times its parent's
+factor plus noise; roots are independent. Everything is on the
+correlation scale, so items \\i\\ and \\j\\ correlate by \\\lambda_i
+\lambda_j \Theta\[b_i, b_j\]\\, where \\\Theta\\ is itself a
+block-factor model of the factors one level up. Anti-correlated items or
+blocks share a factor through loadings of opposite sign, so the model is
+not limited to assortative structure.
+
+Nothing is thresholded or fitted:
+
+- loadings are uniform on a grid in (-1, 1), or in (0, 1) for items with
+  `positive = TRUE`, and are sampled with the partition;
+
+- partitions take the nonparametric partition prior at every level, so
+  the number of blocks is sampled.
+
+An item in a singleton block shares no factor with any other item: on
+pure noise every item stays a singleton. That answer, "no shared
+factor", is distinct from one block, which means one general factor.
+
+## Usage
+
+``` r
+sample_block_factor(Z, init = NULL, levels = 3L, grid = 50L, positive = FALSE,
+                    sweeps = 200L, burnin = 100L, thin = 5L, merge_split = NULL,
+                    chains = 1L, cores = NULL, verbose = FALSE)
+
+block_factor_labels(x, level = 1L, chain = 1L, sample = NULL)
+
+block_factor_robustness(x, level = 1L, min_size = 5L,
+                        sample = c("consensus", "last"))
+
+# S3 method for class 'block_factor_posterior'
+print(x, ...)
+```
+
+## Arguments
+
+- Z:
+
+  Numeric matrix, items x coordinates: residuals in an orthonormal basis
+  of the residual space (for expression data, genes x residual df). Rows
+  are rescaled to \\\|\|z\|\|^2\\ = `ncol(Z)`.
+
+- init:
+
+  Optional initial partition of the rows (positive integer labels).
+  Default: every item its own block.
+
+- levels:
+
+  Number of levels above the items.
+
+- grid:
+
+  Number of grid points for loadings.
+
+- positive:
+
+  If `TRUE`, item loadings are positive, so anti-correlated items fall
+  in different blocks. Higher-level loadings keep a free sign.
+
+- sweeps, burnin, thin:
+
+  Sweeps kept after `burnin`; every `thin`-th is stored.
+
+- merge_split:
+
+  Merge-split proposals per sweep: one number for every level, or two,
+  for the items and for each level above them (default
+  `c(max(20, N / 5), 20)`).
+
+- chains:
+
+  Independent chains, each started from `init`.
+
+- cores:
+
+  Forked workers for the chains; see `parallel_starts`.
+
+- verbose:
+
+  Print progress every 10 sweeps.
+
+- x:
+
+  A `block_factor_posterior`.
+
+- level:
+
+  Level, with 1 for blocks of items.
+
+- chain:
+
+  Chain index.
+
+- sample:
+
+  In `block_factor_labels`: a sample index within the chain (default:
+  the last), or `"consensus"` for the chain's consensus partition, the
+  maximum marginal labels after aligning its samples (see
+  `partition_mode_state`). In `block_factor_robustness`: `"consensus"`
+  (default) or `"last"`, the partition that represents each chain.
+
+- min_size:
+
+  Smallest module reported.
+
+- ...:
+
+  Ignored.
+
+## Details
+
+The sampler is a partially collapsed Gibbs sweep:
+
+1.  draw every latent factor top-down from its full conditional;
+
+2.  at each level, move items between groups, with that level's factors
+    integrated out and the parent factors fixed. Each move draws the
+    group and the item's loading jointly.
+
+At every level, merge-split moves by sequential allocation propose a
+split or merge together with new loadings and are accepted with the
+exact Metropolis-Hastings ratio. Above the items, both parts of a split
+need two children.
+
+Structure rules:
+
+- level-1 groups may be singletons, and singleton groups are roots;
+
+- groups above level 1 have at least two children. They form by pair
+  moves, and a two-child root group dissolves when a child leaves.
+
+Given the tree every factor is isotropic Gaussian, so a node holds one
+precision and one vector. Memory is O((N + B) df) and a sweep costs O(N
+B df); no N x N or B x B matrix is formed.
+
+Chains of this model rarely visit each other's modes. Robustness is
+therefore measured between independent chains: in
+`block_factor_robustness`, for each module of a chain's partition (its
+consensus over kept samples by default), it is the mean best Jaccard
+index with a module of each other chain. Agreement between chains cannot
+tell discrete modules from a continuum that every chain cuts the same
+way.
+
+## Value
+
+`sample_block_factor` returns a `block_factor_posterior`: `chains`
+holds, per chain, `samples` (integer matrices N x `levels` of ancestor
+codes, `id + 1e6 * (level - 1)`, giving the item's ancestor at that
+level or the root it stops at below it), `trace` (groups and roots per
+level, items sharing a factor, merge-split acceptances per sweep), and
+the final `blocks`, `loadings` and `levels`.
+
+`block_factor_labels` returns integer labels `1..B` per item.
+`block_factor_robustness` returns a data frame with `chain`, `module`,
+`size` and `robustness`.
+
+## References
+
+Dahl, D. B. (2003). An improved merge-split sampler for conjugate
+Dirichlet process mixture models. Technical report 1086, University of
+Wisconsin.
+
+van Dyk, D. A. and Park, T. (2008). Partially collapsed Gibbs samplers.
+Journal of the American Statistical Association 103, 790-796.
+
+Peixoto, T. P. (2017). Nonparametric Bayesian inference of the
+microcanonical stochastic block model. Physical Review E 95, 012317.
+
+## Examples
+
+``` r
+set.seed(1)
+d <- 100
+f <- matrix(rnorm(3 * d), 3, d)
+b <- rep(1:3, each = 20)
+X <- 0.7 * f[b, ] + sqrt(1 - 0.49) * matrix(rnorm(60 * d), 60, d)
+p <- sample_block_factor(X, sweeps = 20, burnin = 20, chains = 2)
+p
+#> Nested block-factor posterior: 0 items, df 100, 3 levels, 2 chains
+#>   level 1: 3.5 groups (range 3-4)
+#>   level 2: 0.6 groups (range 0-2)
+#>   level 3: 0.0 groups (range 0-0)
+#>   items sharing a factor: Inf%
+table(block_factor_labels(p, 1), b)
+#>    b
+#>      1  2  3
+#>   1 20  0  0
+#>   2  0 20  0
+#>   3  0  0 20
+block_factor_robustness(p)
+#>   chain module size robustness
+#> 1     1      1   20          1
+#> 2     1      2   20          1
+#> 3     1      3   20          1
+#> 4     2      1   20          1
+#> 5     2      2   20          1
+#> 6     2      3   20          1
+```

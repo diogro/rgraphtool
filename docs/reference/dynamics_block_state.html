@@ -5,7 +5,7 @@
       fontURL: "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/output/chtml/fonts/woff-v2"
     }
   };
-</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Network reconstruction from dynamics and behavior — dynamics_block_state"><meta name="description" content="Native C++ implementations of indirect network reconstruction from dynamical
+</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Network reconstruction from dynamics and behavior — dynamics_block_state"><meta name="description" content="Native C++ implementations of indirect network reconstruction from dynamical
 time series and equilibrium behavioral snapshots (Peixoto 2019, 2024, 2025),
 supporting all 10 graph-tool dynamical/behavioral models, L1 (Laplace),
 Gaussian, and quantized MDL weight/node priors, joint flat/nested SBM community
@@ -21,7 +21,7 @@ detection, and declarative L1 regularization path sweeps."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -29,7 +29,8 @@ detection, and declarative L1 regularization path sweeps."></head><body>
     </button>
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
-      <ul class="navbar-nav me-auto"><li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+      <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../articles/blockmodels-and-hierarchy.html">Get started</a></li>
+<li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><hr class="dropdown-divider"></li>
@@ -116,7 +117,7 @@ detection, and declarative L1 regularization path sweeps.</p>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
 <span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu">pseudo_normal_block_state</span><span class="op">(</span><span class="va">s</span>, graph <span class="op">=</span> <span class="cn">NULL</span>, fix_mean <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span><span class="fu">pseudo_normal_block_state</span><span class="op">(</span>s <span class="op">=</span> <span class="cn">NULL</span>, graph <span class="op">=</span> <span class="cn">NULL</span>, fix_mean <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  positive <span class="op">=</span> <span class="cn">TRUE</span>, pslack <span class="op">=</span> <span class="fl">1e-6</span>,</span>
 <span>  x <span class="op">=</span> <span class="fl">0.1</span>, x_range <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="cn">Inf</span>, <span class="cn">Inf</span><span class="op">)</span>, theta <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0</span><span class="op">)</span>,</span>
 <span>  theta_range <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">200</span>, <span class="fl">200</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="cn">Inf</span>, <span class="cn">Inf</span><span class="op">)</span><span class="op">)</span>,</span>
@@ -124,7 +125,8 @@ detection, and declarative L1 regularization path sweeps.</p>
 <span>  disable_xdist <span class="op">=</span> <span class="cn">FALSE</span>, disable_tdist <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  xl1 <span class="op">=</span> <span class="fl">1</span>, tl1 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">1</span><span class="op">)</span>, sbm <span class="op">=</span> <span class="cn">NULL</span>, nested <span class="op">=</span> <span class="cn">TRUE</span>, blocks <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
-<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
+<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span>, cov <span class="op">=</span> <span class="cn">NULL</span>, n_eff <span class="op">=</span> <span class="cn">NULL</span>, mean <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  pl_weight <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">normal_glauber_block_state</span><span class="op">(</span><span class="va">s</span>, graph <span class="op">=</span> <span class="cn">NULL</span>, directed <span class="op">=</span> <span class="cn">TRUE</span>, fix_mean <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  x <span class="op">=</span> <span class="fl">0.1</span>, x_range <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="cn">Inf</span>, <span class="cn">Inf</span><span class="op">)</span>, theta <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fl">0</span><span class="op">)</span>,</span>
@@ -204,6 +206,25 @@ detection, and declarative L1 regularization path sweeps.</p>
   <dt id="arg-fix-mean">fix_mean<a class="anchor" aria-label="anchor" href="#arg-fix-mean"></a></dt>
 <dd><p>For Gaussian models, center each vertex's observations to
   zero mean across samples.</p></dd>
+
+  <dt id="arg-cov-n-eff-mean">cov, n_eff, mean<a class="anchor" aria-label="anchor" href="#arg-cov-n-eff-mean"></a></dt>
+<dd><p>For <code>pseudo_normal_block_state()</code>, sufficient
+  statistics used instead of <code>s</code>: an <code>N x N</code> covariance matrix
+  <code>cov</code>, the effective number of observations <code>n_eff</code>, and an
+  optional mean vector (default zero, e.g. for regression residuals). Give
+  exactly one of <code>s</code> or <code>cov</code>.</p></dd>
+
+  <dt id="arg-pl-weight">pl_weight<a class="anchor" aria-label="anchor" href="#arg-pl-weight"></a></dt>
+<dd><p>For <code>pseudo_normal_block_state()</code>, weight on the
+  pseudo-log-likelihood (default <code>1</code>, graph-tool's model). The
+  pseudo-likelihood sums every vertex's conditional, so each edge's evidence
+  is counted in both endpoint conditionals: adding an edge gains twice the
+  Gaussian likelihood gain. With the quantized weight prior this admits a
+  fixed share of null edges at any sample size (about 7.5% of null pairs in
+  simulations). <code>pl_weight = 0.5</code> is the composite-likelihood
+  correction and removed those false edges. The weight scales the data term
+  of the description length, so description lengths are only comparable
+  between states with the same <code>pl_weight</code>.</p></dd>
 
   <dt id="arg-positive-pslack">positive, pslack<a class="anchor" aria-label="anchor" href="#arg-positive-pslack"></a></dt>
 <dd><p>For <code>pseudo_normal_block_state()</code>, enforce strict

@@ -13,8 +13,8 @@
     }
   };
 </script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-<link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
-<script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
+<link href="../deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet">
+<script src="../deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Network Reconstruction: Uncertain Edges, Triadic Closure &amp; Dynamics">
 </head>
@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -35,6 +35,7 @@
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
       <ul class="navbar-nav me-auto">
+<li class="nav-item"><a class="nav-link" href="../articles/blockmodels-and-hierarchy.html">Get started</a></li>
 <li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="active nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
@@ -140,9 +141,9 @@ multigraph inference (<code><a href="../reference/uncertain_block_state.html">la
 <span><span class="va">rec_meas</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/uncertain_block_state.html">reconstruct_network</a></span><span class="op">(</span><span class="va">st_meas</span>, nsamples <span class="op">=</span> <span class="fl">120L</span>, burnin <span class="op">=</span> <span class="fl">100L</span>, thin <span class="op">=</span> <span class="fl">2L</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">rec_meas</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;rgraphtool_reconstruction (measured)&gt;</span></span>
-<span><span class="co">#&gt;   Marginal edges observed: 385 | Consensus edges (p &gt;= 0.50): 197</span></span>
-<span><span class="co">#&gt;   Final description length: 1130.5609 | Moves: 13647 / 117197</span></span>
-<span><span class="co">#&gt;   Posterior mean FN rate (p): 0.1933 | FP rate (q): 0.0506</span></span>
+<span><span class="co">#&gt;   Marginal edges observed: 384 | Consensus edges (p &gt;= 0.50): 197</span></span>
+<span><span class="co">#&gt;   Final description length: 1186.7550 | Moves: 13245 / 108951</span></span>
+<span><span class="co">#&gt;   Posterior mean FN rate (p): 0.1959 | FP rate (q): 0.0501</span></span>
 <span></span>
 <span><span class="va">ek</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">u</span>, <span class="va">v</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmin</a></span><span class="op">(</span><span class="va">u</span>, <span class="va">v</span><span class="op">)</span>, <span class="st">":"</span>, <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmax</a></span><span class="op">(</span><span class="va">u</span>, <span class="va">v</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">idx</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/match.html" class="external-link">match</a></span><span class="op">(</span><span class="fu">ek</span><span class="op">(</span><span class="va">all_pairs</span><span class="op">[</span>, <span class="fl">1L</span><span class="op">]</span>, <span class="va">all_pairs</span><span class="op">[</span>, <span class="fl">2L</span><span class="op">]</span><span class="op">)</span>,</span>
@@ -221,7 +222,7 @@ PRX).</p>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">res_tc</span><span class="op">$</span><span class="va">edges</span><span class="op">$</span><span class="va">closure_prob</span><span class="op">[</span><span class="op">!</span><span class="va">is_closure</span><span class="op">]</span><span class="op">)</span>,</span>
 <span>  <span class="va">ev_tc</span><span class="op">$</span><span class="va">roc_auc</span></span>
 <span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Mean closure_prob: true closures = 0.942 vs. substrate = 0.009 | ROC-AUC = 1.0000</span></span></code></pre></div>
+<span><span class="co">#&gt; Mean closure_prob: true closures = 0.912 vs. substrate = 0.016 | ROC-AUC = 1.0000</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="reconstruction-from-synthetic-dynamics-ising-epidemics-gaussian-potts">3. Reconstruction from synthetic dynamics (Ising, epidemics,
@@ -332,13 +333,13 @@ standardize each series to zero mean and unit variance, and set
 <span><span class="fu"><a href="https://rdrr.io/r/base/dimnames.html" class="external-link">dimnames</a></span><span class="op">(</span><span class="va">pcor_eu</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">idx_names</span>, <span class="va">idx_names</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="va">pcor_eu</span>, <span class="fl">3</span><span class="op">)</span></span>
 <span><span class="co">#&gt;        DAX   SMI   CAC  FTSE</span></span>
-<span><span class="co">#&gt; DAX  1.000 0.390 0.420 0.214</span></span>
-<span><span class="co">#&gt; SMI  0.390 1.000 0.155 0.250</span></span>
-<span><span class="co">#&gt; CAC  0.420 0.155 1.000 0.367</span></span>
-<span><span class="co">#&gt; FTSE 0.214 0.250 0.367 1.000</span></span>
+<span><span class="co">#&gt; DAX  1.000 0.427 0.447 0.210</span></span>
+<span><span class="co">#&gt; SMI  0.427 1.000 0.141 0.193</span></span>
+<span><span class="co">#&gt; CAC  0.447 0.141 1.000 0.306</span></span>
+<span><span class="co">#&gt; FTSE 0.210 0.193 0.306 1.000</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"Minimum eigenvalue of precision matrix: %.4f (strictly SPD)\n"</span>,</span>
 <span>            <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">min</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/eigen.html" class="external-link">eigen</a></span><span class="op">(</span><span class="va">prec_eu</span><span class="op">$</span><span class="va">precision</span>, symmetric <span class="op">=</span> <span class="cn">TRUE</span>, only.values <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">$</span><span class="va">values</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Minimum eigenvalue of precision matrix: 0.2244 (strictly SPD)</span></span></code></pre></div>
+<span><span class="co">#&gt; Minimum eigenvalue of precision matrix: 0.3091 (strictly SPD)</span></span></code></pre></div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

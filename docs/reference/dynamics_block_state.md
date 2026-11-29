@@ -45,7 +45,7 @@ epidemics_block_state(s, graph = NULL, directed = TRUE, exposed = FALSE,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   self_loops = FALSE, q_max = Inf)
 
-pseudo_normal_block_state(s, graph = NULL, fix_mean = FALSE,
+pseudo_normal_block_state(s = NULL, graph = NULL, fix_mean = FALSE,
   positive = TRUE, pslack = 1e-6,
   x = 0.1, x_range = c(-Inf, Inf), theta = c(0, 0),
   theta_range = list(c(-200, 200), c(-Inf, Inf)),
@@ -53,7 +53,8 @@ pseudo_normal_block_state(s, graph = NULL, fix_mean = FALSE,
   disable_xdist = FALSE, disable_tdist = FALSE,
   xl1 = 1, tl1 = c(1, 1), sbm = NULL, nested = TRUE, blocks = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
-  self_loops = FALSE, q_max = Inf)
+  self_loops = FALSE, q_max = Inf, cov = NULL, n_eff = NULL, mean = NULL,
+  pl_weight = 1)
 
 normal_glauber_block_state(s, graph = NULL, directed = TRUE, fix_mean = FALSE,
   x = 0.1, x_range = c(-Inf, Inf), theta = c(0, 0),
@@ -109,14 +110,14 @@ dynamics_transmission_probs(state)
 
 - s:
 
-  An \\(N \times M\\) numeric/integer matrix of node observations (or a
-  list of \\(N \times M_c\\) matrices representing independent
-  time-series cascades or restarts). See Details for per-model value and
+  An \\N \times M\\ numeric/integer matrix of node observations (or a
+  list of \\N \times M_c\\ matrices representing independent time-series
+  cascades or restarts). See Details for per-model value and
   preprocessing requirements.
 
 - graph:
 
-  Optional initial `rgraphtool_graph` with \\(N\\) vertices. If `NULL`,
+  Optional initial `rgraphtool_graph` with \\N\\ vertices. If `NULL`,
   reconstruction starts from an empty graph.
 
 - directed:
@@ -139,6 +140,26 @@ dynamics_transmission_probs(state)
   For Gaussian models, center each vertex's observations to zero mean
   across samples.
 
+- cov, n_eff, mean:
+
+  For `pseudo_normal_block_state()`, sufficient statistics used instead
+  of `s`: an `N x N` covariance matrix `cov`, the effective number of
+  observations `n_eff`, and an optional mean vector (default zero, e.g.
+  for regression residuals). Give exactly one of `s` or `cov`.
+
+- pl_weight:
+
+  For `pseudo_normal_block_state()`, weight on the pseudo-log-likelihood
+  (default `1`, graph-tool's model). The pseudo-likelihood sums every
+  vertex's conditional, so each edge's evidence is counted in both
+  endpoint conditionals: adding an edge gains twice the Gaussian
+  likelihood gain. With the quantized weight prior this admits a fixed
+  share of null edges at any sample size (about 7.5% of null pairs in
+  simulations). `pl_weight = 0.5` is the composite-likelihood correction
+  and removed those false edges. The weight scales the data term of the
+  description length, so description lengths are only comparable between
+  states with the same `pl_weight`.
+
 - positive, pslack:
 
   For `pseudo_normal_block_state()`, enforce strict diagonal dominance
@@ -147,9 +168,9 @@ dynamics_transmission_probs(state)
 
 - f, q:
 
-  For Potts models, the \\(q \times q\\) spin interaction matrix
-  (defaulting to the \\(q \times q\\) identity) and number of discrete
-  spin states \\(q \ge 2\\).
+  For Potts models, the \\q \times q\\ spin interaction matrix
+  (defaulting to the \\q \times q\\ identity) and number of discrete
+  spin states \\q \ge 2\\.
 
 - x, x_range:
 
@@ -158,13 +179,13 @@ dynamics_transmission_probs(state)
 
 - theta, theta_range:
 
-  Initial node parameters (scalar, length-`q_t` vector, or \\(N \times
-  q_t\\) matrix) and allowed bounds.
+  Initial node parameters (scalar, length-`q_t` vector, or \\N \times
+  q_t\\ matrix) and allowed bounds.
 
 - xdelta, tdelta:
 
-  Quantization precision parameters \\(\Delta\\) for edge weights and
-  node parameters.
+  Quantization precision parameters \\\Delta\\ for edge weights and node
+  parameters.
 
 - disable_xdist, disable_tdist:
 
@@ -173,8 +194,8 @@ dynamics_transmission_probs(state)
 
 - xl1, tl1:
 
-  L1 / Laplace scale parameter(s) \\(\lambda\\) for edge weights and
-  node parameters.
+  L1 / Laplace scale parameter(s) \\\lambda\\ for edge weights and node
+  parameters.
 
 - sbm:
 
@@ -243,8 +264,8 @@ dynamics_transmission_probs(state)
 
 - xl1_values:
 
-  Grid of L1 regularization strengths \\(\lambda\\) swept with warm
-  starts in `reconstruct_l1_path()`.
+  Grid of L1 regularization strengths \\\lambda\\ swept with warm starts
+  in `reconstruct_l1_path()`.
 
 - truth:
 
@@ -262,10 +283,10 @@ Input and preprocessing conventions by model family:
 - **Epidemics** (`epidemics_block_state`): integer states with `0` =
   susceptible, `1` = infectious (and `-1` = exposed when
   `exposed = TRUE`; recovered states such as `2` are handled
-  automatically). Edge weights \\(x\_{ji} \le 0\\) encode transmission
-  probabilities \\(t\_{ji} = 1 - e^{x\_{ji}}\\) and node parameters
-  \\(\theta_i \le 0\\) encode spontaneous infection probabilities \\(r_i
-  = e^{\theta_i}\\).
+  automatically). Edge weights \\x\_{ji} \le 0\\ encode transmission
+  probabilities \\t\_{ji} = 1 - e^{x\_{ji}}\\ and node parameters
+  \\\theta_i \le 0\\ encode spontaneous infection probabilities \\r_i =
+  e^{\theta_i}\\.
 
 - **Continuous Gaussian** (`pseudo_normal_block_state`,
   `normal_glauber_block_state`, `linear_normal_block_state`): real

@@ -5,7 +5,7 @@
       fontURL: "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/output/chtml/fonts/woff-v2"
     }
   };
-</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Read, write, and convert graphs between graph-tool (.gt) and igraph — read_gt"><meta name="description" content="Native C++ reader and writer for the graph-tool binary .gt
+</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Read, write, and convert graphs between graph-tool (.gt) and igraph — read_gt"><meta name="description" content="Native C++ reader and writer for the graph-tool binary .gt
 file format (version 1, both little-endian and big-endian, with optional
 gzip/bzip2/xz/zstd compression) and lossless bidirectional conversion with
 igraph graph objects."><meta property="og:description" content="Native C++ reader and writer for the graph-tool binary .gt
@@ -19,7 +19,7 @@ igraph graph objects."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -27,7 +27,8 @@ igraph graph objects."></head><body>
     </button>
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
-      <ul class="navbar-nav me-auto"><li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+      <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../articles/blockmodels-and-hierarchy.html">Get started</a></li>
+<li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><hr class="dropdown-divider"></li>
@@ -138,7 +139,17 @@ raw pickled <code>python::object</code> payloads) across graph, vertex, and edge
 property maps. Numeric edge properties loaded from <code>.gt</code> or imported via
 <code>from_igraph()</code> are stored directly in C++ so weighted and layered SBM
 inference functions and C++ extensions can access them immediately.</p>
-<p><code>as_igraph()</code> and <code>from_igraph()</code> require the optional <span class="pkg">igraph</span>
+<p>Round-trips are exact for numeric values (including <code>NA</code> doubles and
+integers) but not for every R type, because <code>graph-tool</code> property maps
+have no missing values and no factors:</p><ul><li><p><code>NA</code> in logical properties is written as <code>FALSE</code>, and in
+  character properties as <code>""</code>; <code>write_gt()</code> warns naming the
+  affected properties.</p></li>
+<li><p>Edge properties are stored as doubles in memory, so integer edge
+  properties come back as doubles; integer vertex and graph properties stay
+  integer.</p></li>
+<li><p>Factors are stored as character.</p></li>
+<li><p><code>int64</code> values beyond \(2^{53}\) lose precision when read.</p></li>
+</ul><p><code>as_igraph()</code> and <code>from_igraph()</code> require the optional <span class="pkg">igraph</span>
 package and preserve vertex counts, directedness, parallel edges, self-loops,
 and graph, vertex, and edge attributes.</p>
     </div>

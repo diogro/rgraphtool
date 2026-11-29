@@ -1,5 +1,7 @@
 <urlset xmlns = 'http://www.sitemaps.org/schemas/sitemap/0.9'>
 <url><loc>https://diogro.github.io/rgraphtool/404.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/AGENTS.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/DEVELOPMENT.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/ROADMAP.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/articles/assortative-and-ordered-sbms.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/articles/bipartite-sbms.html</loc></url>
@@ -22,6 +24,7 @@
 <url><loc>https://diogro.github.io/rgraphtool/reference/compare_model_classes.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/compare_weight_models.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/cpp_extensions.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/reference/description_length.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/dynamics_block_state.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/football_network.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/graph.html</loc></url>
@@ -36,6 +39,7 @@
 <url><loc>https://diogro.github.io/rgraphtool/reference/modularity.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/netzschleuder_network.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/overlap_block_state.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/reference/parallel_starts.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/partition_mode_state.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/plot_bipartite.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/plot_graph.html</loc></url>
@@ -48,7 +52,9 @@
 <url><loc>https://diogro.github.io/rgraphtool/reference/random_graphs.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/ranked_block_state.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/rgraphtool_threads.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/reference/sample_block_factor.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/sfdp_layout.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/reference/shrink_pcor.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/shrinkage_covariance.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/simulate_dynamics.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/topology.html</loc></url>

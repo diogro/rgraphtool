@@ -5,7 +5,7 @@
       fontURL: "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/output/chtml/fonts/woff-v2"
     }
   };
-</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Changelog"></head><body>
+</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Changelog"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -21,7 +21,8 @@
     </button>
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
-      <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+      <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../articles/blockmodels-and-hierarchy.html">Get started</a></li>
+<li class="nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><hr class="dropdown-divider"></li>
@@ -62,6 +63,206 @@
       <small>Source: <a href="https://github.com/diogro/rgraphtool/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.6.1" id="rgraphtool-061">rgraphtool 0.6.1<a class="anchor" aria-label="anchor" href="#rgraphtool-061"></a></h2>
+<ul><li>
+<code>block_factor_labels(sample = "consensus")</code> returns a chain’s consensus partition: the maximum marginal labels after aligning its kept samples.</li>
+<li>
+<code><a href="../reference/sample_block_factor.html">block_factor_robustness()</a></code> now compares the chains’ consensus partitions by default, which is steadier than their last samples. <code>sample = "last"</code> gives the previous behaviour.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.6.0" id="rgraphtool-060">rgraphtool 0.6.0<a class="anchor" aria-label="anchor" href="#rgraphtool-060"></a></h2>
+<ul><li>New <code><a href="../reference/sample_block_factor.html">sample_block_factor()</a></code>: posterior sampling of a nested block-factor model, a Gaussian model of the rows of a residual matrix with no graph. Items share latent block factors, and block factors share factors at higher levels. Item correlations are <code>lambda_i lambda_j Theta[b_i, b_j]</code>, where <code>Theta</code> is itself block-factor structured, so anti-correlated blocks and core-periphery structure are modelled, not just assortative blocks.
+<ul><li>Loadings are uniform on a grid and integrated out by the sampler, and every level takes the nonparametric partition prior. Nothing is thresholded, and the number of blocks is sampled.</li>
+<li>Items with no shared factor stay singletons: on noise, every item.</li>
+<li>The sampler is a partially collapsed Gibbs sweep with pair moves above the items and merge-split moves at every level. It matches the enumerated posterior of small problems with one and two levels, and merge-split above the items leaves the sampled posterior unchanged.</li>
+<li>Memory is O((N + B) df). No N x N or B x B matrix is formed.</li>
+</ul></li>
+<li>
+<code><a href="../reference/sample_block_factor.html">block_factor_labels()</a></code> reads labels per level, and <code><a href="../reference/sample_block_factor.html">block_factor_robustness()</a></code> measures module robustness between independent chains.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.5.6" id="rgraphtool-056">rgraphtool 0.5.6<a class="anchor" aria-label="anchor" href="#rgraphtool-056"></a></h2>
+<ul><li>
+<code><a href="../reference/plot_hierarchy.html">plot_hierarchy()</a></code> can mark the groups of one hierarchy level with arcs outside the vertex circle: <code>arc_level = 0</code> for the vertices’ own groups, <code>1</code> for the level above, and so on. Each arc is labelled with its group id, or with a per-vertex <code>arc_labels</code> vector. Level-0 arcs repeat the default vertex colours, and coarser levels alternate two greys. <code>arc_col</code>, <code>arc_radius</code>, <code>arc_lwd</code>, <code>arc_label_cex</code> and <code>arc_label_radius</code> adjust them, and the returned layout lists the arcs in <code>$arcs</code>.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.5.5" id="rgraphtool-055">rgraphtool 0.5.5<a class="anchor" aria-label="anchor" href="#rgraphtool-055"></a></h2>
+<ul><li>Fixed a deadlock in forked workers. A child forked after the parent had started its thread pool (for example <code><a href="../reference/parallel_starts.html">parallel_starts()</a></code> or <code><a href="https://rdrr.io/r/parallel/mclapply.html" class="external-link">parallel::mclapply()</a></code> with <code>cores &gt; 1</code>) inherited the pool’s bookkeeping but not its threads. Any call with <code>nthreads &gt; 1</code> handed work to threads that did not exist and waited forever. Each process now gets its own pool, so <code>cores</code> x <code>nthreads</code> works as documented.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.5.4" id="rgraphtool-054">rgraphtool 0.5.4<a class="anchor" aria-label="anchor" href="#rgraphtool-054"></a></h2>
+<ul><li>
+<code><a href="../reference/plot_hierarchy.html">plot_hierarchy()</a></code> draws the hierarchy tree in light blue, the default of graph-tool’s <code>draw_hierarchy()</code>: <code>#729fcf</code> at alpha 0.6 for tree edges and group nodes, which have no border. It was firebrick. The new <code>tree_col</code> argument sets it.</li>
+<li>
+<code><a href="../reference/plot_hierarchy.html">plot_hierarchy()</a></code> takes per-edge widths in <code>edge_lwd</code> and draws thin edges first. <code><a href="../reference/plotting_integration.html">ggplot_graph()</a></code> accepts an <code>edge_lwd</code> vector with one width per edge, in graph order, like <code>edge_color</code>.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.5.3" id="rgraphtool-053">rgraphtool 0.5.3<a class="anchor" aria-label="anchor" href="#rgraphtool-053"></a></h2>
+<ul><li>New edge covariate type <code>"discrete-negbinomial"</code> for overdispersed counts, in weighted, layered and planted-partition states. It is Poisson with an observation-level Gamma(k, k) random effect, so counts are negative binomial with size <code>k</code>.
+<ul><li>Microcanonical form: Dirichlet-multinomial given the block-pair total.</li>
+<li>Bayesian form: a Beta prior on the NB probability.</li>
+<li>At <code>k = 1</code> it equals <code>"discrete-geometric"</code> exactly.</li>
+<li>On random graphs without blocks, overdispersed counts fitted as <code>"discrete-poisson"</code> gave 8-31 spurious blocks. Negative binomial gave 1.</li>
+<li>Pass <code>params = list(k = )</code>; there is no default size.</li>
+</ul></li>
+<li>Weighted minimizers get weight-informed extra starts (<code>spectral_starts = TRUE</code>, the default) in <code><a href="../reference/weighted_block_state.html">minimize_weighted_blockmodel_dl()</a></code>, <code><a href="../reference/weighted_block_state.html">minimize_nested_weighted_blockmodel_dl()</a></code> and <code><a href="../reference/pp_block_state.html">minimize_pp_blockmodel_dl()</a></code>.
+<ul><li>The search proposes merges from neighbouring groups, which carry no information when only the weights are structured. It stopped at one or two blocks even when the planted partition had a lower description length.</li>
+<li>The extra starts are varimax-rotated (Rohe and Zeng 2023) and k-means partitions of the leading eigenvectors of the weight-centred adjacency.</li>
+<li>Each is refined, and the lowest description length is kept, so fits never get worse; R’s random state is left unchanged.</li>
+<li>On graphs whose blocks show only in negative-binomial weights, NMI with the planted partition rose from 0.16 to 0.71, and the fits now beat the planted partition’s description length on average.</li>
+<li>Runtime roughly doubles on large graphs.</li>
+</ul></li>
+<li>Weighted planted-partition states have new validation tests, since graph-tool has no weighted PP to compare against:
+<ul><li>an exact identity with graph-tool’s weighted SBM on the PP buckets;</li>
+<li>normalization of the weight code over integer weights;</li>
+<li>detailed balance of weighted PP merge-split.</li>
+</ul></li>
+<li>Unused helpers no longer trigger compiler warnings (clean builds).</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.5.2" id="rgraphtool-052">rgraphtool 0.5.2<a class="anchor" aria-label="anchor" href="#rgraphtool-052"></a></h2>
+<ul><li>New <code>pl_weight</code> argument for <code><a href="../reference/dynamics_block_state.html">pseudo_normal_block_state()</a></code>: a weight on the pseudo-log-likelihood. The default of 1 is graph-tool’s model.
+<ul><li>The pseudo-likelihood sums every vertex’s conditional, so an edge’s evidence is counted in both endpoint conditionals. On independent pairs the gain from adding an edge was 2.0 times the Gaussian likelihood gain.</li>
+<li>With the quantized weight prior, extra edges cost only about 3 nats. A fixed share of null pairs was therefore admitted (about 7.5%), whatever the number of samples: 56 false edges among 36 true ones with 40 genes and 1000 samples.</li>
+<li>
+<code>pl_weight = 0.5</code> is the composite-likelihood correction. It removed those false edges in simulations and kept full recall when samples outnumber genes.</li>
+<li>The weight scales the data term of the description length, so compare description lengths only between states with the same <code>pl_weight</code>. # rgraphtool 0.5.1</li>
+</ul></li>
+</ul><div class="section level3">
+<h3 id="parallel-independent-starts-0-5-2">Parallel independent starts<a class="anchor" aria-label="anchor" href="#parallel-independent-starts-0-5-2"></a></h3>
+<ul><li>New <code><a href="../reference/parallel_starts.html">parallel_starts()</a></code> and a <code>cores</code> argument run the <code>nruns</code> independent starts in forked worker processes (default <code>getOption("rgraphtool.cores", 1L)</code>). It is available in:
+<ul><li><code><a href="../reference/minimize_blockmodel_dl.html">compare_blockmodels()</a></code></li>
+<li><code><a href="../reference/compare_model_classes.html">compare_model_classes()</a></code></li>
+<li><code><a href="../reference/pp_block_state.html">compare_assortative_models()</a></code></li>
+<li><code><a href="../reference/compare_weight_models.html">compare_weight_models()</a></code></li>
+<li><code><a href="../reference/compare_layered_models.html">compare_layered_models()</a></code></li>
+<li><code><a href="../reference/ranked_block_state.html">compare_ordered_models()</a></code></li>
+<li>the bipartite minimizers</li>
+</ul></li>
+<li>Each start gets its own seed drawn up front, so results are identical for any <code>cores</code>.</li>
+<li>Workers run single-threaded, and graphs are re-attached to the states they return. On Windows the starts run sequentially.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="network-reconstruction-from-an-empty-graph-0-5-2">Network reconstruction from an empty graph<a class="anchor" aria-label="anchor" href="#network-reconstruction-from-an-empty-graph-0-5-2"></a></h3>
+<ul><li>PseudoNormal (and other dynamics) reconstruction no longer stops at zero edges when edges only pay off jointly.
+<ul><li>graph-tool’s quantized weight prior charges a one-time entry cost when the graph gets its first edge: a 128-nat range constant plus discretization terms, about 170 nats. Any single edge gains far less, so the greedy search from an empty graph never added one.</li>
+<li>From an empty graph, the first edge is now judged without the weight prior. A sweep that ends worse than where it started reverts to the empty graph.</li>
+<li>The empty graph with fitted node parameters is kept as a fallback, so the result is never worse than adding no edges.</li>
+<li>On a 20-node ring (M = 200), the fit went from 0 edges to the 20 true edges, and its DL from 5029 to 4843. On two 8-gene GMRF chains, gensbm’s <code>mdl_cov</code> went from 0 edges to 13/14 (M = 100) and 14/14 (M = 400) true edges.</li>
+</ul></li>
+<li>Weight and node-parameter line searches expand past their +-2 window when the optimum lies beyond it, so unscaled data converge in fewer sweeps.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="smaller-fixes-0-5-2">Smaller fixes<a class="anchor" aria-label="anchor" href="#smaller-fixes-0-5-2"></a></h3>
+<ul><li>New S3 generic <code>description_length(state, ...)</code> for every state family, plus <code>state_blocks(state, level)</code>, <code><a href="../reference/description_length.html">is_nested_state()</a></code> and <code><a href="../reference/description_length.html">is_block_state()</a></code>, so callers need no class switches.</li>
+<li>
+<code><a href="../reference/shrinkage_covariance.html">shrinkage_covariance()</a></code> computes its shrinkage intensity over column blocks. Peak memory at N = 4000 fell from 1.1 GB to 0.4 GB; results are unchanged (to 1e-13).</li>
+<li>A <code>parallel_for()</code> called from inside a parallel region now runs serially. Before, it deadlocked on the pool’s non-recursive run lock.</li>
+<li>Portability:
+<ul><li>The thread RNG no longer needs a 128-bit integer type.</li>
+<li>Its range reduction now includes Lemire’s rejection step, so it is exactly unbiased.</li>
+<li>The vendored adjacency header no longer includes the deprecated <code>&lt;boost/iterator.hpp&gt;</code>. The package now builds without compiler warnings.</li>
+</ul></li>
+<li>
+<code>.gt</code> I/O:
+<ul><li>
+<code><a href="../reference/graph_io.html">write_gt()</a></code> warns, naming the properties, when NA in logical or character properties will be written as <code>FALSE</code> / <code>""</code> (graph-tool has no missing values).</li>
+<li>
+<code><a href="../reference/graph.html">graph_set_vertex_property()</a></code> accepts factors, as <code><a href="../reference/graph.html">graph_add_edges()</a></code> does, and stores them as character.</li>
+<li>The remaining round-trip differences are documented in <code><a href="../reference/graph_io.html">?read_gt</a></code>.</li>
+</ul></li>
+</ul></div>
+<div class="section level3">
+<h3 id="layered-models-with-different-vertex-sets-per-layer-0-5-2">Layered models with different vertex sets per layer<a class="anchor" aria-label="anchor" href="#layered-models-with-different-vertex-sets-per-layer-0-5-2"></a></h3>
+<ul><li>New <code>present</code> argument (a vertices x layers logical matrix) for the independent layers model in:
+<ul><li>
+<code><a href="../reference/layered_block_state.html">layered_block_state()</a></code> and <code><a href="../reference/layered_block_state.html">nested_layered_block_state()</a></code>
+</li>
+<li>the layered and nested layered minimizers</li>
+<li><code><a href="../reference/compare_layered_models.html">compare_layered_models()</a></code></li>
+<li>
+<code><a href="../reference/pp_block_state.html">pp_block_state()</a></code> and <code><a href="../reference/pp_block_state.html">minimize_pp_blockmodel_dl()</a></code>
+</li>
+</ul></li>
+<li>Given presence fixes each layer’s vertex set. Present vertices may have no edges in that layer, and presence is conditioned on rather than encoded, so the layer-membership term is dropped. Use it when vertex sets differ by design, for example genes measured in only some conditions.</li>
+<li>With presence inferred from the edges (the default, as in graph-tool), the independent-layers code over-counts. Summed over all graphs on 3 vertices, exp(-DL) reached 6.75. With every vertex present it sums to exactly 1.</li>
+<li>
+<code><a href="../reference/layered_block_state.html">layered_description_length()</a></code> now defaults to <code>lmemb = is.null(state$present)</code>.</li>
+<li>
+<code>present</code> is checked when the state is built: every edge endpoint must be present in the edge’s layer, and named columns must be the layer levels.</li>
+<li>
+<code><a href="../reference/compare_layered_models.html">compare_layered_models()</a></code> now errors with fewer than 2 layers.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="weighted-layered-comparisons-no-longer-depend-on-weight-units-0-5-2">Weighted layered comparisons no longer depend on weight units<a class="anchor" aria-label="anchor" href="#weighted-layered-comparisons-no-longer-depend-on-weight-units-0-5-2"></a></h3>
+<ul><li>The independent layers model now pools the weight hyperprior over layers, in <code><a href="../reference/layered_block_state.html">layered_block_state()</a></code>, <code><a href="../reference/layered_block_state.html">nested_layered_block_state()</a></code> and the independent <code><a href="../reference/pp_block_state.html">pp_block_state()</a></code>.</li>
+<li>Before, each layer had its own hyperprior and left its own totals unencoded. Multiplying all weights by s shifted the independent-minus-edge-covariate DL difference by:
+<ul><li>(C - 1) log s for real-exponential weights;</li>
+<li>5 (C - 1) log s for flat real-normal weights. So the conserved-vs-rewired verdict depended on the weight units.</li>
+</ul></li>
+<li>The difference is now exactly invariant for flat layered and PP states.</li>
+<li>One fixed offset of -2 log s remains for real-normal weights when the top level has a single block pair: always in nested hierarchies, and in flat fits only at B = 1. It does not depend on the number of layers.</li>
+<li>Single-layer states are unchanged and still match <code><a href="../reference/weighted_block_state.html">weighted_block_state()</a></code>.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="bug-fixes-from-the-review-0-5-2">Bug fixes from the 0.5.1 review<a class="anchor" aria-label="anchor" href="#bug-fixes-from-the-review-0-5-2"></a></h3>
+<ul><li>
+<p>Degree description lengths:</p>
+<ul><li>All SBM families (weighted, layered, planted-partition, ranked, bipartite) now share one log q(n, k) table (<code>src/logq.h</code>), graph-tool’s exact q cache plus <code>log_q_approx</code>.</li>
+<li>The model-specific copies capped the exact table at 2000 edge ends and fell back to an incorrect approximation. Degree-corrected “distributed” DLs were hundreds to thousands of nats off for blocks with more than 2000 edge ends, so the weighted / layered / PP minimizers optimized the wrong objective.</li>
+<li>They now match graph-tool 3.9 exactly. New parity tests are in <code>test-logq-parity.R</code>.</li>
+<li>Bipartite states no longer cast an infinite <code>q_max</code> to an integer.</li>
+</ul></li>
+<li>
+<p>Merge-split MCMC (<code>multiflip = TRUE</code>) for weighted, planted-partition and layered states now satisfies detailed balance. Against exact enumeration of all partitions, total-variation distance dropped from 0.07-0.15 to the single-node noise level (0.004-0.010). Three errors were fixed:</p>
+<ul><li>Proposal probabilities: the 2^min(n, 50) cap, trivial splits treated as redrawn rather than rejected, a 1/C(B, 2) merge-pair probability for independent draws, and Gibbs-split proposal probabilities that ignored the random launch.</li>
+<li>The number of merge-split attempts per sweep depended on the current B.</li>
+<li>At finite beta the moves are now an exact uniform-split / pair-merge Metropolis-Hastings kernel. Greedy minimization (beta = Inf, and the PP minimizer) keeps the Gibbs-guided splits.</li>
+<li>
+<code><a href="../reference/mcmc_sweep.html">sample_posterior()</a></code>, <code><a href="../reference/compare_model_classes.html">model_evidence()</a></code> and the posterior-mode <code>compare_*()</code> functions were affected. New tests are in <code>test-mcmc-detailed-balance.R</code>.</li>
+</ul></li>
+<li>
+<p>Nested weighted MCMC can now change the number of groups at every level below the top.</p>
+<ul><li>Before, singleton groups were skipped and no move created or removed a group, so B was fixed at every level. Posterior samples and evidence for nested weighted states were conditional on the starting hierarchy.</li>
+<li>With probability <code>d</code> per node visit, a node now either splits off into a new group under its group’s parent, or, if it is alone in its group, is absorbed into a sibling group (same parent). These two moves are exact reverses of each other.</li>
+<li>The top level is sampled too, with one implicit parent.</li>
+<li>Against exact enumeration of all 358 three-level hierarchies on 5 vertices, TV is 0.005.</li>
+</ul></li>
+<li>
+<p>Nested weighted and nested layered minimizers keep graph-tool’s hierarchy depth, <code>ceil(log2 N) + 1</code> levels padded with single-group levels, instead of trimming to the shortest stack.</p>
+<ul><li>As in graph-tool, the number of stored levels is fixed during MCMC, and the effective depth adapts within the padding. With a trimmed stack the hierarchy could only get shallower.</li>
+<li>Padding levels have zero description length. Like graph-tool’s <code>print_summary()</code> / <code>get_bstack()</code>, <code><a href="../reference/minimize_nested_blockmodel_dl.html">nested_summary()</a></code> and the print methods stop at the first single-node level and report the padding separately (“3 levels (+4 single-group padding)”).</li>
+</ul></li>
+<li>
+<p>PseudoNormal reconstruction:</p>
+<ul><li>The greedy sweep now optimizes edges before node parameters, as graph-tool does (<code>theta_first = False</code>).</li>
+<li>Fitting theta to the empty graph first made every single edge look too costly under the quantized <code>xdist</code> prior, so reconstruction could return 0 edges where graph-tool recovers the network.</li>
+</ul></li>
+<li>
+<p><code><a href="../reference/shrink_pcor.html">shrink_pcor()</a></code>:</p>
+<ul><li>The threaded top-k scan uses a plain C++ dot-product kernel instead of calling BLAS on pool workers, which oversubscribed cores with a multithreaded OpenBLAS. Results are bit-identical across thread counts, and the scan is 2x faster.</li>
+<li>
+<code>nthreads</code> is validated.</li>
+</ul></li>
+<li><p><code><a href="../reference/minimize_nested_blockmodel_dl.html">nested_block_state()</a></code>: user-supplied hierarchies whose labels are not in first-appearance order are relabelled consistently. Before, a group could silently get the wrong parent.</p></li>
+<li><p><code>pp_block_state(layers = integer(0), independent = TRUE)</code> on an edgeless graph no longer segfaults.</p></li>
+<li><p><code>assortativity(categorical = TRUE)</code> compares exact values; non-integer values used to be truncated (0.2 and 0.7 merged). NA values are an error.</p></li>
+<li><p>Edge weights given to <code><a href="../reference/modularity.html">modularity()</a></code>, <code><a href="../reference/topology.html">assortativity()</a></code> and other topology functions must be finite. NA weights, e.g. from edges added in a batch without the property, used to return NA silently.</p></li>
+<li>
+<p><code><a href="../reference/graph.html">graph_add_edges()</a></code> / <code><a href="../reference/graph.html">graph_set_edge_property()</a></code>:</p>
+<ul><li>Adding zero edges with properties works.</li>
+<li>An R-side property on an edgeless graph keeps its length after later adds.</li>
+<li>Factors are stored as character.</li>
+<li>Changing a property between numeric and non-numeric is an error (it used to drop the old values silently).</li>
+</ul></li>
+<li><p><code>Depends: R (&gt;= 4.3.0)</code>, the first R release with C++23 support.</p></li>
+<li><p><code><a href="../reference/dynamics_block_state.html">pseudo_normal_block_state()</a></code> documents <code>cov</code>, <code>n_eff</code> and <code>mean</code>. <code>shrink_pcor</code> is in the pkgdown index.</p></li>
+<li><p>Version bump marking the layered planted-partition API (<code>layers</code> / <code>independent</code> arguments to <code><a href="../reference/pp_block_state.html">pp_block_state()</a></code> and <code><a href="../reference/pp_block_state.html">minimize_pp_blockmodel_dl()</a></code>, and the <code>pp_edge_covariates</code> / <code>pp_independent_layers</code> options of <code><a href="../reference/compare_layered_models.html">compare_layered_models()</a></code>), which landed after the 0.5.0 version number was set. Downstream packages that use the layered PP models should require <code>rgraphtool (&gt;= 0.5.1)</code>.</p></li>
+<li><p>New <code><a href="../reference/shrink_pcor.html">shrink_pcor()</a></code>: compiled Schafer-Strimmer shrinkage partial correlations (matches <code><a href="https://rdrr.io/pkg/corpcor/man/pcor.shrink.html" class="external-link">corpcor::pcor.shrink()</a></code>). It uses the Woodbury identity in observation space, so for N &gt;&gt; M it avoids N x N matrices unless the full matrix is requested. It returns selected <code>pairs</code> or the <code>top_k</code> strongest pairs, and accepts a fixed <code>lambda</code> and <code>center = FALSE</code>. It links R’s BLAS/LAPACK. The <code>top_k</code> scan is threaded (<code>nthreads</code>), and results do not depend on the thread count.</p></li>
+<li><p><code><a href="../reference/shrinkage_covariance.html">shrinkage_covariance()</a></code> gains <code>center = TRUE</code>. Use <code>center = FALSE</code> for observations with a known zero mean, such as regression residuals: the second-moment matrix <code>x %*% t(x) / M</code> is shrunk instead of the centred covariance.</p></li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.5.0" id="rgraphtool-050">rgraphtool 0.5.0<a class="anchor" aria-label="anchor" href="#rgraphtool-050"></a></h2>
 <p>Feature release adding Gram-matrix GMRF network reconstruction, multi-threaded weighted and combined layered-weighted SBMs, and weighted planted-partition community detection.</p>

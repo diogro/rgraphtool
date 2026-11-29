@@ -5,7 +5,7 @@
       fontURL: "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/output/chtml/fonts/woff-v2"
     }
   };
-</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Assortative planted-partition stochastic block model — pp_block_state"><meta name="description" content="Native C++ implementation of the microcanonical Bayesian planted-partition
+</script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Assortative planted-partition stochastic block model — pp_block_state"><meta name="description" content="Native C++ implementation of the microcanonical Bayesian planted-partition
 stochastic block model (Zhang and Peixoto 2020), matching graph-tool's
 PPBlockState. Constrains community structure to assortative (or
 disassortative) block patterns parameterized only by within-community edges
@@ -27,7 +27,7 @@ general flat and nested SBMs."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -35,7 +35,8 @@ general flat and nested SBMs."></head><body>
     </button>
 
     <div id="navbar" class="collapse navbar-collapse ms-3">
-      <ul class="navbar-nav me-auto"><li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
+      <ul class="navbar-nav me-auto"><li class="nav-item"><a class="nav-link" href="../articles/blockmodels-and-hierarchy.html">Get started</a></li>
+<li class="active nav-item"><a class="nav-link" href="../reference/index.html">Reference</a></li>
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><hr class="dropdown-divider"></li>
@@ -93,20 +94,20 @@ general flat and nested SBMs.</p>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">pp_block_state</span><span class="op">(</span><span class="va">graph</span>, blocks <span class="op">=</span> <span class="cn">NULL</span>, uniform <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span>,</span>
-<span>  layers <span class="op">=</span> <span class="cn">NULL</span>, independent <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span>  layers <span class="op">=</span> <span class="cn">NULL</span>, independent <span class="op">=</span> <span class="cn">FALSE</span>, present <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="fu">pp_description_length</span><span class="op">(</span><span class="va">state</span>, degree_prior <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span><span class="fu">pp_assortativity</span><span class="op">(</span><span class="va">state</span><span class="op">)</span></span>
 <span><span class="fu">minimize_pp_blockmodel_dl</span><span class="op">(</span><span class="va">graph</span>, uniform <span class="op">=</span> <span class="cn">FALSE</span>, degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>, B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>,</span>
 <span>  refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span>,</span>
-<span>  layers <span class="op">=</span> <span class="cn">NULL</span>, independent <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span>  layers <span class="op">=</span> <span class="cn">NULL</span>, independent <span class="op">=</span> <span class="cn">FALSE</span>, present <span class="op">=</span> <span class="cn">NULL</span>, spectral_starts <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu">compare_assortative_models</span><span class="op">(</span><span class="va">graph</span>,</span>
 <span>  models <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"pp"</span>, <span class="st">"pp_uniform"</span>, <span class="st">"sbm_flat"</span>, <span class="st">"sbm_nested"</span><span class="op">)</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
 <span>  method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"map"</span>, <span class="st">"posterior"</span><span class="op">)</span>,</span>
 <span>  evidence_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"variational"</span>, <span class="st">"importance"</span><span class="op">)</span>,</span>
-<span>  nruns <span class="op">=</span> <span class="fl">1L</span>, nsamples <span class="op">=</span> <span class="fl">200L</span>, thin <span class="op">=</span> <span class="fl">5L</span>, burnin <span class="op">=</span> <span class="cn">NULL</span>, mle <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  nruns <span class="op">=</span> <span class="fl">1L</span>, cores <span class="op">=</span> <span class="cn">NULL</span>, nsamples <span class="op">=</span> <span class="fl">200L</span>, thin <span class="op">=</span> <span class="fl">5L</span>, burnin <span class="op">=</span> <span class="cn">NULL</span>, mle <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>, refine <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  weights <span class="op">=</span> <span class="cn">NULL</span>, types <span class="op">=</span> <span class="cn">NULL</span>, params <span class="op">=</span> <span class="st">"microcanonical"</span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -142,6 +143,16 @@ general flat and nested SBMs.</p>
   <dt id="arg-b-min-b-max">B_min, B_max<a class="anchor" aria-label="anchor" href="#arg-b-min-b-max"></a></dt>
 <dd><p>Minimum and maximum number of occupied groups.</p></dd>
 
+  <dt id="arg-spectral-starts">spectral_starts<a class="anchor" aria-label="anchor" href="#arg-spectral-starts"></a></dt>
+<dd><p>Whether to add weight-informed starting partitions
+  (default <code>TRUE</code>). Used only with <code>weights</code>. Extra starts are built from the leading eigenvectors of the
+  weight-centred adjacency (log1p for non-negative types), by varimax rotation
+  (Rohe and Zeng 2023) and k-means for 2 to 8 groups. Each is refined, and the
+  lowest description length is kept, so results are never worse; R's random
+  state is left unchanged. On graphs whose blocks show only in negative-binomial
+  weights, NMI with the planted partition rose from 0.16 to 0.71. Runtime
+  roughly doubles on large graphs. Uses the first weight covariate.</p></dd>
+
   <dt id="arg-refine">refine<a class="anchor" aria-label="anchor" href="#arg-refine"></a></dt>
 <dd><p>Whether to run greedy refinement sweeps after merge-split
   minimization.</p></dd>
@@ -163,6 +174,9 @@ general flat and nested SBMs.</p>
 
   <dt id="arg-nruns">nruns<a class="anchor" aria-label="anchor" href="#arg-nruns"></a></dt>
 <dd><p>Number of independent minimization restarts per model.</p></dd>
+
+  <dt id="arg-cores">cores<a class="anchor" aria-label="anchor" href="#arg-cores"></a></dt>
+<dd><p>Number of worker processes running the <code>nruns</code> independent starts in parallel (forked; <code>NULL</code> uses <code>getOption("rgraphtool.cores", 1L)</code>). Workers run single-threaded; results do not depend on <code>cores</code>. Unavailable on Windows.</p></dd>
 
   <dt id="arg-nsamples-thin-burnin-mle">nsamples, thin, burnin, mle<a class="anchor" aria-label="anchor" href="#arg-nsamples-thin-burnin-mle"></a></dt>
 <dd><p>Posterior sampling and entropy estimation
@@ -199,7 +213,14 @@ general flat and nested SBMs.</p>
   (default), fit the discrete edge-covariate PP model with pooled degrees and
   pooled covariate buckets across layers; if <code>TRUE</code>, fit conditionally
   independent PP layers with layer-specific degrees, active group sizes, and
-  (when weighted) per-layer covariate distributions.</p></dd>
+  (when weighted) per-layer covariate distributions. The weight hyperprior is
+  pooled over layers, so the independent-minus-edge-covariate difference does
+  not depend on the units of the weights.</p></dd>
+
+  <dt id="arg-present">present<a class="anchor" aria-label="anchor" href="#arg-present"></a></dt>
+<dd><p>Optional known per-layer vertex sets for <code>independent =
+  TRUE</code> (a vertices x layers logical matrix); see
+  <code><a href="layered_block_state.html">layered_block_state</a></code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

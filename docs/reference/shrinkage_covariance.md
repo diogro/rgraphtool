@@ -1,14 +1,14 @@
 # Analytical Ledoit-Wolf / Schafer-Strimmer Shrinkage Covariance
 
-Computes an optimal linear shrinkage covariance matrix \\((1 - \lambda)
-S + \lambda T\\) for high-dimensional data (\\(N \gg M\\)) with zero
+Computes an optimal linear shrinkage covariance matrix \\(1 - \lambda)
+S + \lambda T\\ for high-dimensional data (\\N \gg M\\) with zero
 external package dependencies, suitable for passing directly to
 [`pseudo_normal_block_state`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)`(cov = ..., n_eff = ...)`.
 
 ## Usage
 
 ``` r
-shrinkage_covariance(x, target = c("diagonal", "identity"))
+shrinkage_covariance(x, target = c("diagonal", "identity"), center = TRUE)
 ```
 
 ## Arguments
@@ -22,6 +22,14 @@ shrinkage_covariance(x, target = c("diagonal", "identity"))
 
   Shrinkage target: `"diagonal"` (unequal variable variances, zero
   covariances) or `"identity"` (mean-variance scaled identity).
+
+- center:
+
+  Logical; if `TRUE` (default) each variable is centred and the
+  covariance uses `M - 1` degrees of freedom. If `FALSE`, the
+  observations are taken to have known zero mean (for example regression
+  residuals) and the second-moment matrix `x %*% t(x) / M` is shrunk
+  instead.
 
 ## Value
 

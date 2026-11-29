@@ -1,5 +1,402 @@
 # Changelog
 
+## rgraphtool 0.6.1
+
+- `block_factor_labels(sample = "consensus")` returns a chain’s
+  consensus partition: the maximum marginal labels after aligning its
+  kept samples.
+- [`block_factor_robustness()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  now compares the chains’ consensus partitions by default, which is
+  steadier than their last samples. `sample = "last"` gives the previous
+  behaviour.
+
+## rgraphtool 0.6.0
+
+- New
+  [`sample_block_factor()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md):
+  posterior sampling of a nested block-factor model, a Gaussian model of
+  the rows of a residual matrix with no graph. Items share latent block
+  factors, and block factors share factors at higher levels. Item
+  correlations are `lambda_i lambda_j Theta[b_i, b_j]`, where `Theta` is
+  itself block-factor structured, so anti-correlated blocks and
+  core-periphery structure are modelled, not just assortative blocks.
+  - Loadings are uniform on a grid and integrated out by the sampler,
+    and every level takes the nonparametric partition prior. Nothing is
+    thresholded, and the number of blocks is sampled.
+  - Items with no shared factor stay singletons: on noise, every item.
+  - The sampler is a partially collapsed Gibbs sweep with pair moves
+    above the items and merge-split moves at every level. It matches the
+    enumerated posterior of small problems with one and two levels, and
+    merge-split above the items leaves the sampled posterior unchanged.
+  - Memory is O((N + B) df). No N x N or B x B matrix is formed.
+- [`block_factor_labels()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  reads labels per level, and
+  [`block_factor_robustness()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  measures module robustness between independent chains.
+
+## rgraphtool 0.5.6
+
+- [`plot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
+  can mark the groups of one hierarchy level with arcs outside the
+  vertex circle: `arc_level = 0` for the vertices’ own groups, `1` for
+  the level above, and so on. Each arc is labelled with its group id, or
+  with a per-vertex `arc_labels` vector. Level-0 arcs repeat the default
+  vertex colours, and coarser levels alternate two greys. `arc_col`,
+  `arc_radius`, `arc_lwd`, `arc_label_cex` and `arc_label_radius` adjust
+  them, and the returned layout lists the arcs in `$arcs`.
+
+## rgraphtool 0.5.5
+
+- Fixed a deadlock in forked workers. A child forked after the parent
+  had started its thread pool (for example
+  [`parallel_starts()`](https://diogro.github.io/rgraphtool/reference/parallel_starts.md)
+  or [`parallel::mclapply()`](https://rdrr.io/r/parallel/mclapply.html)
+  with `cores > 1`) inherited the pool’s bookkeeping but not its
+  threads. Any call with `nthreads > 1` handed work to threads that did
+  not exist and waited forever. Each process now gets its own pool, so
+  `cores` x `nthreads` works as documented.
+
+## rgraphtool 0.5.4
+
+- [`plot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
+  draws the hierarchy tree in light blue, the default of graph-tool’s
+  `draw_hierarchy()`: `#729fcf` at alpha 0.6 for tree edges and group
+  nodes, which have no border. It was firebrick. The new `tree_col`
+  argument sets it.
+- [`plot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
+  takes per-edge widths in `edge_lwd` and draws thin edges first.
+  [`ggplot_graph()`](https://diogro.github.io/rgraphtool/reference/plotting_integration.md)
+  accepts an `edge_lwd` vector with one width per edge, in graph order,
+  like `edge_color`.
+
+## rgraphtool 0.5.3
+
+- New edge covariate type `"discrete-negbinomial"` for overdispersed
+  counts, in weighted, layered and planted-partition states. It is
+  Poisson with an observation-level Gamma(k, k) random effect, so counts
+  are negative binomial with size `k`.
+  - Microcanonical form: Dirichlet-multinomial given the block-pair
+    total.
+  - Bayesian form: a Beta prior on the NB probability.
+  - At `k = 1` it equals `"discrete-geometric"` exactly.
+  - On random graphs without blocks, overdispersed counts fitted as
+    `"discrete-poisson"` gave 8-31 spurious blocks. Negative binomial
+    gave 1.
+  - Pass `params = list(k = )`; there is no default size.
+- Weighted minimizers get weight-informed extra starts
+  (`spectral_starts = TRUE`, the default) in
+  [`minimize_weighted_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/weighted_block_state.md),
+  [`minimize_nested_weighted_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/weighted_block_state.md)
+  and
+  [`minimize_pp_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md).
+  - The search proposes merges from neighbouring groups, which carry no
+    information when only the weights are structured. It stopped at one
+    or two blocks even when the planted partition had a lower
+    description length.
+  - The extra starts are varimax-rotated (Rohe and Zeng 2023) and
+    k-means partitions of the leading eigenvectors of the weight-centred
+    adjacency.
+  - Each is refined, and the lowest description length is kept, so fits
+    never get worse; R’s random state is left unchanged.
+  - On graphs whose blocks show only in negative-binomial weights, NMI
+    with the planted partition rose from 0.16 to 0.71, and the fits now
+    beat the planted partition’s description length on average.
+  - Runtime roughly doubles on large graphs.
+- Weighted planted-partition states have new validation tests, since
+  graph-tool has no weighted PP to compare against:
+  - an exact identity with graph-tool’s weighted SBM on the PP buckets;
+  - normalization of the weight code over integer weights;
+  - detailed balance of weighted PP merge-split.
+- Unused helpers no longer trigger compiler warnings (clean builds).
+
+## rgraphtool 0.5.2
+
+- New `pl_weight` argument for
+  [`pseudo_normal_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md):
+  a weight on the pseudo-log-likelihood. The default of 1 is
+  graph-tool’s model.
+  - The pseudo-likelihood sums every vertex’s conditional, so an edge’s
+    evidence is counted in both endpoint conditionals. On independent
+    pairs the gain from adding an edge was 2.0 times the Gaussian
+    likelihood gain.
+  - With the quantized weight prior, extra edges cost only about 3 nats.
+    A fixed share of null pairs was therefore admitted (about 7.5%),
+    whatever the number of samples: 56 false edges among 36 true ones
+    with 40 genes and 1000 samples.
+  - `pl_weight = 0.5` is the composite-likelihood correction. It removed
+    those false edges in simulations and kept full recall when samples
+    outnumber genes.
+  - The weight scales the data term of the description length, so
+    compare description lengths only between states with the same
+    `pl_weight`. \# rgraphtool 0.5.1
+
+### Parallel independent starts
+
+- New
+  [`parallel_starts()`](https://diogro.github.io/rgraphtool/reference/parallel_starts.md)
+  and a `cores` argument run the `nruns` independent starts in forked
+  worker processes (default `getOption("rgraphtool.cores", 1L)`). It is
+  available in:
+  - [`compare_blockmodels()`](https://diogro.github.io/rgraphtool/reference/minimize_blockmodel_dl.md)
+  - [`compare_model_classes()`](https://diogro.github.io/rgraphtool/reference/compare_model_classes.md)
+  - [`compare_assortative_models()`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md)
+  - [`compare_weight_models()`](https://diogro.github.io/rgraphtool/reference/compare_weight_models.md)
+  - [`compare_layered_models()`](https://diogro.github.io/rgraphtool/reference/compare_layered_models.md)
+  - [`compare_ordered_models()`](https://diogro.github.io/rgraphtool/reference/ranked_block_state.md)
+  - the bipartite minimizers
+- Each start gets its own seed drawn up front, so results are identical
+  for any `cores`.
+- Workers run single-threaded, and graphs are re-attached to the states
+  they return. On Windows the starts run sequentially.
+
+### Network reconstruction from an empty graph
+
+- PseudoNormal (and other dynamics) reconstruction no longer stops at
+  zero edges when edges only pay off jointly.
+  - graph-tool’s quantized weight prior charges a one-time entry cost
+    when the graph gets its first edge: a 128-nat range constant plus
+    discretization terms, about 170 nats. Any single edge gains far
+    less, so the greedy search from an empty graph never added one.
+  - From an empty graph, the first edge is now judged without the weight
+    prior. A sweep that ends worse than where it started reverts to the
+    empty graph.
+  - The empty graph with fitted node parameters is kept as a fallback,
+    so the result is never worse than adding no edges.
+  - On a 20-node ring (M = 200), the fit went from 0 edges to the 20
+    true edges, and its DL from 5029 to 4843. On two 8-gene GMRF chains,
+    gensbm’s `mdl_cov` went from 0 edges to 13/14 (M = 100) and 14/14 (M
+    = 400) true edges.
+- Weight and node-parameter line searches expand past their +-2 window
+  when the optimum lies beyond it, so unscaled data converge in fewer
+  sweeps.
+
+### Smaller fixes
+
+- New S3 generic `description_length(state, ...)` for every state
+  family, plus `state_blocks(state, level)`,
+  [`is_nested_state()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
+  and
+  [`is_block_state()`](https://diogro.github.io/rgraphtool/reference/description_length.md),
+  so callers need no class switches.
+- [`shrinkage_covariance()`](https://diogro.github.io/rgraphtool/reference/shrinkage_covariance.md)
+  computes its shrinkage intensity over column blocks. Peak memory at N
+  = 4000 fell from 1.1 GB to 0.4 GB; results are unchanged (to 1e-13).
+- A `parallel_for()` called from inside a parallel region now runs
+  serially. Before, it deadlocked on the pool’s non-recursive run lock.
+- Portability:
+  - The thread RNG no longer needs a 128-bit integer type.
+  - Its range reduction now includes Lemire’s rejection step, so it is
+    exactly unbiased.
+  - The vendored adjacency header no longer includes the deprecated
+    `<boost/iterator.hpp>`. The package now builds without compiler
+    warnings.
+- `.gt` I/O:
+  - [`write_gt()`](https://diogro.github.io/rgraphtool/reference/graph_io.md)
+    warns, naming the properties, when NA in logical or character
+    properties will be written as `FALSE` / `""` (graph-tool has no
+    missing values).
+  - [`graph_set_vertex_property()`](https://diogro.github.io/rgraphtool/reference/graph.md)
+    accepts factors, as
+    [`graph_add_edges()`](https://diogro.github.io/rgraphtool/reference/graph.md)
+    does, and stores them as character.
+  - The remaining round-trip differences are documented in
+    [`?read_gt`](https://diogro.github.io/rgraphtool/reference/graph_io.md).
+
+### Layered models with different vertex sets per layer
+
+- New `present` argument (a vertices x layers logical matrix) for the
+  independent layers model in:
+  - [`layered_block_state()`](https://diogro.github.io/rgraphtool/reference/layered_block_state.md)
+    and
+    [`nested_layered_block_state()`](https://diogro.github.io/rgraphtool/reference/layered_block_state.md)
+  - the layered and nested layered minimizers
+  - [`compare_layered_models()`](https://diogro.github.io/rgraphtool/reference/compare_layered_models.md)
+  - [`pp_block_state()`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md)
+    and
+    [`minimize_pp_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md)
+- Given presence fixes each layer’s vertex set. Present vertices may
+  have no edges in that layer, and presence is conditioned on rather
+  than encoded, so the layer-membership term is dropped. Use it when
+  vertex sets differ by design, for example genes measured in only some
+  conditions.
+- With presence inferred from the edges (the default, as in graph-tool),
+  the independent-layers code over-counts. Summed over all graphs on 3
+  vertices, exp(-DL) reached 6.75. With every vertex present it sums to
+  exactly 1.
+- [`layered_description_length()`](https://diogro.github.io/rgraphtool/reference/layered_block_state.md)
+  now defaults to `lmemb = is.null(state$present)`.
+- `present` is checked when the state is built: every edge endpoint must
+  be present in the edge’s layer, and named columns must be the layer
+  levels.
+- [`compare_layered_models()`](https://diogro.github.io/rgraphtool/reference/compare_layered_models.md)
+  now errors with fewer than 2 layers.
+
+### Weighted layered comparisons no longer depend on weight units
+
+- The independent layers model now pools the weight hyperprior over
+  layers, in
+  [`layered_block_state()`](https://diogro.github.io/rgraphtool/reference/layered_block_state.md),
+  [`nested_layered_block_state()`](https://diogro.github.io/rgraphtool/reference/layered_block_state.md)
+  and the independent
+  [`pp_block_state()`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md).
+- Before, each layer had its own hyperprior and left its own totals
+  unencoded. Multiplying all weights by s shifted the
+  independent-minus-edge-covariate DL difference by:
+  - (C - 1) log s for real-exponential weights;
+  - 5 (C - 1) log s for flat real-normal weights. So the
+    conserved-vs-rewired verdict depended on the weight units.
+- The difference is now exactly invariant for flat layered and PP
+  states.
+- One fixed offset of -2 log s remains for real-normal weights when the
+  top level has a single block pair: always in nested hierarchies, and
+  in flat fits only at B = 1. It does not depend on the number of
+  layers.
+- Single-layer states are unchanged and still match
+  [`weighted_block_state()`](https://diogro.github.io/rgraphtool/reference/weighted_block_state.md).
+
+### Bug fixes from the 0.5.1 review
+
+- Degree description lengths:
+
+  - All SBM families (weighted, layered, planted-partition, ranked,
+    bipartite) now share one log q(n, k) table (`src/logq.h`),
+    graph-tool’s exact q cache plus `log_q_approx`.
+  - The model-specific copies capped the exact table at 2000 edge ends
+    and fell back to an incorrect approximation. Degree-corrected
+    “distributed” DLs were hundreds to thousands of nats off for blocks
+    with more than 2000 edge ends, so the weighted / layered / PP
+    minimizers optimized the wrong objective.
+  - They now match graph-tool 3.9 exactly. New parity tests are in
+    `test-logq-parity.R`.
+  - Bipartite states no longer cast an infinite `q_max` to an integer.
+
+- Merge-split MCMC (`multiflip = TRUE`) for weighted, planted-partition
+  and layered states now satisfies detailed balance. Against exact
+  enumeration of all partitions, total-variation distance dropped from
+  0.07-0.15 to the single-node noise level (0.004-0.010). Three errors
+  were fixed:
+
+  - Proposal probabilities: the 2^min(n, 50) cap, trivial splits treated
+    as redrawn rather than rejected, a 1/C(B, 2) merge-pair probability
+    for independent draws, and Gibbs-split proposal probabilities that
+    ignored the random launch.
+  - The number of merge-split attempts per sweep depended on the current
+    B.
+  - At finite beta the moves are now an exact uniform-split / pair-merge
+    Metropolis-Hastings kernel. Greedy minimization (beta = Inf, and the
+    PP minimizer) keeps the Gibbs-guided splits.
+  - [`sample_posterior()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md),
+    [`model_evidence()`](https://diogro.github.io/rgraphtool/reference/compare_model_classes.md)
+    and the posterior-mode `compare_*()` functions were affected. New
+    tests are in `test-mcmc-detailed-balance.R`.
+
+- Nested weighted MCMC can now change the number of groups at every
+  level below the top.
+
+  - Before, singleton groups were skipped and no move created or removed
+    a group, so B was fixed at every level. Posterior samples and
+    evidence for nested weighted states were conditional on the starting
+    hierarchy.
+  - With probability `d` per node visit, a node now either splits off
+    into a new group under its group’s parent, or, if it is alone in its
+    group, is absorbed into a sibling group (same parent). These two
+    moves are exact reverses of each other.
+  - The top level is sampled too, with one implicit parent.
+  - Against exact enumeration of all 358 three-level hierarchies on 5
+    vertices, TV is 0.005.
+
+- Nested weighted and nested layered minimizers keep graph-tool’s
+  hierarchy depth, `ceil(log2 N) + 1` levels padded with single-group
+  levels, instead of trimming to the shortest stack.
+
+  - As in graph-tool, the number of stored levels is fixed during MCMC,
+    and the effective depth adapts within the padding. With a trimmed
+    stack the hierarchy could only get shallower.
+  - Padding levels have zero description length. Like graph-tool’s
+    `print_summary()` / `get_bstack()`,
+    [`nested_summary()`](https://diogro.github.io/rgraphtool/reference/minimize_nested_blockmodel_dl.md)
+    and the print methods stop at the first single-node level and report
+    the padding separately (“3 levels (+4 single-group padding)”).
+
+- PseudoNormal reconstruction:
+
+  - The greedy sweep now optimizes edges before node parameters, as
+    graph-tool does (`theta_first = False`).
+  - Fitting theta to the empty graph first made every single edge look
+    too costly under the quantized `xdist` prior, so reconstruction
+    could return 0 edges where graph-tool recovers the network.
+
+- [`shrink_pcor()`](https://diogro.github.io/rgraphtool/reference/shrink_pcor.md):
+
+  - The threaded top-k scan uses a plain C++ dot-product kernel instead
+    of calling BLAS on pool workers, which oversubscribed cores with a
+    multithreaded OpenBLAS. Results are bit-identical across thread
+    counts, and the scan is 2x faster.
+  - `nthreads` is validated.
+
+- [`nested_block_state()`](https://diogro.github.io/rgraphtool/reference/minimize_nested_blockmodel_dl.md):
+  user-supplied hierarchies whose labels are not in first-appearance
+  order are relabelled consistently. Before, a group could silently get
+  the wrong parent.
+
+- `pp_block_state(layers = integer(0), independent = TRUE)` on an
+  edgeless graph no longer segfaults.
+
+- `assortativity(categorical = TRUE)` compares exact values; non-integer
+  values used to be truncated (0.2 and 0.7 merged). NA values are an
+  error.
+
+- Edge weights given to
+  [`modularity()`](https://diogro.github.io/rgraphtool/reference/modularity.md),
+  [`assortativity()`](https://diogro.github.io/rgraphtool/reference/topology.md)
+  and other topology functions must be finite. NA weights, e.g. from
+  edges added in a batch without the property, used to return NA
+  silently.
+
+- [`graph_add_edges()`](https://diogro.github.io/rgraphtool/reference/graph.md)
+  /
+  [`graph_set_edge_property()`](https://diogro.github.io/rgraphtool/reference/graph.md):
+
+  - Adding zero edges with properties works.
+  - An R-side property on an edgeless graph keeps its length after later
+    adds.
+  - Factors are stored as character.
+  - Changing a property between numeric and non-numeric is an error (it
+    used to drop the old values silently).
+
+- `Depends: R (>= 4.3.0)`, the first R release with C++23 support.
+
+- [`pseudo_normal_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
+  documents `cov`, `n_eff` and `mean`. `shrink_pcor` is in the pkgdown
+  index.
+
+- Version bump marking the layered planted-partition API (`layers` /
+  `independent` arguments to
+  [`pp_block_state()`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md)
+  and
+  [`minimize_pp_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md),
+  and the `pp_edge_covariates` / `pp_independent_layers` options of
+  [`compare_layered_models()`](https://diogro.github.io/rgraphtool/reference/compare_layered_models.md)),
+  which landed after the 0.5.0 version number was set. Downstream
+  packages that use the layered PP models should require
+  `rgraphtool (>= 0.5.1)`.
+
+- New
+  [`shrink_pcor()`](https://diogro.github.io/rgraphtool/reference/shrink_pcor.md):
+  compiled Schafer-Strimmer shrinkage partial correlations (matches
+  [`corpcor::pcor.shrink()`](https://rdrr.io/pkg/corpcor/man/pcor.shrink.html)).
+  It uses the Woodbury identity in observation space, so for N \>\> M it
+  avoids N x N matrices unless the full matrix is requested. It returns
+  selected `pairs` or the `top_k` strongest pairs, and accepts a fixed
+  `lambda` and `center = FALSE`. It links R’s BLAS/LAPACK. The `top_k`
+  scan is threaded (`nthreads`), and results do not depend on the thread
+  count.
+
+- [`shrinkage_covariance()`](https://diogro.github.io/rgraphtool/reference/shrinkage_covariance.md)
+  gains `center = TRUE`. Use `center = FALSE` for observations with a
+  known zero mean, such as regression residuals: the second-moment
+  matrix `x %*% t(x) / M` is shrunk instead of the centred covariance.
+
 ## rgraphtool 0.5.0
 
 Feature release adding Gram-matrix GMRF network reconstruction,
@@ -15,15 +412,15 @@ planted-partition community detection.
   passing directly to
   `pseudo_normal_block_state(cov = ..., n_eff = ...)`.
 
-- Added an exact \\(O(\deg)\\) sufficient-statistic Gram-matrix
+- Added an exact \\O(\deg)\\ sufficient-statistic Gram-matrix
   `PseudoNormal` backend (`cov`, `n_eff` arguments in
   [`pseudo_normal_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md),
-  auto-enabled for sample matrices when \\(M \ge 64, N \le 4{,}000\\)).
+  auto-enabled for sample matrices when \\M \ge 64, N \le 4{,}000\\).
 
 - Extended the precomputed 1D Gram edge-weight optimizer
   (`optimize_edge_weight_pn_gram()`) to both continuous Laplace and
   quantized MDL priors (`xdist = TRUE, tdist = TRUE`) via incremental
-  \\(O(\log K)\\) `QuantHist` histogram maintenance.
+  \\O(\log K)\\ `QuantHist` histogram maintenance.
 
 - Parallelized candidate generation (`build_candidates()`) and added
   periodic partial-residual active-set refreshes (`refresh_every` in
@@ -78,8 +475,8 @@ planted-partition community detection.
   [`model_evidence()`](https://diogro.github.io/rgraphtool/reference/compare_model_classes.md))
   to support edge covariates (`weights`, `types`, `params`), discrete
   edge `layers` (`independent = FALSE` or `TRUE`), and simultaneous
-  layered-weighted inference across 2 (`uniform = TRUE`) or \\(B + 1\\)
-  (`uniform = FALSE`) weight buckets per stratum with \\(O(\deg(v))\\)
+  layered-weighted inference across 2 (`uniform = TRUE`) or \\B + 1\\
+  (`uniform = FALSE`) weight buckets per stratum with \\O(\deg(v))\\
   incremental moves.
 - Added `pp_edge_covariates`, `pp_independent_layers`,
   `pp_edge_covariates_uniform`, and `pp_independent_layers_uniform`
@@ -93,8 +490,8 @@ planted-partition community detection.
   and explicit caveats documentation in
   [`?pp_block_state`](https://diogro.github.io/rgraphtool/reference/pp_block_state.md)
   (pooled inter-community `out` weights, mean-ordering / sign symmetry
-  particularly at \\(B = 2\\), and extension beyond upstream
-  `graph-tool` 3.9).
+  particularly at \\B = 2\\, and extension beyond upstream `graph-tool`
+  3.9).
 
 ## rgraphtool 0.4.0
 
@@ -194,7 +591,7 @@ of Python `graph-tool` 3.9 with zero Python runtime dependency.
   [`infer_triadic_closure()`](https://diogro.github.io/rgraphtool/reference/latent_closure_block_state.md)).
 - **Reconstruction from dynamics & behavior**: all 10 dynamical models
   (equilibrium/Glauber Ising & continuous Ising, compartmental
-  epidemics, Gaussian/linear-normal, and \\(q\\)-state Potts) with L1
+  epidemics, Gaussian/linear-normal, and \\q\\-state Potts) with L1
   regularization paths, quantized MDL priors, and native forward
   simulators
   ([`reconstruct_dynamics()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md),
