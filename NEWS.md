@@ -1,3 +1,25 @@
+# rgraphtool 0.6.6
+
+* `sample_block_factor(layers = , spike = "count")`: a count prior on which
+  items of a block are active in each layer. The number of items with a
+  non-zero loading is uniform on `0..n` and the set uniform given the
+  number, so a block that is wholly on or wholly off in a layer is cheap and
+  a half-and-half block is expensive. The sampler matches the enumerated
+  posterior at one and two levels, with and without merge-split moves.
+* What it fixes: two unrelated blocks that are each present in a different
+  layer stay apart. In a simulation (three blocks of 15 items, 50
+  coordinates per layer, four datasets) the count prior recovered the
+  blocks in all four; a fixed spike merged the two one-layer blocks in all
+  four, and uniform loadings (`spike = 0`, the default) merged them in
+  three. Items of a block that is off in a layer were active there in
+  8-16% of sweeps, against 21-32% with a fixed spike.
+* What it costs: on pure noise more items pair up by chance than with
+  uniform loadings (8% against 3% of items with 300 items and 60
+  coordinates; 19% against 15% with 30). And a few items leaving a block
+  in one layer are detected weakly: with 3 of 15 items switched off, their
+  activity was 0.4-0.7.
+* The default stays `spike = 0`.
+
 # rgraphtool 0.6.5
 
 * `sample_block_factor()` with `layers` can put a spike at zero on item

@@ -25,8 +25,8 @@ cpp_nested_bipartite_minimize <- function(pointer, type_vec, degree_corrected, d
     .Call(`_rgraphtool_cpp_nested_bipartite_minimize`, pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, r_shrink, n_cand, q_max)
 }
 
-cpp_block_factor_sample <- function(Z, init, levels, grid, positive, sweeps, burnin, thin, merge_split, merge_split_upper, verbose, layer_sizes, spike) {
-    .Call(`_rgraphtool_cpp_block_factor_sample`, Z, init, levels, grid, positive, sweeps, burnin, thin, merge_split, merge_split_upper, verbose, layer_sizes, spike)
+cpp_block_factor_sample <- function(Z, init, levels, grid, positive, sweeps, burnin, thin, merge_split, merge_split_upper, verbose, layer_sizes, spike, count_prior) {
+    .Call(`_rgraphtool_cpp_block_factor_sample`, Z, init, levels, grid, positive, sweeps, burnin, thin, merge_split, merge_split_upper, verbose, layer_sizes, spike, count_prior)
 }
 
 cpp_sbm_entropy <- function(pointer, blocks, degree_corrected, distributed, q_max) {

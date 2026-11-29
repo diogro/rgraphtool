@@ -43,6 +43,16 @@
 // do not enter the likelihood), so its normalizing constant is the same in
 // every state. With one layer the condition leaves the uniform grid, so
 // nothing changes. Loadings of groups on their parents stay uniform.
+//
+// Count prior (the other form of the spike): for a group of n items and a
+// layer, the number k of items with a non-zero loading is uniform on 0..n
+// and the set of those items uniform among the sets of that size, so the
+// pattern has probability 1 / ((n + 1) choose(n, k)); non-zero loadings are
+// uniform on the grid. A group in which all or none of the items are active
+// in a layer is cheap, and one in which half are is expensive, so two
+// unrelated groups that are each active in a different layer do not merge
+// for free. Items are not required to be active anywhere: an item that is
+// zero in every layer of its group is independent of it.
 // A group whose items are all zero in a layer says nothing about its factor
 // there: its precision in that layer is zero. Seen from the level above it
 // is an item with no observation in that layer, and the layer drops out of
@@ -160,7 +170,10 @@ ProductGrid make_product_grid(const std::vector<double>& ai, const std::vector<d
 struct State {
     int N = 0, d = 0, L = 0, nl = 1;
     double spike = 0.0;             // prior probability of a zero item loading in a layer
-    bool spk() const { return nl > 1 && spike > 0.0; }
+    bool count_prior = false;       // count prior on each group's active set instead
+    bool spk() const { return nl > 1 && (spike > 0.0 || count_prior); }
+    // log prior of the activity pattern of a group of n items with k active in a layer
+    static double pattern_lp(int n, int k) { return -std::log(n + 1.0) - lchoose_d(n, k); }
     std::vector<int> lo, dl;        // first coordinate and size of each layer
     std::vector<double> Z;          // row-major N x d
     std::vector<double> xx;         // N x nl: squared norm per layer
@@ -312,10 +325,18 @@ void State::move_level(int h) {
         for (int k = 0; k < d; ++k) H[k] += h0[k];
         for (int q = 0; q < nl; ++q) { Pf[g * nls + q] += p0[q]; HH[g * nls + q] = sql(H, q); }
     }
+    // count prior: items with a non-zero loading, per group and layer
+    const bool count_mode = (h == 0) && nl > 1 && count_prior;
+    std::vector<int> kact;
+    if (count_mode) {
+        kact.assign(static_cast<size_t>(cap) * nl, 0);
+        for (int j = 0; j < N; ++j) for (int q = 0; q < nl; ++q) if (lam[j * nls + q] != 0.0) kact[g0[j] * nls + q]++;
+    }
     auto ensure_cap = [&]() -> int {
         for (int g = 0; g < lv.cap(); ++g) if (!lv.alive[g]) return g;
         int old = lv.cap();
         lv.grow(std::max(16, old));
+        if (count_mode) kact.resize(static_cast<size_t>(lv.cap()) * nl, 0);
         Hf.resize(static_cast<size_t>(lv.cap()) * d, 0.0);
         Pf.resize(static_cast<size_t>(lv.cap()) * nl, 0.0); HH.resize(static_cast<size_t>(lv.cap()) * nl, 0.0);
         return old;
@@ -326,6 +347,7 @@ void State::move_level(int h) {
         double* H = Hf.data() + static_cast<size_t>(g) * d;
         std::fill(H, H + d, 0.0);
         for (int q = 0; q < nl; ++q) { lv.a[g * nls + q] = 0.0; Pf[g * nls + q] = 1.0; HH[g * nls + q] = 0.0; }
+        if (count_mode) for (int q = 0; q < nl; ++q) kact[g * nls + q] = 0;
         return g;
     };
     // a: one loading per layer
@@ -334,6 +356,7 @@ void State::move_level(int h) {
         const double* x = xrow(c);
         for (int q = 0; q < nl; ++q) {
             ld[c * nls + q] = a[q];
+            if (count_mode && a[q] != 0.0) kact[g * nls + q]++;
             if (!std::isfinite(ee[c * nls + q])) continue;
             double den = 1.0 - a[q] * a[q] + ee[c * nls + q];
             for (int k = lo[q]; k < lo[q] + dl[q]; ++k) H[k] += (a[q] / den) * x[k];
@@ -349,10 +372,19 @@ void State::move_level(int h) {
     for (int i = static_cast<int>(ord.size()) - 1; i > 0; --i) std::swap(ord[i], ord[rand_index(i + 1)]);
 
     std::vector<double> lp, grid_lp(G), a_new(nl), a_oth(nl), e0(nl);
-    const bool use_spike = (h == 0) && spk();
+    const bool use_spike = (h == 0) && spk() && !count_mode;   // fixed spike
     const double l_spike = use_spike ? std::log(spike) : 0.0;
     const double l_slab = use_spike ? std::log1p(-spike) : 0.0;
     const double l_norm = use_spike ? std::log1p(-std::pow(spike, nl)) : 0.0;
+    // count prior: log weights of joining group g inactive / active in layer q
+    auto count_lw = [&](int g, int q, double* lw_off, double* lw_on) {
+        int s = lv.size[g], k = kact[g * nls + q];
+        double base = pattern_lp(s, k);
+        *lw_off = pattern_lp(s + 1, k) - base;
+        *lw_on = pattern_lp(s + 1, k + 1) - base;
+    };
+    const double* e_now = nullptr; const double* xc_now = nullptr;   // the item being moved
+    auto alone_ev = [&](int q) { return -0.5 * dl[q] * std::log(1.0 + e_now[q]) - xc_now[q] / (2.0 * (1.0 + e_now[q])); };
     std::vector<int> kind, tgt;   // kind: 0 root, 1 join, 2 new_root, 3 pair
     std::vector<int> gl, roots_o;
     const ProductGrid& pg = pg_free;
@@ -363,6 +395,7 @@ void State::move_level(int h) {
         const double* x = xrow(c);
         const double* e = ee.data() + c * nls;
         const double* xc = xxi.data() + c * nls;
+        e_now = e; xc_now = xc;
         int cur = mem[c];
         if (cur >= 0) {
             if (lv.size[cur] == 2 && lv.parent[cur] >= 0) { skipped++; continue; }
@@ -375,6 +408,7 @@ void State::move_level(int h) {
             } else {
                 double* H = Hf.data() + static_cast<size_t>(cur) * d;
                 for (int q = 0; q < nl; ++q) {
+                    if (count_mode && ld[c * nls + q] != 0.0) kact[cur * nls + q]--;
                     if (!std::isfinite(e[q])) continue;
                     double a = ld[c * nls + q], den = 1.0 - a * a + e[q];
                     for (int k = lo[q]; k < lo[q] + dl[q]; ++k) H[k] -= (a / den) * x[k];
@@ -433,7 +467,15 @@ void State::move_level(int h) {
         }
         for (int g : gl) {
             double ev = 0.0;
-            if (!use_spike) {
+            if (count_mode) {
+                for (int q = 0; q < nl; ++q) {
+                    double lw_off, lw_on;
+                    count_lw(g, q, &lw_off, &lw_on);
+                    join_grid(g, q, true);
+                    double two[2] = {lw_off + alone_ev(q), lw_on + lse(grid_lp)};
+                    ev += lse(two, 2);
+                }
+            } else if (!use_spike) {
                 for (int q = 0; q < nl; ++q) { join_grid(g, q, true); ev += lse(grid_lp); }
             } else {
                 // sum over the loadings of every layer (zero or on the grid),
@@ -493,7 +535,15 @@ void State::move_level(int h) {
         }
         if (k == 1) {
             int g = tgt[pick];
-            if (!use_spike) {
+            if (count_mode) {
+                for (int q = 0; q < nl; ++q) {
+                    double lw_off, lw_on;
+                    count_lw(g, q, &lw_off, &lw_on);
+                    join_grid(g, q, true);
+                    double two[2] = {lw_off + alone_ev(q), lw_on + lse(grid_lp)};
+                    a_new[q] = draw_log(two, 2) == 0 ? 0.0 : ag[draw_log(grid_lp)];
+                }
+            } else if (!use_spike) {
                 for (int q = 0; q < nl; ++q) { join_grid(g, q, false); a_new[q] = ag[draw_log(grid_lp)]; }
             } else {
                 // each layer from its own posterior over {zero, grid}; a draw
@@ -511,7 +561,10 @@ void State::move_level(int h) {
             add_to(g, c, a_new.data());
         } else if (k == 2) {
             int g = alloc();
-            if (!use_spike) {
+            if (count_mode) {
+                // a lone item: active or not with probability one half per layer
+                for (int q = 0; q < nl; ++q) a_new[q] = R::unif_rand() < 0.5 ? 0.0 : ag[rand_index(G)];
+            } else if (!use_spike) {
                 for (int q = 0; q < nl; ++q) a_new[q] = ag[rand_index(G)];
             } else {
                 // from the prior: the loadings of a lone item do not matter
@@ -769,16 +822,29 @@ void State::split_merge(int h, int n_prop) {
     // not-all-zero condition is the same for every item and cancels), and
     // whether some item is zero in every layer
     const bool use_spike = (h == 0) && spk();
+    const bool count_mode = use_spike && count_prior;
     const double lp_zero = use_spike ? std::log(spike) : 0.0;
     const double lp_grid = use_spike ? std::log1p(-spike) - std::log(static_cast<double>(ag.size())) : 0.0;
+    // prior of the loadings of one group (items x nl). Fixed spike: a term
+    // per loading. Count prior: the group's activity pattern per layer, and
+    // 1 / G for every non-zero loading.
     auto loading_prior = [&](const std::vector<double>& a) {
         if (!use_spike) return 0.0;
         double s = 0.0;
-        for (double v : a) s += (v == 0.0) ? lp_zero : lp_grid;
+        if (!count_mode) {
+            for (double v : a) s += (v == 0.0) ? lp_zero : lp_grid;
+            return s;
+        }
+        const int n = static_cast<int>(a.size() / nls);
+        for (int q = 0; q < nl; ++q) {
+            int k = 0;
+            for (int t = 0; t < n; ++t) if (a[t * nls + q] != 0.0) k++;
+            s += pattern_lp(n, k) - k * std::log(static_cast<double>(ag.size()));
+        }
         return s;
     };
     auto has_all_zero = [&](const std::vector<double>& a) {
-        if (!use_spike) return false;
+        if (!use_spike || count_mode) return false;
         for (size_t t = 0; t * nls < a.size(); ++t) {
             bool z = true;
             for (int q = 0; q < nl; ++q) if (a[t * nls + q] != 0.0) { z = false; break; }
@@ -824,7 +890,7 @@ void State::split_merge(int h, int n_prop) {
             if (S1.size() == 1 && lv.parent[gi] >= 0) continue;
             SeqAlloc ma = seq_alloc(*this, it, ag, ord, 2, false, {h0g.data()}, {p0g.data()}, nullptr, &a_old, use_spike);
             double lM_old = group_logM(*this, it, ord, a_old, h0g.data(), p0g.data()) + loading_prior(a_old);
-            double lM_new = group_logM(*this, it, S1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, S2, a2, zero.data(), one.data()) + loading_prior(sa.a);
+            double lM_new = group_logM(*this, it, S1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, S2, a2, zero.data(), one.data()) + loading_prior(a1) + loading_prior(a2);
             std::vector<int> sz_new; std::vector<char> rt_new;
             for (size_t q = 0; q < gl.size(); ++q) if (static_cast<int>(q) != ki) { sz_new.push_back(sizes[q]); rt_new.push_back(root[q]); }
             sz_new.push_back(static_cast<int>(S1.size())); rt_new.push_back(root[ki]);
@@ -865,7 +931,7 @@ void State::split_merge(int h, int n_prop) {
             std::vector<double> a_now = loadings_of(ord);
             SeqAlloc sa = seq_alloc(*this, it, ag, ord, 2, true, {h0g.data(), zero.data()}, {p0g.data(), one.data()}, &side_now, &a_now, use_spike);
             std::vector<double> a1 = loadings_of(M1), a2 = loadings_of(M2);
-            double lM_old = group_logM(*this, it, M1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, M2, a2, zero.data(), one.data()) + loading_prior(a_now);
+            double lM_old = group_logM(*this, it, M1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, M2, a2, zero.data(), one.data()) + loading_prior(a1) + loading_prior(a2);
             double lM_new = group_logM(*this, it, ord, ma.a, h0g.data(), p0g.data()) + loading_prior(ma.a);
             const int kj = static_cast<int>(std::find(gl.begin(), gl.end(), gj) - gl.begin());
             std::vector<int> sz_new; std::vector<char> rt_new;
@@ -898,7 +964,7 @@ std::vector<double> make_grid(int G, bool positive) {
 Rcpp::List cpp_block_factor_sample(Rcpp::NumericMatrix Z, Rcpp::IntegerVector init, int levels,
                                    int grid, bool positive, int sweeps, int burnin, int thin,
                                    int merge_split, int merge_split_upper, bool verbose,
-                                   Rcpp::IntegerVector layer_sizes, double spike) {
+                                   Rcpp::IntegerVector layer_sizes, double spike, bool count_prior) {
     State st;
     st.N = Z.nrow(); st.d = Z.ncol(); st.L = levels;
     const int N = st.N, d = st.d, L = st.L;
@@ -913,6 +979,10 @@ Rcpp::List cpp_block_factor_sample(Rcpp::NumericMatrix Z, Rcpp::IntegerVector in
     const size_t nls = static_cast<size_t>(nl);
     if (!(spike >= 0.0 && spike < 1.0)) Rcpp::stop("spike must be in [0, 1)");
     st.spike = spike;
+    st.count_prior = count_prior;
+    // with the count prior, `spike` only sets the proposal weight of a zero
+    // loading in the merge-split moves
+    if (count_prior) st.spike = 0.5;
     st.Z.resize(static_cast<size_t>(N) * d);
     st.xx.assign(static_cast<size_t>(N) * nl, 0.0);
     for (int j = 0; j < N; ++j) for (int q = 0; q < nl; ++q) for (int k = st.lo[q]; k < st.lo[q] + st.dl[q]; ++k) {

@@ -33,12 +33,20 @@
 #'   the tree above them, and every loading is one per layer, so an item can
 #'   follow its block's factor in one layer and not in another. Rows are
 #'   then rescaled within each layer. Default: one layer.
-#' @param spike With `layers`: the prior probability that an item's loading
-#'   in a layer is exactly zero; otherwise the loading is uniform on the
-#'   grid. An item cannot be zero in every layer, since that is what a block
-#'   of its own expresses. The default `0` gives uniform loadings in every
-#'   layer. Experimental: with a spike, two unrelated blocks that are each
-#'   active in a different layer cost nothing to merge, and they do merge.
+#' @param spike With `layers`: whether an item's loading in a layer can be
+#'   exactly zero. Loadings that are not zero are uniform on the grid.
+#'   - `0` (default): never.
+#'   - `"count"`: for each block and layer, the number of items with a
+#'     non-zero loading is uniform on `0..n`, and which items those are is
+#'     uniform given the number. A block in which all or none of the items
+#'     are active in a layer is cheap, and one in which half are is
+#'     expensive. An item can be zero in every layer; it is then independent
+#'     of its block.
+#'   - a number in (0, 1): every loading is zero with that fixed prior
+#'     probability, though not in every layer. With this form, two unrelated
+#'     blocks that are each active in a different layer cost nothing to
+#'     merge, and they do merge.
+#'
 #'   Loadings of blocks on higher-level factors are always uniform. Ignored
 #'   with one layer.
 #' @param init Optional initial partition of the rows (positive integer
@@ -75,10 +83,16 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
   }
   N <- nrow(Z); d <- ncol(Z)
   if (N < 2L || d < 2L) stop("Z needs at least 2 rows and 2 columns", call. = FALSE)
-  if (!is.numeric(spike) || length(spike) != 1L || is.na(spike) || spike < 0 || spike >= 1) {
-    stop("spike must be a number in [0, 1)", call. = FALSE)
+  count_prior <- identical(spike, "count")
+  if (count_prior) {
+    spike_p <- 0
+  } else {
+    if (!is.numeric(spike) || length(spike) != 1L || is.na(spike) || spike < 0 || spike >= 1) {
+      stop("spike must be \"count\" or a number in [0, 1)", call. = FALSE)
+    }
+    spike_p <- as.numeric(spike)
   }
-  if (!is.null(layers) && spike > 0 && as.integer(grid) %% 2L == 1L) {
+  if (!is.null(layers) && (count_prior || spike_p > 0) && as.integer(grid) %% 2L == 1L) {
     stop("with layers and a spike, grid must be even (an odd grid has a point at zero)", call. = FALSE)
   }
   if (is.null(layers)) {
@@ -124,7 +138,8 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
     out <- cpp_block_factor_sample(Z, init, levels, grid, isTRUE(positive), as.integer(sweeps),
                                    as.integer(burnin), as.integer(thin), merge_split[1L], merge_split[2L],
                                    isTRUE(verbose), layer_sizes,
-                                   if (is.null(layers)) 0 else as.numeric(spike))
+                                   if (is.null(layers)) 0 else spike_p,
+                                   !is.null(layers) && count_prior)
     if (is.null(layer_names)) {
       out$loadings <- as.numeric(out$loadings)
       out$levels <- lapply(out$levels, function(lv) { lv$a <- as.numeric(lv$a); lv })
@@ -147,7 +162,7 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
   res <- parallel_starts(chains, run, cores = cores)
   structure(list(chains = res, items = rownames(Z), levels = levels, df = d,
                  positive = isTRUE(positive), layer_names = layer_names,
-                 spike = if (is.null(layer_names)) NULL else as.numeric(spike),
+                 spike = if (is.null(layer_names)) NULL else spike,
                  layer_sizes = if (is.null(layer_names)) NULL else stats::setNames(layer_sizes, layer_names)),
             class = "block_factor_posterior")
 }

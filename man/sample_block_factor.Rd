@@ -64,14 +64,23 @@ block_factor_robustness(x, level = 1L, min_size = 5L,
     blocks and the tree above them, and every loading is one per layer, so
     an item can follow its block's factor in one layer and not in another.
     Rows are then rescaled within each layer. Default: one layer.}
-  \item{spike}{With \code{layers}: the prior probability that an item's
-    loading in a layer is exactly zero; otherwise the loading is uniform on
-    the grid. An item cannot be zero in every layer, since that is what a
-    block of its own expresses. The default \code{0} gives uniform loadings
-    in every layer. Experimental: with a spike, two unrelated blocks that
-    are each active in a different layer cost nothing to merge, and they do
-    merge. Loadings of blocks on higher-level factors are always uniform.
-    Ignored with one layer.}
+  \item{spike}{With \code{layers}: whether an item's loading in a layer can
+    be exactly zero. Loadings that are not zero are uniform on the grid.
+    \itemize{
+      \item \code{0} (default): never.
+      \item \code{"count"}: for each block and layer, the number of items
+        with a non-zero loading is uniform on \code{0..n}, and which items
+        those are is uniform given the number. A block in which all or none
+        of the items are active in a layer is cheap, and one in which half
+        are is expensive. An item can be zero in every layer; it is then
+        independent of its block.
+      \item a number in (0, 1): every loading is zero with that fixed prior
+        probability, though not in every layer. With this form, two
+        unrelated blocks that are each active in a different layer cost
+        nothing to merge, and they do merge.
+    }
+    Loadings of blocks on higher-level factors are always uniform. Ignored
+    with one layer.}
   \item{x}{A \code{block_factor_posterior}.}
   \item{level}{Level, with 1 for blocks of items.}
   \item{chain}{Chain index.}

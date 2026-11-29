@@ -143,8 +143,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_block_factor_sample
-Rcpp::List cpp_block_factor_sample(Rcpp::NumericMatrix Z, Rcpp::IntegerVector init, int levels, int grid, bool positive, int sweeps, int burnin, int thin, int merge_split, int merge_split_upper, bool verbose, Rcpp::IntegerVector layer_sizes, double spike);
-RcppExport SEXP _rgraphtool_cpp_block_factor_sample(SEXP ZSEXP, SEXP initSEXP, SEXP levelsSEXP, SEXP gridSEXP, SEXP positiveSEXP, SEXP sweepsSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP merge_splitSEXP, SEXP merge_split_upperSEXP, SEXP verboseSEXP, SEXP layer_sizesSEXP, SEXP spikeSEXP) {
+Rcpp::List cpp_block_factor_sample(Rcpp::NumericMatrix Z, Rcpp::IntegerVector init, int levels, int grid, bool positive, int sweeps, int burnin, int thin, int merge_split, int merge_split_upper, bool verbose, Rcpp::IntegerVector layer_sizes, double spike, bool count_prior);
+RcppExport SEXP _rgraphtool_cpp_block_factor_sample(SEXP ZSEXP, SEXP initSEXP, SEXP levelsSEXP, SEXP gridSEXP, SEXP positiveSEXP, SEXP sweepsSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP merge_splitSEXP, SEXP merge_split_upperSEXP, SEXP verboseSEXP, SEXP layer_sizesSEXP, SEXP spikeSEXP, SEXP count_priorSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -161,7 +161,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
     Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type layer_sizes(layer_sizesSEXP);
     Rcpp::traits::input_parameter< double >::type spike(spikeSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_block_factor_sample(Z, init, levels, grid, positive, sweeps, burnin, thin, merge_split, merge_split_upper, verbose, layer_sizes, spike));
+    Rcpp::traits::input_parameter< bool >::type count_prior(count_priorSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_block_factor_sample(Z, init, levels, grid, positive, sweeps, burnin, thin, merge_split, merge_split_upper, verbose, layer_sizes, spike, count_prior));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2284,7 +2285,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rgraphtool_cpp_bipartite_mcmc", (DL_FUNC) &_rgraphtool_cpp_bipartite_mcmc, 12},
     {"_rgraphtool_cpp_nested_bipartite_entropy", (DL_FUNC) &_rgraphtool_cpp_nested_bipartite_entropy, 10},
     {"_rgraphtool_cpp_nested_bipartite_minimize", (DL_FUNC) &_rgraphtool_cpp_nested_bipartite_minimize, 11},
-    {"_rgraphtool_cpp_block_factor_sample", (DL_FUNC) &_rgraphtool_cpp_block_factor_sample, 13},
+    {"_rgraphtool_cpp_block_factor_sample", (DL_FUNC) &_rgraphtool_cpp_block_factor_sample, 14},
     {"_rgraphtool_cpp_sbm_entropy", (DL_FUNC) &_rgraphtool_cpp_sbm_entropy, 5},
     {"_rgraphtool_cpp_sbm_check_moves", (DL_FUNC) &_rgraphtool_cpp_sbm_check_moves, 6},
     {"_rgraphtool_cpp_max_threads", (DL_FUNC) &_rgraphtool_cpp_max_threads, 0},

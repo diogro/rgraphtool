@@ -313,6 +313,82 @@ test_that("layered samplers with a spike at zero match the enumerated posterior"
   expect_error(sample_block_factor(Z, layers = lay, spike = 1), "spike")
 })
 
+test_that("layered samplers with the count prior match the enumerated posterior", {
+  # For a block of n items and a layer, the number k of non-zero loadings is
+  # uniform on 0..n and the set uniform given k; non-zero loadings are uniform
+  # on the grid. The prior factorizes over layers and blocks.
+  G <- 4L; ag <- bf_grid(G); N <- 4L
+  vals <- c(ag, 0)
+  cfg <- as.matrix(expand.grid(rep(list(seq_len(G + 1L)), N)))
+  on <- cfg <= G
+  parts <- bf_rgs(N)
+  set.seed(38); d1 <- 6L; d2 <- 5L
+  mk <- function(d, r12, r34) {
+    f1 <- rnorm(d); f2 <- rnorm(d)
+    X <- rbind(r12 * f1 + sqrt(1 - r12^2) * rnorm(d), r12 * f1 + sqrt(1 - r12^2) * rnorm(d),
+               r34 * f2 + sqrt(1 - r34^2) * rnorm(d), -r34 * f2 + sqrt(1 - r34^2) * rnorm(d))
+    X / sqrt(rowSums(X^2) / d)
+  }
+  Zs <- list(mk(d1, 0.85, 0.8), mk(d2, 0, 0.8))
+  lprior <- function(b) {
+    out <- numeric(nrow(cfg))
+    for (g in unique(b)) {
+      idx <- which(b == g); n <- length(idx)
+      k <- rowSums(on[, idx, drop = FALSE])
+      out <- out - log(n + 1) - lchoose(n, k) - k * log(G)
+    }
+    out
+  }
+  lik <- function(Zl, b, cy) apply(cfg, 1, function(k) {
+    l <- vals[k]; C <- outer(l, l) * cy[b, b]; diag(C) <- 1; bf_ldens(Zl, C)
+  })
+  marg <- function(b, per_layer) sum(vapply(per_layer, function(l) bf_lse(lprior(b) + l), numeric(1)))
+  lp1 <- vapply(parts, function(b) {
+    B <- max(b); sz <- tabulate(b, B)
+    -bf_tpart(N, B, sum(lgamma(sz + 1))) + marg(b, lapply(Zs, lik, b = b, cy = diag(B)))
+  }, numeric(1))
+  ex1 <- exp(lp1 - bf_lse(lp1)); names(ex1) <- vapply(parts, bf_key, "")
+  st <- list()
+  for (b in parts) {
+    B <- max(b); sz <- tabulate(b, B); free <- which(sz >= 2L)
+    pr <- -bf_tpart(N, B, sum(lgamma(sz + 1)))
+    st[[paste0(bf_key(b), "|root")]] <- pr - bf_troot(length(free), length(free)) +
+      marg(b, lapply(Zs, lik, b = b, cy = diag(B)))
+    if (length(free) == 2L) {
+      up <- lapply(Zs, function(Zl) {
+        acc <- NULL
+        for (a1 in ag) for (a2 in ag) {
+          cy <- diag(B); cy[free[1], free[2]] <- cy[free[2], free[1]] <- a1 * a2
+          acc <- cbind(acc, lik(Zl, b, cy))
+        }
+        apply(acc, 1, bf_lse) - 2 * log(G)
+      })
+      st[[paste0(bf_key(b), "|up")]] <- pr - bf_troot(2, 0) - bf_tpart(2, 1, lgamma(3)) + marg(b, up)
+    }
+  }
+  lp2 <- unlist(st); ex2 <- exp(lp2 - bf_lse(lp2))
+  Z <- cbind(Zs[[1]], Zs[[2]])
+  lay <- rep(c("a", "b"), c(d1, d2))
+  for (sm in c(0L, 3L)) {
+    set.seed(1)
+    p1 <- sample_block_factor(Z, levels = 1L, grid = G, sweeps = 30000L, burnin = 100L, thin = 1L,
+                              merge_split = sm, layers = lay, spike = "count")
+    k1 <- vapply(p1$chains[[1]]$samples, function(s) bf_key(s[, 1]), "")
+    fr1 <- as.numeric(table(factor(k1, levels = names(ex1)))) / length(k1)
+    expect_lt(0.5 * sum(abs(fr1 - ex1)), 0.03)
+    set.seed(2)
+    p2 <- sample_block_factor(Z, levels = 2L, grid = G, sweeps = 30000L, burnin = 100L, thin = 1L,
+                              merge_split = sm, layers = lay, spike = "count")
+    k2 <- vapply(p2$chains[[1]]$samples, function(s)
+      paste0(bf_key(s[, 1]), if (any(s[, 2] >= 1e6)) "|up" else "|root"), "")
+    fr2 <- as.numeric(table(factor(k2, levels = names(ex2)))) / length(k2)
+    expect_lt(0.5 * sum(abs(fr2 - ex2)), 0.03)
+  }
+  expect_equal(p1$spike, "count")
+  expect_gt(mean(vapply(p1$chains[[1]]$sample_loadings, function(m) mean(m == 0), numeric(1))), 0.05)
+  expect_error(sample_block_factor(Z, layers = lay, spike = "other"), "count")
+})
+
 test_that("block_factor_loadings recovers loadings per layer and who is active", {
   set.seed(4)
   d <- 80L
@@ -362,4 +438,32 @@ test_that("block_factor_loadings recovers loadings per layer and who is active",
   p1 <- sample_block_factor(Z[, 1:d], levels = 1L, sweeps = 40L, burnin = 20L)
   expect_equal(ncol(block_factor_loadings(p1)$loading), 1L)
   expect_error(block_factor_loadings(post, labels = b[-1]), "one entry per item")
+})
+
+test_that("the count prior keeps apart two blocks that are each active in a different layer", {
+  # Blocks 1 and 3 are unrelated; block 1 exists in layer a only and block 3
+  # in layer b only. With a fixed spike, merging them costs nothing.
+  set.seed(3); d <- 50L; b <- rep(1:3, each = 15L)
+  mk <- function(on) {
+    f <- matrix(rnorm(3 * d), 3); l <- 0.8 * on[b]
+    l * f[b, ] + sqrt(1 - l^2) * matrix(rnorm(45 * d), 45)
+  }
+  Z <- cbind(mk(c(1, 1, 0)), mk(c(0, 1, 1)))
+  lay <- rep(c("a", "b"), each = d)
+  fit <- function(sp) {
+    set.seed(13)
+    p <- sample_block_factor(Z, sweeps = 150L, burnin = 150L, thin = 5L, layers = lay, spike = sp)
+    lab <- block_factor_labels(p, sample = "consensus")
+    list(lab = lab, fl = block_factor_loadings(p, labels = lab))
+  }
+  cnt <- fit("count")
+  expect_gt(partition_overlap(cnt$lab, b), 0.95)
+  # each one-layer block is active in its own layer and mostly off in the other
+  expect_gt(mean(cnt$fl$active[b == 1, "a"]), 0.9)
+  expect_lt(mean(cnt$fl$active[b == 1, "b"]), 0.3)
+  expect_gt(mean(cnt$fl$active[b == 3, "b"]), 0.9)
+  expect_lt(mean(cnt$fl$active[b == 3, "a"]), 0.3)
+  expect_gt(min(cnt$fl$active[b == 2, ]), 0.9)
+  fixed <- fit(0.5)
+  expect_lt(partition_overlap(fixed$lab, b), 0.8)
 })
