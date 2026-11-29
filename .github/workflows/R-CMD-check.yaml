@@ -8,9 +8,18 @@ name: R-CMD-check.yaml
 
 permissions: read-all
 
+# A new push cancels the run of the previous one on the same branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
+
+    # macOS and Linux finish in about 10 minutes. Without a limit a hung job
+    # runs for GitHub's 6 hours, as the Windows job has done on every push.
+    timeout-minutes: 45
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
 
