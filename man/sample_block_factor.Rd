@@ -112,7 +112,9 @@ N x \code{levels} of ancestor codes, \code{id + 1e6 * (level - 1)}, giving
 the item's ancestor at that level or the root it stops at below it),
 \code{trace} (groups and roots per level, items sharing a factor,
 merge-split acceptances per sweep), and the final \code{blocks},
-\code{loadings} and \code{levels}. With \code{layers}, \code{loadings} is a
+\code{loadings} and \code{levels}; \code{sample_loadings} holds the item
+loadings of every kept sweep (items x layers), which
+\code{\link{block_factor_loadings}} summarizes. With \code{layers}, \code{loadings} is a
 matrix with one column per layer, the columns of \code{Z} are taken in layer
 order, and the object also holds \code{layer_names} and \code{layer_sizes}.
 
