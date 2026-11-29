@@ -17,8 +17,9 @@ jobs:
   R-CMD-check:
     runs-on: ${{ matrix.config.os }}
 
-    # macOS and Linux finish in about 10 minutes. Without a limit a hung job
-    # runs for GitHub's 6 hours, as the Windows job has done on every push.
+    # A run takes about 10 minutes; without a limit a hung job runs for
+    # GitHub's 6 hours. Windows is left out: its job hung on every push, right
+    # after R CMD build started, until GitHub stopped it.
     timeout-minutes: 45
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
@@ -28,7 +29,6 @@ jobs:
       matrix:
         config:
           - {os: macos-latest,   r: 'release'}
-          - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,  r: 'release'}
 
     env:

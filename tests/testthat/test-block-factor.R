@@ -72,7 +72,10 @@ test_that("noise stays unstructured and planted programs are recovered", {
   noise <- matrix(rnorm(150 * 100), 150, 100)
   pn <- sample_block_factor(noise, sweeps = 30L, burnin = 30L)
   tr <- pn$chains[[1]]$trace
-  expect_lt(mean(tr[31:60, "genes_grouped"]) / 150, 0.1)
+  # Share of genes grouped on pure noise, over 400 seeds: median 0.02, 99th
+  # percentile 0.12, maximum 0.15; it also varies by platform for one seed
+  # (0.04 on macOS, 0.13 on Linux at seed 3). 0.25 is about twice the tail.
+  expect_lt(mean(tr[31:60, "genes_grouped"]) / 150, 0.25)
   # 3 programs x 3 blocks x 20 genes
   set.seed(4); d <- 150L
   g <- matrix(rnorm(3 * d), 3, d)
