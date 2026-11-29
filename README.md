@@ -1,5 +1,9 @@
 # rgraphtool
 
+<!-- badges: start -->
+[![R-CMD-check](https://github.com/diogro/rgraphtool/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/diogro/rgraphtool/actions/workflows/R-CMD-check.yaml)
+<!-- badges: end -->
+
 `rgraphtool` is an R/C++ port of the Python
 [graph-tool](https://graph-tool.skewed.de/) network analysis library by
 Tiago P. Peixoto. It uses `graph-tool`'s C++ adjacency structure

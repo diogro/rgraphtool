@@ -84,6 +84,8 @@
   <main id="main" class="col-md-9"><div class="section level1">
 <div class="page-header"><h1 id="rgraphtool">rgraphtool<a class="anchor" aria-label="anchor" href="#rgraphtool"></a>
 </h1></div>
+<!-- badges: start -->
+
 <p><code>rgraphtool</code> is an R/C++ port of the Python <a href="https://graph-tool.skewed.de/" class="external-link">graph-tool</a> network analysis library by Tiago P. Peixoto. It uses <code>graph-tool</code>’s C++ adjacency structure (<code>boost::adj_list</code>) and ports its Bayesian network inference, reconstruction, layout, visualization and C++ extension interfaces to R. It does not need Python.</p>
 <p>Model description lengths, negative log-likelihoods and incremental MCMC updates are checked against a pinned <code>graph-tool</code> 3.9 build, to within <code>1e-11</code>.</p>
 <div class="section level2">
@@ -346,7 +348,12 @@
 </ul>
 </div>
 
-
+<div class="dev-status">
+<h2 data-toc-skip>Dev status</h2>
+<ul class="list-unstyled">
+<li><a href="https://github.com/diogro/rgraphtool/actions/workflows/R-CMD-check.yaml" class="external-link"><img src="https://github.com/diogro/rgraphtool/actions/workflows/R-CMD-check.yaml/badge.svg" alt="R-CMD-check"></a></li>
+</ul>
+</div>
 
   </aside>
 </div>
