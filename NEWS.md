@@ -1,3 +1,11 @@
+# rgraphtool 0.6.1
+
+* `block_factor_labels(sample = "consensus")` returns a chain's consensus
+  partition: the maximum marginal labels after aligning its kept samples.
+* `block_factor_robustness()` now compares the chains' consensus partitions
+  by default, which is steadier than their last samples. `sample = "last"`
+  gives the previous behaviour.
+
 # rgraphtool 0.6.0
 
 * New `sample_block_factor()`: posterior sampling of a nested block-factor

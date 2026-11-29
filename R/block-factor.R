@@ -95,7 +95,10 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
 #' @param x A `block_factor_posterior`.
 #' @param level Level (1 = blocks of items).
 #' @param chain Chain index.
-#' @param sample Sample index within the chain (default: the last).
+#' @param sample Sample index within the chain (default: the last), or
+#'   `"consensus"` for the chain's consensus partition: the maximum
+#'   marginal labels after aligning its samples
+#'   ([partition_mode_state()]).
 #' @return Integer labels, one per item: `1..B`, in order of first
 #'   appearance.
 #' @export
@@ -103,6 +106,11 @@ block_factor_labels <- function(x, level = 1L, chain = 1L, sample = NULL) {
   stopifnot(inherits(x, "block_factor_posterior"))
   s <- x$chains[[chain]]$samples
   if (!length(s)) stop("the chain kept no samples", call. = FALSE)
+  if (identical(sample, "consensus")) {
+    labs <- lapply(s, function(m) match(m[, level], unique(m[, level])))
+    v <- mode_consensus(partition_mode_state(labs, relabel = TRUE, nested = FALSE))
+    return(stats::setNames(match(v, unique(v)), x$items))
+  }
   if (is.null(sample)) sample <- length(s)
   v <- s[[sample]][, level]
   stats::setNames(match(v, unique(v)), x$items)
@@ -111,8 +119,9 @@ block_factor_labels <- function(x, level = 1L, chain = 1L, sample = NULL) {
 #' Module robustness between independent chains
 #'
 #' For each module (a group of at least `min_size` items at `level`) in each
-#' chain's last sample: the mean, over the other chains, of its best Jaccard
-#' index with a module of that chain. The quantity matches
+#' chain's partition: the mean, over the other chains, of its best Jaccard
+#' index with a module of that chain. A chain's partition is its consensus
+#' over kept samples by default, which is steadier than its last sample. The quantity matches
 #' `module_robustness` in multi-chain partition posteriors. It is measured
 #' between chains because chains of this model rarely visit each other's
 #' modes.
@@ -120,13 +129,19 @@ block_factor_labels <- function(x, level = 1L, chain = 1L, sample = NULL) {
 #' @param x A `block_factor_posterior` with at least two chains.
 #' @param level Level (1 = blocks of items).
 #' @param min_size Smallest module reported.
+#' @param sample `"consensus"` (default) or `"last"`: which partition
+#'   represents a chain.
 #' @return A data frame with `chain`, `module`, `size` and `robustness`.
 #' @export
-block_factor_robustness <- function(x, level = 1L, min_size = 5L) {
+block_factor_robustness <- function(x, level = 1L, min_size = 5L,
+                                    sample = c("consensus", "last")) {
+  sample <- match.arg(sample)
   stopifnot(inherits(x, "block_factor_posterior"))
   nc <- length(x$chains)
   if (nc < 2L) stop("robustness needs at least two chains", call. = FALSE)
-  parts <- lapply(seq_len(nc), function(k) block_factor_labels(x, level, chain = k))
+  parts <- lapply(seq_len(nc), function(k) {
+    block_factor_labels(x, level, chain = k, sample = if (sample == "last") NULL else "consensus")
+  })
   out <- list()
   for (r in seq_len(nc)) {
     p <- parts[[r]]

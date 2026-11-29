@@ -88,6 +88,8 @@ test_that("noise stays unstructured and planted programs are recovered", {
   expect_gt(partition_overlap(l2, rep(1:3, each = 60)), 0.95)
   rb <- block_factor_robustness(p, level = 1)
   expect_true(all(rb$robustness >= 0.8))
+  expect_true(all(block_factor_robustness(p, level = 1, sample = "last")$robustness >= 0.7))
+  expect_gt(partition_overlap(block_factor_labels(p, 1, sample = "consensus"), b), 0.95)
   expect_output(print(p), "level 2")
 })
 

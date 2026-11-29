@@ -34,7 +34,8 @@ sample_block_factor(Z, init = NULL, levels = 3L, grid = 50L, positive = FALSE,
 
 block_factor_labels(x, level = 1L, chain = 1L, sample = NULL)
 
-block_factor_robustness(x, level = 1L, min_size = 5L)
+block_factor_robustness(x, level = 1L, min_size = 5L,
+                        sample = c("consensus", "last"))
 
 \method{print}{block_factor_posterior}(x, ...)
 }
@@ -60,7 +61,12 @@ block_factor_robustness(x, level = 1L, min_size = 5L)
   \item{x}{A \code{block_factor_posterior}.}
   \item{level}{Level, with 1 for blocks of items.}
   \item{chain}{Chain index.}
-  \item{sample}{Sample index within the chain (default: the last).}
+  \item{sample}{In \code{block_factor_labels}: a sample index within the
+    chain (default: the last), or \code{"consensus"} for the chain's
+    consensus partition, the maximum marginal labels after aligning its
+    samples (see \code{partition_mode_state}). In
+    \code{block_factor_robustness}: \code{"consensus"} (default) or
+    \code{"last"}, the partition that represents each chain.}
   \item{min_size}{Smallest module reported.}
   \item{...}{Ignored.}
 }
@@ -89,8 +95,8 @@ O(N B df); no N x N or B x B matrix is formed.
 
 Chains of this model rarely visit each other's modes. Robustness is
 therefore measured between independent chains: in
-\code{block_factor_robustness}, for each module of a chain's last sample,
-it is the mean best Jaccard index with a module of each other chain.
+\code{block_factor_robustness}, for each module of a chain's partition
+(its consensus over kept samples by default), it is the mean best Jaccard index with a module of each other chain.
 Agreement between chains cannot tell discrete modules from a continuum
 that every chain cuts the same way.
 }
