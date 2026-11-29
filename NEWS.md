@@ -1,3 +1,22 @@
+# rgraphtool 0.6.5
+
+* `sample_block_factor()` with `layers` can put a spike at zero on item
+  loadings (`spike`, off by default): an item's loading in a layer is
+  exactly zero with that prior probability and uniform on the grid
+  otherwise, given that it is not zero in every layer.
+  `block_factor_loadings()` reports `active`, the share of kept sweeps in
+  which the item follows the factor in each layer. Experimental: with a
+  fixed spike, two unrelated blocks that are each active in a different
+  layer cost nothing to merge, and they do merge. With one layer nothing
+  changes.
+* The sampler matches the enumerated posterior of the spike model at one
+  and two levels, with and without merge-split moves.
+* A block with no active item in a layer carries no information about its
+  factor there; the level above now treats it as unobserved in that layer.
+* Cost of the spike on pure noise: more items are grouped by chance. With two layers,
+  300 items and 60 coordinates, 6% of items against 3% without the spike
+  and 2% with one layer; with 30 coordinates, 23%, 15% and 6%.
+
 # rgraphtool 0.6.4
 
 * `sample_block_factor()` keeps the item loadings of every kept sweep

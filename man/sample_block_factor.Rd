@@ -30,7 +30,8 @@ distinct from one block, which means one general factor.
 \usage{
 sample_block_factor(Z, init = NULL, levels = 3L, grid = 50L, positive = FALSE,
                     sweeps = 200L, burnin = 100L, thin = 5L, merge_split = NULL,
-                    chains = 1L, cores = NULL, verbose = FALSE, layers = NULL)
+                    chains = 1L, cores = NULL, verbose = FALSE, layers = NULL,
+                    spike = 0)
 
 block_factor_labels(x, level = 1L, chain = 1L, sample = NULL)
 
@@ -63,6 +64,14 @@ block_factor_robustness(x, level = 1L, min_size = 5L,
     blocks and the tree above them, and every loading is one per layer, so
     an item can follow its block's factor in one layer and not in another.
     Rows are then rescaled within each layer. Default: one layer.}
+  \item{spike}{With \code{layers}: the prior probability that an item's
+    loading in a layer is exactly zero; otherwise the loading is uniform on
+    the grid. An item cannot be zero in every layer, since that is what a
+    block of its own expresses. The default \code{0} gives uniform loadings
+    in every layer. Experimental: with a spike, two unrelated blocks that
+    are each active in a different layer cost nothing to merge, and they do
+    merge. Loadings of blocks on higher-level factors are always uniform.
+    Ignored with one layer.}
   \item{x}{A \code{block_factor_posterior}.}
   \item{level}{Level, with 1 for blocks of items.}
   \item{chain}{Chain index.}

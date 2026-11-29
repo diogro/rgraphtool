@@ -33,6 +33,14 @@
 #'   the tree above them, and every loading is one per layer, so an item can
 #'   follow its block's factor in one layer and not in another. Rows are
 #'   then rescaled within each layer. Default: one layer.
+#' @param spike With `layers`: the prior probability that an item's loading
+#'   in a layer is exactly zero; otherwise the loading is uniform on the
+#'   grid. An item cannot be zero in every layer, since that is what a block
+#'   of its own expresses. The default `0` gives uniform loadings in every
+#'   layer. Experimental: with a spike, two unrelated blocks that are each
+#'   active in a different layer cost nothing to merge, and they do merge.
+#'   Loadings of blocks on higher-level factors are always uniform. Ignored
+#'   with one layer.
 #' @param init Optional initial partition of the rows (positive integer
 #'   labels). Default: every item its own block.
 #' @param levels Number of levels above the items (default 3).
@@ -60,12 +68,19 @@
 #' @export
 sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positive = FALSE,
                                 sweeps = 200L, burnin = 100L, thin = 5L, merge_split = NULL,
-                                chains = 1L, cores = NULL, verbose = FALSE, layers = NULL) {
+                                chains = 1L, cores = NULL, verbose = FALSE, layers = NULL,
+                                spike = 0) {
   if (!is.matrix(Z) || !is.numeric(Z) || any(!is.finite(Z))) {
     stop("Z must be a finite numeric matrix", call. = FALSE)
   }
   N <- nrow(Z); d <- ncol(Z)
   if (N < 2L || d < 2L) stop("Z needs at least 2 rows and 2 columns", call. = FALSE)
+  if (!is.numeric(spike) || length(spike) != 1L || is.na(spike) || spike < 0 || spike >= 1) {
+    stop("spike must be a number in [0, 1)", call. = FALSE)
+  }
+  if (!is.null(layers) && spike > 0 && as.integer(grid) %% 2L == 1L) {
+    stop("with layers and a spike, grid must be even (an odd grid has a point at zero)", call. = FALSE)
+  }
   if (is.null(layers)) {
     layer_names <- NULL
     layer_sizes <- d
@@ -108,7 +123,8 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
   run <- function(i) {
     out <- cpp_block_factor_sample(Z, init, levels, grid, isTRUE(positive), as.integer(sweeps),
                                    as.integer(burnin), as.integer(thin), merge_split[1L], merge_split[2L],
-                                   isTRUE(verbose), layer_sizes)
+                                   isTRUE(verbose), layer_sizes,
+                                   if (is.null(layers)) 0 else as.numeric(spike))
     if (is.null(layer_names)) {
       out$loadings <- as.numeric(out$loadings)
       out$levels <- lapply(out$levels, function(lv) { lv$a <- as.numeric(lv$a); lv })
@@ -131,6 +147,7 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
   res <- parallel_starts(chains, run, cores = cores)
   structure(list(chains = res, items = rownames(Z), levels = levels, df = d,
                  positive = isTRUE(positive), layer_names = layer_names,
+                 spike = if (is.null(layer_names)) NULL else as.numeric(spike),
                  layer_sizes = if (is.null(layer_names)) NULL else stats::setNames(layer_sizes, layer_names)),
             class = "block_factor_posterior")
 }
@@ -257,7 +274,10 @@ print.block_factor_posterior <- function(x, ...) {
 #' @return A list of items x layers matrices: `loading` (posterior mean of
 #'   the signed loading), `loading_sq` (posterior mean of the squared
 #'   loading, the share of the item's variance that the block's factor
-#'   explains), and the vector `membership` (share of kept sweeps in which
+#'   explains), `active` (share of kept sweeps in which the item was in the
+#'   sampled block standing for its block with a non-zero loading in that
+#'   layer: with layers and a spike, the posterior probability that the item
+#'   follows the block's factor in the layer), and the vector `membership` (share of kept sweeps in which
 #'   the item was in the sampled block standing for its block). Items with
 #'   `NA` labels, or alone in their block, are `NA`.
 #' @export
@@ -291,20 +311,23 @@ block_factor_loadings <- function(x, labels = NULL, chains = NULL, reference = N
     })
   })
   sq <- matrix(NA_real_, N, nl, dimnames = dimnames(sl[[1L]]))
-  mean_l <- sq
+  mean_l <- active <- sq
   member <- rep(NA_real_, N)
   for (g in seq_along(groups)) {
     idx <- groups[[g]]
     member[idx] <- 0
-    acc_sq <- matrix(0, length(idx), nl)
+    acc_sq <- acc_on <- matrix(0, length(idx), nl)
     for (s in seq_len(n_s)) {
       inn <- inside[[g]][[s]]
       if (length(inn) < 2L) next
       pos <- match(inn, idx)
-      acc_sq[pos, ] <- acc_sq[pos, ] + sl[[s]][inn, , drop = FALSE]^2
+      v <- sl[[s]][inn, , drop = FALSE]
+      acc_sq[pos, ] <- acc_sq[pos, ] + v^2
+      acc_on[pos, ] <- acc_on[pos, ] + (v != 0)
       member[inn] <- member[inn] + 1
     }
     sq[idx, ] <- acc_sq / n_s
+    active[idx, ] <- acc_on / n_s
     # signed mean: align the factor's sign between sweeps, per layer, first to
     # the first usable sweep and then to the mean of that pass
     for (q in seq_len(nl)) {
@@ -333,5 +356,5 @@ block_factor_loadings <- function(x, labels = NULL, chains = NULL, reference = N
   }
   member <- member / n_s
   names(member) <- rownames(sq)
-  list(loading = mean_l, loading_sq = sq, membership = member)
+  list(loading = mean_l, loading_sq = sq, active = active, membership = member)
 }

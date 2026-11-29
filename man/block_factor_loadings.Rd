@@ -36,8 +36,11 @@ and layer is oriented to correlate positively with it.
 \value{
 A list of items x layers matrices: \code{loading} (posterior mean of the
 signed loading), \code{loading_sq} (posterior mean of the squared loading,
-the share of the item's variance that the block's factor explains), and the
-vector \code{membership} (share of kept sweeps in which the item was in the
+the share of the item's variance that the block's factor explains),
+\code{active} (share of kept sweeps in which the item was in the sampled
+block standing for its block with a non-zero loading in that layer: with
+layers and a spike, the posterior probability that the item follows the
+block's factor in the layer), and the vector \code{membership} (share of kept sweeps in which the item was in the
 sampled block standing for its block). Items with \code{NA} labels, or alone
 in their block, are \code{NA}.
 }

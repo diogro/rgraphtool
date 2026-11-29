@@ -35,6 +35,20 @@
 // its group's factor in one layer only keeps a near-zero loading in the
 // others.
 //
+// Spike (layers only): an item's loading in a layer is exactly zero with
+// prior probability `spike`, and otherwise uniform on the grid, given that
+// it is not zero in every layer. An item that is zero everywhere would be
+// independent of its group, which is what a singleton already expresses.
+// The condition holds for every item, singletons included (their loadings
+// do not enter the likelihood), so its normalizing constant is the same in
+// every state. With one layer the condition leaves the uniform grid, so
+// nothing changes. Loadings of groups on their parents stay uniform.
+// A group whose items are all zero in a layer says nothing about its factor
+// there: its precision in that layer is zero. Seen from the level above it
+// is an item with no observation in that layer, and the layer drops out of
+// every evidence that involves it (marked by an infinite observation
+// variance).
+//
 // The R reference implementation and its exactness checks live in gensbm
 // (tools/prototypes/nested-block-factor*.R).
 
@@ -145,6 +159,8 @@ ProductGrid make_product_grid(const std::vector<double>& ai, const std::vector<d
 
 struct State {
     int N = 0, d = 0, L = 0, nl = 1;
+    double spike = 0.0;             // prior probability of a zero item loading in a layer
+    bool spk() const { return nl > 1 && spike > 0.0; }
     std::vector<int> lo, dl;        // first coordinate and size of each layer
     std::vector<double> Z;          // row-major N x d
     std::vector<double> xx;         // N x nl: squared norm per layer
@@ -206,6 +222,7 @@ struct State {
                     const double* x = pv.Hc.data() + static_cast<size_t>(c) * d;
                     for (int q = 0; q < nl; ++q) {
                         double pc = pv.Pc[static_cast<size_t>(c) * nl + q];
+                        if (!(pc > 0.0)) continue;   // no observation in this layer
                         double e = 1.0 / pc;
                         double a = pv.a[static_cast<size_t>(c) * nl + q], den = 1.0 - a * a + e;
                         lv.Pc[static_cast<size_t>(g) * nl + q] += a * a / den;
@@ -272,6 +289,7 @@ void State::move_level(int h) {
             const double* H = pv.Hc.data() + static_cast<size_t>(c) * d;
             for (int q = 0; q < nl; ++q) {
                 double pc = pv.Pc[c * nls + q];
+                if (!(pc > 0.0)) continue;   // no observation: ee stays infinite, the row zero
                 for (int k = lo[q]; k < lo[q] + dl[q]; ++k) xr[k] = H[k] / pc;
                 ee[c * nls + q] = 1.0 / pc;
                 xxi[c * nls + q] = sql(xr, q);
@@ -315,11 +333,12 @@ void State::move_level(int h) {
         double* H = Hf.data() + static_cast<size_t>(g) * d;
         const double* x = xrow(c);
         for (int q = 0; q < nl; ++q) {
+            ld[c * nls + q] = a[q];
+            if (!std::isfinite(ee[c * nls + q])) continue;
             double den = 1.0 - a[q] * a[q] + ee[c * nls + q];
             for (int k = lo[q]; k < lo[q] + dl[q]; ++k) H[k] += (a[q] / den) * x[k];
             Pf[g * nls + q] += a[q] * a[q] / den;
             HH[g * nls + q] = sql(H, q);
-            ld[c * nls + q] = a[q];
         }
         lv.size[g]++;
         mem[c] = g;
@@ -329,7 +348,11 @@ void State::move_level(int h) {
     std::vector<int> ord(items);
     for (int i = static_cast<int>(ord.size()) - 1; i > 0; --i) std::swap(ord[i], ord[rand_index(i + 1)]);
 
-    std::vector<double> lp, grid_lp(G), a_new(nl), a_oth(nl);
+    std::vector<double> lp, grid_lp(G), a_new(nl), a_oth(nl), e0(nl);
+    const bool use_spike = (h == 0) && spk();
+    const double l_spike = use_spike ? std::log(spike) : 0.0;
+    const double l_slab = use_spike ? std::log1p(-spike) : 0.0;
+    const double l_norm = use_spike ? std::log1p(-std::pow(spike, nl)) : 0.0;
     std::vector<int> kind, tgt;   // kind: 0 root, 1 join, 2 new_root, 3 pair
     std::vector<int> gl, roots_o;
     const ProductGrid& pg = pg_free;
@@ -352,6 +375,7 @@ void State::move_level(int h) {
             } else {
                 double* H = Hf.data() + static_cast<size_t>(cur) * d;
                 for (int q = 0; q < nl; ++q) {
+                    if (!std::isfinite(e[q])) continue;
                     double a = ld[c * nls + q], den = 1.0 - a * a + e[q];
                     for (int k = lo[q]; k < lo[q] + dl[q]; ++k) H[k] -= (a / den) * x[k];
                     Pf[cur * nls + q] -= a * a / den;
@@ -381,11 +405,16 @@ void State::move_level(int h) {
         }
         auto Rl = [&](double R) { return h >= 1 ? t_root(Bf_l, R) : 0.0; };
         double ev_root = 0.0;
-        for (int q = 0; q < nl; ++q) ev_root += -0.5 * dl[q] * std::log(1.0 + e[q]) - xc[q] / (2.0 * (1.0 + e[q]));
+        for (int q = 0; q < nl; ++q) if (std::isfinite(e[q])) ev_root += -0.5 * dl[q] * std::log(1.0 + e[q]) - xc[q] / (2.0 * (1.0 + e[q]));
         // log evidence over the grid of joining group g, in layer q
         auto join_grid = [&](int g, int q, bool with_prior) {
             const double* H = Hf.data() + static_cast<size_t>(g) * d;
             double P = Pf[g * nls + q];
+            if (!std::isfinite(e[q])) {
+                // no observation in this layer: the loading keeps its prior
+                for (int t = 0; t < G; ++t) grid_lp[t] = with_prior ? lw : 0.0;
+                return;
+            }
             double xm = dotl(H, x, q) / P, mm = HH[g * nls + q] / (P * P), v = 1.0 / P;
             for (int t = 0; t < G; ++t) grid_lp[t] = ev_one(xc[q], xm, mm, v, e[q], ag[t], dl[q]) + (with_prior ? lw : 0.0);
         };
@@ -394,9 +423,28 @@ void State::move_level(int h) {
             lp.push_back(-(t_part(n_h, B_h, slg_h) + Rr(Bf_h, Rf_h) + Rl(Ro_l + 1)) + ev_root);
             kind.push_back(0); tgt.push_back(-1);
         }
+        // item-level spike: log pi + evidence of a zero loading, per layer
+        double ev_zero_all = 0.0;
+        if (use_spike) {
+            for (int q = 0; q < nl; ++q) {
+                e0[q] = l_spike - 0.5 * dl[q] * std::log(1.0 + e[q]) - xc[q] / (2.0 * (1.0 + e[q]));
+                ev_zero_all += e0[q];
+            }
+        }
         for (int g : gl) {
             double ev = 0.0;
-            for (int q = 0; q < nl; ++q) { join_grid(g, q, true); ev += lse(grid_lp); }
+            if (!use_spike) {
+                for (int q = 0; q < nl; ++q) { join_grid(g, q, true); ev += lse(grid_lp); }
+            } else {
+                // sum over the loadings of every layer (zero or on the grid),
+                // minus the case of all zeros, renormalized
+                for (int q = 0; q < nl; ++q) {
+                    join_grid(g, q, true);
+                    double two[2] = {e0[q], l_slab + lse(grid_lp)};
+                    ev += lse(two, 2);
+                }
+                ev += std::log1p(-std::exp(std::min(ev_zero_all - ev, -1e-12))) - l_norm;
+            }
             int s = lv.size[g];
             double rr = has_up ? (s == 1 ? t_root(Bf_h + 1, Rf_h + 1) : t_root(Bf_h, Rf_h)) : 0.0;
             lp.push_back(-(t_part(n_h + 1, B_h, slg_h + std::log(s + 1.0)) + rr + Rl(Ro_l)) + ev);
@@ -414,14 +462,23 @@ void State::move_level(int h) {
                 double ev_pair = 0.0, ev_o = 0.0;
                 for (int q = 0; q < nl; ++q) {
                     double eo = ee[o * nls + q], yy = xxi[o * nls + q];
-                    double xy = dotl(xo, x, q), s1 = 1.0 + e[q], s2 = 1.0 + eo;
                     double* row = pair_ll.data() + (static_cast<size_t>(r) * nl + q) * Gm;
-                    for (int t = 0; t < Gm; ++t) {
-                        double mu = pg.mu[t], det = s1 * s2 - mu * mu;
-                        row[t] = -0.5 * dl[q] * std::log(det) - (s2 * xc[q] - 2.0 * mu * xy + s1 * yy) / (2.0 * det) + pg.logw[t];
+                    const bool obs_c = std::isfinite(e[q]), obs_o = std::isfinite(eo);
+                    // the two items alone in this layer (zero where one has no observation)
+                    const double alone_c = obs_c ? -0.5 * dl[q] * std::log(1.0 + e[q]) - xc[q] / (2.0 * (1.0 + e[q])) : 0.0;
+                    const double alone_o = obs_o ? -0.5 * dl[q] * std::log(1.0 + eo) - yy / (2.0 * (1.0 + eo)) : 0.0;
+                    if (obs_c && obs_o) {
+                        double xy = dotl(xo, x, q), s1 = 1.0 + e[q], s2 = 1.0 + eo;
+                        for (int t = 0; t < Gm; ++t) {
+                            double mu = pg.mu[t], det = s1 * s2 - mu * mu;
+                            row[t] = -0.5 * dl[q] * std::log(det) - (s2 * xc[q] - 2.0 * mu * xy + s1 * yy) / (2.0 * det) + pg.logw[t];
+                        }
+                    } else {
+                        // one of them is unobserved here: the pair is the observed one alone
+                        for (int t = 0; t < Gm; ++t) row[t] = alone_c + alone_o + pg.logw[t];
                     }
                     ev_pair += lse(row, Gm);
-                    ev_o += -0.5 * dl[q] * std::log(1.0 + eo) - yy / (2.0 * (1.0 + eo));
+                    ev_o += alone_o;
                 }
                 lp.push_back(pri + ev_pair - ev_o);
                 kind.push_back(3); tgt.push_back(r);
@@ -436,11 +493,36 @@ void State::move_level(int h) {
         }
         if (k == 1) {
             int g = tgt[pick];
-            for (int q = 0; q < nl; ++q) { join_grid(g, q, false); a_new[q] = ag[draw_log(grid_lp)]; }
+            if (!use_spike) {
+                for (int q = 0; q < nl; ++q) { join_grid(g, q, false); a_new[q] = ag[draw_log(grid_lp)]; }
+            } else {
+                // each layer from its own posterior over {zero, grid}; a draw
+                // of all zeros is outside the support and is repeated
+                bool all_zero = true;
+                while (all_zero) {
+                    for (int q = 0; q < nl; ++q) {
+                        join_grid(g, q, true);
+                        double two[2] = {e0[q], l_slab + lse(grid_lp)};
+                        if (draw_log(two, 2) == 0) a_new[q] = 0.0;
+                        else { a_new[q] = ag[draw_log(grid_lp)]; all_zero = false; }
+                    }
+                }
+            }
             add_to(g, c, a_new.data());
         } else if (k == 2) {
             int g = alloc();
-            for (int q = 0; q < nl; ++q) a_new[q] = ag[rand_index(G)];
+            if (!use_spike) {
+                for (int q = 0; q < nl; ++q) a_new[q] = ag[rand_index(G)];
+            } else {
+                // from the prior: the loadings of a lone item do not matter
+                bool all_zero = true;
+                while (all_zero) {
+                    for (int q = 0; q < nl; ++q) {
+                        if (R::unif_rand() < spike) a_new[q] = 0.0;
+                        else { a_new[q] = ag[rand_index(G)]; all_zero = false; }
+                    }
+                }
+            }
             add_to(g, c, a_new.data());
         } else {
             int r = tgt[pick], o = roots_o[r];
@@ -489,6 +571,10 @@ Items make_items(State& st, int h) {
             const double* H = pv.Hc.data() + static_cast<size_t>(c) * d;
             for (int q = 0; q < nl; ++q) {
                 double pc = pv.Pc[c * nls + q];
+                if (!(pc > 0.0)) {   // no observation in this layer
+                    it.ee[c * nls + q] = std::numeric_limits<double>::infinity();
+                    continue;
+                }
                 for (int k = st.lo[q]; k < st.lo[q] + st.dl[q]; ++k) xr[k] = H[k] / pc;
                 it.ee[c * nls + q] = 1.0 / pc; it.xx[c * nls + q] = st.sql(xr, q);
             }
@@ -513,6 +599,7 @@ double group_logM(const State& st, const Items& it, const std::vector<int>& idx,
         for (size_t t = 0; t < idx.size(); ++t) {
             int c = idx[t];
             double at = a[t * nls + q];
+            if (!std::isfinite(it.ee[c * nls + q])) continue;   // no observation in this layer
             double s2 = 1.0 - at * at + it.ee[c * nls + q];
             const double* x = it.x[c];
             s += -0.5 * dq * std::log(s2) - it.xx[c * nls + q] / (2.0 * s2);
@@ -547,14 +634,23 @@ double level_prior(const std::vector<int>& sizes, const std::vector<char>& root,
 // `a` is ord x nl.
 struct SeqAlloc { std::vector<int> side; std::vector<double> a; double lq = 0.0; };
 
+// With `use_spike`, a layer's loading is zero with weight `spike` or on
+// the grid with the rest: the grid gets one more point, index Gs, for zero.
+// Proposals in which an item is zero in every layer are outside the support;
+// the caller rejects them.
 SeqAlloc seq_alloc(const State& st, const Items& it, const std::vector<double>& ag,
                    const std::vector<int>& ord, int n_anchor, bool two,
                    const std::vector<const double*>& h0s, const std::vector<const double*>& p0s,
-                   const std::vector<int>* fixed_side, const std::vector<double>* fixed_a) {
+                   const std::vector<int>* fixed_side, const std::vector<double>* fixed_a,
+                   bool use_spike = false) {
     const int d = st.d, nl = st.nl;
     const size_t nls = static_cast<size_t>(nl);
-    const int G = static_cast<int>(ag.size());
-    const double lw = -std::log(static_cast<double>(G));
+    const int Gs = static_cast<int>(ag.size());
+    const int G = Gs + (use_spike ? 1 : 0);
+    const double lw = use_spike ? std::log1p(-st.spike) - std::log(static_cast<double>(Gs))
+                                : -std::log(static_cast<double>(Gs));
+    const double lw0 = use_spike ? std::log(st.spike) : 0.0;
+    auto grid_value = [&](int i) { return i < Gs ? ag[i] : 0.0; };
     const int ns = two ? 2 : 1;
     std::vector<std::vector<double>> H(ns);
     std::vector<double> P(static_cast<size_t>(ns) * nl), HHs(static_cast<size_t>(ns) * nl);
@@ -566,6 +662,7 @@ SeqAlloc seq_alloc(const State& st, const Items& it, const std::vector<double>& 
     SeqAlloc out;
     std::vector<double> w(static_cast<size_t>(ns) * nl * G), zq(static_cast<size_t>(ns) * nl), score(ns);
     std::vector<int> ia(nl);
+    // a zero loading is the spike point: std::find returns the end, index Gs
     auto grid_index = [&](double v) { return static_cast<int>(std::find(ag.begin(), ag.end(), v) - ag.begin()); };
     for (size_t t = 0; t < ord.size(); ++t) {
         int k = ord[t];
@@ -574,7 +671,14 @@ SeqAlloc seq_alloc(const State& st, const Items& it, const std::vector<double>& 
             double Ps = P[s * nls + q];
             double xm = st.dotl(H[s].data(), x, q) / Ps, mm = HHs[s * nls + q] / (Ps * Ps), v = 1.0 / Ps;
             double* row = w.data() + (s * nls + q) * G;
-            for (int g = 0; g < G; ++g) row[g] = ev_one(it.xx[k * nls + q], xm, mm, v, it.ee[k * nls + q], ag[g], st.dl[q]) + lw;
+            if (!std::isfinite(it.ee[k * nls + q])) {
+                // no observation in this layer: the loading keeps its prior
+                for (int g = 0; g < Gs; ++g) row[g] = lw;
+                if (use_spike) row[Gs] = lw0;
+                continue;
+            }
+            for (int g = 0; g < Gs; ++g) row[g] = ev_one(it.xx[k * nls + q], xm, mm, v, it.ee[k * nls + q], ag[g], st.dl[q]) + lw;
+            if (use_spike) row[Gs] = ev_one(it.xx[k * nls + q], xm, mm, v, it.ee[k * nls + q], 0.0, st.dl[q]) + lw0;
         }
         const bool anchor = static_cast<int>(t) < n_anchor;
         int s_sel;
@@ -621,11 +725,13 @@ SeqAlloc seq_alloc(const State& st, const Items& it, const std::vector<double>& 
             }
         }
         for (int q = 0; q < nl; ++q) {
-            double a = ag[ia[q]], s2 = 1.0 - a * a + it.ee[k * nls + q];
+            double a = grid_value(ia[q]);
+            out.a.push_back(a);
+            if (!std::isfinite(it.ee[k * nls + q])) continue;
+            double s2 = 1.0 - a * a + it.ee[k * nls + q];
             for (int c = st.lo[q]; c < st.lo[q] + st.dl[q]; ++c) H[s_sel][c] += (a / s2) * x[c];
             P[s_sel * nls + q] += a * a / s2;
             HHs[s_sel * nls + q] = st.sql(H[s_sel].data(), q);
-            out.a.push_back(a);
         }
         n[s_sel]++;
         out.side.push_back(s_sel);
@@ -659,6 +765,27 @@ void State::split_merge(int h, int n_prop) {
         for (int m : idx) for (int q = 0; q < nl; ++q) a.push_back(ld[m * nls + q]);
         return a;
     };
+    // item-level spike: prior of a set of loadings (the constant of the
+    // not-all-zero condition is the same for every item and cancels), and
+    // whether some item is zero in every layer
+    const bool use_spike = (h == 0) && spk();
+    const double lp_zero = use_spike ? std::log(spike) : 0.0;
+    const double lp_grid = use_spike ? std::log1p(-spike) - std::log(static_cast<double>(ag.size())) : 0.0;
+    auto loading_prior = [&](const std::vector<double>& a) {
+        if (!use_spike) return 0.0;
+        double s = 0.0;
+        for (double v : a) s += (v == 0.0) ? lp_zero : lp_grid;
+        return s;
+    };
+    auto has_all_zero = [&](const std::vector<double>& a) {
+        if (!use_spike) return false;
+        for (size_t t = 0; t * nls < a.size(); ++t) {
+            bool z = true;
+            for (int q = 0; q < nl; ++q) if (a[t * nls + q] != 0.0) { z = false; break; }
+            if (z) return true;
+        }
+        return false;
+    };
     auto set_loadings = [&](const std::vector<int>& idx, const std::vector<double>& a) {
         for (size_t t = 0; t < idx.size(); ++t) for (int q = 0; q < nl; ++q) ld[idx[t] * nls + q] = a[t * nls + q];
     };
@@ -685,7 +812,8 @@ void State::split_merge(int h, int n_prop) {
             std::vector<int> ord = {i, j};
             for (int m : memb) if (m != i && m != j) ord.push_back(m);
             for (int t = static_cast<int>(ord.size()) - 1; t > 2; --t) std::swap(ord[t], ord[2 + rand_index(t - 1)]);
-            SeqAlloc sa = seq_alloc(*this, it, ag, ord, 2, true, {h0g.data(), zero.data()}, {p0g.data(), one.data()}, nullptr, nullptr);
+            SeqAlloc sa = seq_alloc(*this, it, ag, ord, 2, true, {h0g.data(), zero.data()}, {p0g.data(), one.data()}, nullptr, nullptr, use_spike);
+            if (has_all_zero(sa.a)) continue;
             std::vector<int> S1, S2; std::vector<double> a1, a2;
             for (size_t t = 0; t < ord.size(); ++t) {
                 (sa.side[t] == 0 ? S1 : S2).push_back(ord[t]);
@@ -694,9 +822,9 @@ void State::split_merge(int h, int n_prop) {
             std::vector<double> a_old = loadings_of(ord);
             if (static_cast<int>(S1.size()) < min_size || static_cast<int>(S2.size()) < min_size) continue;
             if (S1.size() == 1 && lv.parent[gi] >= 0) continue;
-            SeqAlloc ma = seq_alloc(*this, it, ag, ord, 2, false, {h0g.data()}, {p0g.data()}, nullptr, &a_old);
-            double lM_old = group_logM(*this, it, ord, a_old, h0g.data(), p0g.data());
-            double lM_new = group_logM(*this, it, S1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, S2, a2, zero.data(), one.data());
+            SeqAlloc ma = seq_alloc(*this, it, ag, ord, 2, false, {h0g.data()}, {p0g.data()}, nullptr, &a_old, use_spike);
+            double lM_old = group_logM(*this, it, ord, a_old, h0g.data(), p0g.data()) + loading_prior(a_old);
+            double lM_new = group_logM(*this, it, S1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, S2, a2, zero.data(), one.data()) + loading_prior(sa.a);
             std::vector<int> sz_new; std::vector<char> rt_new;
             for (size_t q = 0; q < gl.size(); ++q) if (static_cast<int>(q) != ki) { sz_new.push_back(sizes[q]); rt_new.push_back(root[q]); }
             sz_new.push_back(static_cast<int>(S1.size())); rt_new.push_back(root[ki]);
@@ -730,14 +858,15 @@ void State::split_merge(int h, int n_prop) {
             for (int m : M1) if (m != i) ord.push_back(m);
             for (int m : M2) if (m != j) ord.push_back(m);
             for (int t = static_cast<int>(ord.size()) - 1; t > 2; --t) std::swap(ord[t], ord[2 + rand_index(t - 1)]);
-            SeqAlloc ma = seq_alloc(*this, it, ag, ord, 2, false, {h0g.data()}, {p0g.data()}, nullptr, nullptr);
+            SeqAlloc ma = seq_alloc(*this, it, ag, ord, 2, false, {h0g.data()}, {p0g.data()}, nullptr, nullptr, use_spike);
+            if (has_all_zero(ma.a)) continue;
             std::vector<int> side_now;
             for (int m : ord) side_now.push_back(mem[m] == gi ? 0 : 1);
             std::vector<double> a_now = loadings_of(ord);
-            SeqAlloc sa = seq_alloc(*this, it, ag, ord, 2, true, {h0g.data(), zero.data()}, {p0g.data(), one.data()}, &side_now, &a_now);
+            SeqAlloc sa = seq_alloc(*this, it, ag, ord, 2, true, {h0g.data(), zero.data()}, {p0g.data(), one.data()}, &side_now, &a_now, use_spike);
             std::vector<double> a1 = loadings_of(M1), a2 = loadings_of(M2);
-            double lM_old = group_logM(*this, it, M1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, M2, a2, zero.data(), one.data());
-            double lM_new = group_logM(*this, it, ord, ma.a, h0g.data(), p0g.data());
+            double lM_old = group_logM(*this, it, M1, a1, h0g.data(), p0g.data()) + group_logM(*this, it, M2, a2, zero.data(), one.data()) + loading_prior(a_now);
+            double lM_new = group_logM(*this, it, ord, ma.a, h0g.data(), p0g.data()) + loading_prior(ma.a);
             const int kj = static_cast<int>(std::find(gl.begin(), gl.end(), gj) - gl.begin());
             std::vector<int> sz_new; std::vector<char> rt_new;
             for (size_t q = 0; q < gl.size(); ++q) if (static_cast<int>(q) != ki && static_cast<int>(q) != kj) { sz_new.push_back(sizes[q]); rt_new.push_back(root[q]); }
@@ -769,7 +898,7 @@ std::vector<double> make_grid(int G, bool positive) {
 Rcpp::List cpp_block_factor_sample(Rcpp::NumericMatrix Z, Rcpp::IntegerVector init, int levels,
                                    int grid, bool positive, int sweeps, int burnin, int thin,
                                    int merge_split, int merge_split_upper, bool verbose,
-                                   Rcpp::IntegerVector layer_sizes) {
+                                   Rcpp::IntegerVector layer_sizes, double spike) {
     State st;
     st.N = Z.nrow(); st.d = Z.ncol(); st.L = levels;
     const int N = st.N, d = st.d, L = st.L;
@@ -782,6 +911,8 @@ Rcpp::List cpp_block_factor_sample(Rcpp::NumericMatrix Z, Rcpp::IntegerVector in
     }
     const int nl = st.nl;
     const size_t nls = static_cast<size_t>(nl);
+    if (!(spike >= 0.0 && spike < 1.0)) Rcpp::stop("spike must be in [0, 1)");
+    st.spike = spike;
     st.Z.resize(static_cast<size_t>(N) * d);
     st.xx.assign(static_cast<size_t>(N) * nl, 0.0);
     for (int j = 0; j < N; ++j) for (int q = 0; q < nl; ++q) for (int k = st.lo[q]; k < st.lo[q] + st.dl[q]; ++k) {
