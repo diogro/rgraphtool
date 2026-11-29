@@ -84,8 +84,8 @@
   <main id="main" class="col-md-9"><div class="section level1">
 <div class="page-header"><h1 id="rgraphtool">rgraphtool<a class="anchor" aria-label="anchor" href="#rgraphtool"></a>
 </h1></div>
-<p><code>rgraphtool</code> is a standalone <strong>native R/C++ port</strong> of the Python <a href="https://graph-tool.skewed.de/" class="external-link">graph-tool</a> network analysis library (originally developed by Tiago P. Peixoto). It embeds <code>graph-tool</code>’s C++ adjacency data structure (<code>boost::adj_list</code>) and ports its Bayesian network inference, reconstruction, layout, visualization, and C++ extension interfaces directly to R with <strong>no Python runtime dependency</strong>.</p>
-<p>All exact model description lengths, negative log-likelihoods, and incremental MCMC updates are numerically verified to machine precision (<code>&lt; 1e-11</code>) against a pinned <code>graph-tool</code> 3.9 reference build.</p>
+<p><code>rgraphtool</code> is an R/C++ port of the Python <a href="https://graph-tool.skewed.de/" class="external-link">graph-tool</a> network analysis library by Tiago P. Peixoto. It uses <code>graph-tool</code>’s C++ adjacency structure (<code>boost::adj_list</code>) and ports its Bayesian network inference, reconstruction, layout, visualization and C++ extension interfaces to R. It does not need Python.</p>
+<p>Model description lengths, negative log-likelihoods and incremental MCMC updates are checked against a pinned <code>graph-tool</code> 3.9 build, to within <code>1e-11</code>.</p>
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
@@ -195,7 +195,7 @@
 <div class="section level2">
 <h2 id="capabilities--articles">Capabilities &amp; articles<a class="anchor" aria-label="anchor" href="#capabilities--articles"></a>
 </h2>
-<p>The package website (<a href="https://diogro.github.io/rgraphtool/">diogro.github.io/rgraphtool</a>) uses this README as its home page and hosts 9 grouped cookbook articles covering all 22 bundled demos:</p>
+<p>The package website (<a href="https://diogro.github.io/rgraphtool/">diogro.github.io/rgraphtool</a>) has nine articles, which cover the 22 demos shipped with the package:</p>
 <table class="table">
 <colgroup>
 <col width="33%">
@@ -280,7 +280,7 @@
 </tr>
 </tbody>
 </table>
-<p>All 22 underlying cookbook scripts remain runnable interactively via <code>demo("&lt;name&gt;", package = "rgraphtool")</code> (see <code>demo(package = "rgraphtool")</code>).</p>
+<p>The demo scripts can be run with <code>demo("&lt;name&gt;", package = "rgraphtool")</code> (see <code>demo(package = "rgraphtool")</code>).</p>
 </div>
 <div class="section level2">
 <h2 id="multi-threading-for-large-networks">Multi-threading for large networks<a class="anchor" aria-label="anchor" href="#multi-threading-for-large-networks"></a>
@@ -295,7 +295,7 @@
 <div class="section level2">
 <h2 id="writing-c-extensions">Writing C++ extensions<a class="anchor" aria-label="anchor" href="#writing-c-extensions"></a>
 </h2>
-<p>User C++ extensions and downstream R packages (<code>LinkingTo: rgraphtool, Rcpp, BH</code>) can <code>#include &lt;rgraphtool.h&gt;</code> for zero-copy access to <code>rgraphtool::Graph</code>, range-based graph iteration (<code>vertices_range</code>, <code>edges_range</code>, <code>out_edges_range</code>, <code>in_edges_range</code>, <code>all_edges_range</code>, <code>out_neighbors_range</code>, <code>in_neighbors_range</code>, <code>all_neighbors_range</code>), and vertex/edge property maps with bounds-checked defaults and upfront-validated zero-overhead unchecked access (<code>.get_unchecked()</code>):</p>
+<p>User C++ extensions and downstream R packages (<code>LinkingTo: rgraphtool, Rcpp, BH</code>) can <code>#include &lt;rgraphtool.h&gt;</code> to use <code>rgraphtool::Graph</code> without copying, range-based graph iteration (<code>vertices_range</code>, <code>edges_range</code>, <code>out_edges_range</code>, <code>in_edges_range</code>, <code>all_edges_range</code>, <code>out_neighbors_range</code>, <code>in_neighbors_range</code>, <code>all_neighbors_range</code>), and vertex/edge property maps, bounds-checked by default, with unchecked access after one validation (<code>.get_unchecked()</code>):</p>
 <div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Compile and run a bundled standalone C++ extension via Rcpp::sourceCpp()</span></span>
 <span><span class="fu"><a href="reference/cpp_extensions.html">compile_cpp_extension</a></span><span class="op">(</span><span class="fu"><a href="reference/cpp_extensions.html">rgraphtool_extension_example</a></span><span class="op">(</span><span class="st">"kcore"</span><span class="op">)</span><span class="op">)</span></span>
@@ -305,7 +305,7 @@
 <div class="section level2">
 <h2 id="validation-against-graph-tool-39">Validation against graph-tool 3.9<a class="anchor" aria-label="anchor" href="#validation-against-graph-tool-39"></a>
 </h2>
-<p><code>tools/reference/</code> contains a pinned <code>pixi</code> environment with the conda-forge build of <code>graph-tool</code> 3.9 (<code>b24bc428e8426d0acb36b2d57bd61633335a3a26</code>) along with the scripts used to generate numerical reference fixtures for the test suite (1,500+ tests). Python is <strong>never</strong> required to install, use, or test <code>rgraphtool</code>.</p>
+<p><code>tools/reference/</code> contains a pinned <code>pixi</code> environment with the conda-forge build of <code>graph-tool</code> 3.9 (<code>b24bc428e8426d0acb36b2d57bd61633335a3a26</code>) along with the scripts used to generate numerical reference fixtures for the test suite (1,500+ tests). Python is not needed to install, use or test <code>rgraphtool</code>.</p>
 </div>
 <div class="section level2">
 <h2 id="attribution-and-license">Attribution and license<a class="anchor" aria-label="anchor" href="#attribution-and-license"></a>

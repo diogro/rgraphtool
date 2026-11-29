@@ -1,15 +1,15 @@
 # rgraphtool
 
-`rgraphtool` is a standalone **native R/C++ port** of the Python
-[graph-tool](https://graph-tool.skewed.de/) network analysis library
-(originally developed by Tiago P. Peixoto). It embeds `graph-tool`'s C++
-adjacency data structure (`boost::adj_list`) and ports its Bayesian network
-inference, reconstruction, layout, visualization, and C++ extension interfaces
-directly to R with **no Python runtime dependency**.
+`rgraphtool` is an R/C++ port of the Python
+[graph-tool](https://graph-tool.skewed.de/) network analysis library by
+Tiago P. Peixoto. It uses `graph-tool`'s C++ adjacency structure
+(`boost::adj_list`) and ports its Bayesian network inference, reconstruction,
+layout, visualization and C++ extension interfaces to R. It does not need
+Python.
 
-All exact model description lengths, negative log-likelihoods, and incremental
-MCMC updates are numerically verified to machine precision (`< 1e-11`) against
-a pinned `graph-tool` 3.9 reference build.
+Model description lengths, negative log-likelihoods and incremental MCMC
+updates are checked against a pinned `graph-tool` 3.9 build, to within
+`1e-11`.
 
 ## Installation
 
@@ -129,8 +129,7 @@ interactive_bfs(g_true, pos = pos, max_dist = 3L, mode = "html", open = TRUE)
 ## Capabilities & articles
 
 The package website ([diogro.github.io/rgraphtool](https://diogro.github.io/rgraphtool/))
-uses this README as its home page and hosts 9 grouped cookbook articles
-covering all 22 bundled demos:
+has nine articles, which cover the 22 demos shipped with the package:
 
 | Module | Key functions | Article |
 | --- | --- | --- |
@@ -145,7 +144,7 @@ covering all 22 bundled demos:
 | **Centrality, topology, random graphs & modularity** | `pagerank()`, `betweenness()`, `closeness()`, `eigenvector_centrality()`, `katz_centrality()`, `hits_centrality()`, `shortest_distance()`, `shortest_path()`, `pseudo_diameter()`, `graph_diameter()`, `label_components()`, `label_biconnected_components()`, `topological_sort()`, `is_dag()`, `local_clustering()`, `global_clustering()`, `assortativity()`, `random_graph_erdos_renyi()`, `random_graph_barabasi_albert()`, `random_graph_watts_strogatz()`, `random_graph_configuration()`, `random_graph_sbm()`, `modularity()`, `maximize_modularity()` *(emits explicit overfitting warning; prefer `minimize_blockmodel_dl()`)* | [Reference index](https://diogro.github.io/rgraphtool/reference/index.html) |
 | **Large-network scaling & C++ extensions** | `rgraphtool_max_threads()`, `rgraphtool_num_threads()`, `rgraphtool_set_num_threads()`, public `<rgraphtool.h>` API (`LinkingTo: rgraphtool, Rcpp, BH`), `kcore_decomposition()`, `vertex_strength()`, `rgraphtool_include_dir()`, `rgraphtool_extension_example()`, `compile_cpp_extension()` | [Scaling & C++ extensions](https://diogro.github.io/rgraphtool/articles/scaling-and-cpp-extensions.html) |
 
-All 22 underlying cookbook scripts remain runnable interactively via
+The demo scripts can be run with
 `demo("<name>", package = "rgraphtool")` (see `demo(package = "rgraphtool")`).
 
 ## Multi-threading for large networks
@@ -163,11 +162,11 @@ options(rgraphtool.nthreads = 4L)
 ## Writing C++ extensions
 
 User C++ extensions and downstream R packages (`LinkingTo: rgraphtool, Rcpp, BH`)
-can `#include <rgraphtool.h>` for zero-copy access to `rgraphtool::Graph`,
+can `#include <rgraphtool.h>` to use `rgraphtool::Graph` without copying,
 range-based graph iteration (`vertices_range`, `edges_range`, `out_edges_range`,
 `in_edges_range`, `all_edges_range`, `out_neighbors_range`, `in_neighbors_range`,
-`all_neighbors_range`), and vertex/edge property maps with bounds-checked
-defaults and upfront-validated zero-overhead unchecked access (`.get_unchecked()`):
+`all_neighbors_range`), and vertex/edge property maps, bounds-checked by default, with unchecked
+access after one validation (`.get_unchecked()`):
 
 ```r
 # Compile and run a bundled standalone C++ extension via Rcpp::sourceCpp()
@@ -183,7 +182,7 @@ complete examples and benchmarks.
 `tools/reference/` contains a pinned `pixi` environment with the conda-forge
 build of `graph-tool` 3.9 (`b24bc428e8426d0acb36b2d57bd61633335a3a26`) along with
 the scripts used to generate numerical reference fixtures for the test suite
-(1,500+ tests). Python is **never** required to install, use, or test `rgraphtool`.
+(1,500+ tests). Python is not needed to install, use or test `rgraphtool`.
 
 ## Attribution and license
 
