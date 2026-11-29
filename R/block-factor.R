@@ -28,6 +28,11 @@
 #' @param Z Numeric matrix, items x coordinates: residuals in an orthonormal
 #'   basis of the residual space (for expression data, genes x residual df).
 #'   Rows are rescaled to `||z||^2 = ncol(Z)`.
+#' @param layers Optional vector with one value per column of `Z`, assigning
+#'   the coordinates to layers (conditions). All layers share the blocks and
+#'   the tree above them, and every loading is one per layer, so an item can
+#'   follow its block's factor in one layer and not in another. Rows are
+#'   then rescaled within each layer. Default: one layer.
 #' @param init Optional initial partition of the rows (positive integer
 #'   labels). Default: every item its own block.
 #' @param levels Number of levels above the items (default 3).
@@ -46,20 +51,45 @@
 #'   with, per chain, `samples` (each an integer matrix N x levels of
 #'   ancestor codes: `id + 1e6 * (level - 1)`, the item's ancestor at that
 #'   level, or the root it stops at below it), `trace`, and the final
-#'   `blocks`, `loadings` and `levels`. Use [block_factor_labels()] and
+#'   `blocks`, `loadings` and `levels`. With `layers`, `loadings` is a
+#'   matrix with one column per layer, and the columns of `Z` are taken in
+#'   layer order (`layer_names`). Use [block_factor_labels()] and
 #'   [block_factor_robustness()] to read it.
 #' @export
 sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positive = FALSE,
                                 sweeps = 200L, burnin = 100L, thin = 5L, merge_split = NULL,
-                                chains = 1L, cores = NULL, verbose = FALSE) {
+                                chains = 1L, cores = NULL, verbose = FALSE, layers = NULL) {
   if (!is.matrix(Z) || !is.numeric(Z) || any(!is.finite(Z))) {
     stop("Z must be a finite numeric matrix", call. = FALSE)
   }
   N <- nrow(Z); d <- ncol(Z)
   if (N < 2L || d < 2L) stop("Z needs at least 2 rows and 2 columns", call. = FALSE)
-  ss <- rowSums(Z^2)
-  if (any(ss <= 0)) stop("rows of Z must not be all zero", call. = FALSE)
-  Z <- Z / sqrt(ss / d)
+  if (is.null(layers)) {
+    layer_names <- NULL
+    layer_sizes <- d
+    ss <- rowSums(Z^2)
+    if (any(ss <= 0)) stop("rows of Z must not be all zero", call. = FALSE)
+    Z <- Z / sqrt(ss / d)
+  } else {
+    if (length(layers) != d || anyNA(layers)) {
+      stop("layers must give one layer for every column of Z", call. = FALSE)
+    }
+    lf <- factor(layers, levels = unique(layers))
+    layer_names <- levels(lf)
+    layer_sizes <- as.integer(table(lf))
+    if (any(layer_sizes < 2L)) stop("every layer needs at least 2 columns of Z", call. = FALSE)
+    ord <- order(as.integer(lf))
+    Z <- Z[, ord, drop = FALSE]
+    at <- rep(seq_along(layer_sizes), layer_sizes)
+    for (q in seq_along(layer_sizes)) {
+      cols <- which(at == q)
+      ss <- rowSums(Z[, cols, drop = FALSE]^2)
+      if (any(ss <= 0)) {
+        stop(sprintf("rows of Z must not be all zero in layer '%s'", layer_names[q]), call. = FALSE)
+      }
+      Z[, cols] <- Z[, cols, drop = FALSE] / sqrt(ss / length(cols))
+    }
+  }
   if (is.null(init)) init <- seq_len(N)
   init <- validate_label_vector(init, "init")
   if (length(init) != N || anyNA(init)) stop("init must label every row of Z", call. = FALSE)
@@ -76,7 +106,14 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
   run <- function(i) {
     out <- cpp_block_factor_sample(Z, init, levels, grid, isTRUE(positive), as.integer(sweeps),
                                    as.integer(burnin), as.integer(thin), merge_split[1L], merge_split[2L],
-                                   isTRUE(verbose))
+                                   isTRUE(verbose), layer_sizes)
+    if (is.null(layer_names)) {
+      out$loadings <- as.numeric(out$loadings)
+      out$levels <- lapply(out$levels, function(lv) { lv$a <- as.numeric(lv$a); lv })
+    } else {
+      colnames(out$loadings) <- layer_names
+      out$levels <- lapply(out$levels, function(lv) { colnames(lv$a) <- layer_names; lv })
+    }
     out$samples <- lapply(out$samples, function(s) {
       m <- s$id + 1000000L * (s$level - 1L)
       dimnames(m) <- list(rownames(Z), paste0("level", seq_len(levels)))
@@ -86,7 +123,8 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
   }
   res <- parallel_starts(chains, run, cores = cores)
   structure(list(chains = res, items = rownames(Z), levels = levels, df = d,
-                 positive = isTRUE(positive)),
+                 positive = isTRUE(positive), layer_names = layer_names,
+                 layer_sizes = if (is.null(layer_names)) NULL else stats::setNames(layer_sizes, layer_names)),
             class = "block_factor_posterior")
 }
 

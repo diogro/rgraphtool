@@ -1,3 +1,14 @@
+# rgraphtool 0.6.3
+
+* `sample_block_factor()` takes `layers`: a layer (condition) for every
+  column of `Z`. All layers share the blocks and the tree above them, and
+  every loading is one per layer, so an item that follows its block's factor
+  in one layer only stays in the block with a near-zero loading elsewhere.
+  Given the tree the layers are independent, so every evidence is a sum
+  over layers. The sampler matches the enumerated two-layer posterior at
+  one and two levels, with and without merge-split moves. With one layer,
+  results are unchanged for a given seed.
+
 # rgraphtool 0.6.2
 
 * `plot_hierarchy()` no longer draws the tree links from each vertex to its

@@ -30,7 +30,7 @@ distinct from one block, which means one general factor.
 \usage{
 sample_block_factor(Z, init = NULL, levels = 3L, grid = 50L, positive = FALSE,
                     sweeps = 200L, burnin = 100L, thin = 5L, merge_split = NULL,
-                    chains = 1L, cores = NULL, verbose = FALSE)
+                    chains = 1L, cores = NULL, verbose = FALSE, layers = NULL)
 
 block_factor_labels(x, level = 1L, chain = 1L, sample = NULL)
 
@@ -58,6 +58,11 @@ block_factor_robustness(x, level = 1L, min_size = 5L,
   \item{chains}{Independent chains, each started from \code{init}.}
   \item{cores}{Forked workers for the chains; see \code{parallel_starts}.}
   \item{verbose}{Print progress every 10 sweeps.}
+  \item{layers}{Optional vector with one value per column of \code{Z},
+    assigning the coordinates to layers (conditions). All layers share the
+    blocks and the tree above them, and every loading is one per layer, so
+    an item can follow its block's factor in one layer and not in another.
+    Rows are then rescaled within each layer. Default: one layer.}
   \item{x}{A \code{block_factor_posterior}.}
   \item{level}{Level, with 1 for blocks of items.}
   \item{chain}{Chain index.}
@@ -107,7 +112,9 @@ N x \code{levels} of ancestor codes, \code{id + 1e6 * (level - 1)}, giving
 the item's ancestor at that level or the root it stops at below it),
 \code{trace} (groups and roots per level, items sharing a factor,
 merge-split acceptances per sweep), and the final \code{blocks},
-\code{loadings} and \code{levels}.
+\code{loadings} and \code{levels}. With \code{layers}, \code{loadings} is a
+matrix with one column per layer, the columns of \code{Z} are taken in layer
+order, and the object also holds \code{layer_names} and \code{layer_sizes}.
 
 \code{block_factor_labels} returns integer labels \code{1..B} per item.
 \code{block_factor_robustness} returns a data frame with \code{chain},

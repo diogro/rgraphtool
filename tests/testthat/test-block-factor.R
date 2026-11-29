@@ -150,3 +150,80 @@ test_that("program-level merge-split leaves the posterior unchanged", {
   top <- names(which.max(table(off$keys)))
   expect_equal(mean(on$keys == top), mean(off$keys == top), tolerance = 0.05)
 })
+
+test_that("layered samplers match the enumerated posterior", {
+  # Two layers share the tree and have their own loadings: the likelihood of a
+  # structure is the product over layers of the one-layer marginal.
+  G <- 4L; ag <- bf_grid(G); N <- 4L
+  parts <- bf_rgs(N)
+  lgrid <- as.matrix(expand.grid(rep(list(ag), N)))
+  set.seed(18); d1 <- 6L; d2 <- 5L
+  mk <- function(d, r12, r34) {
+    f1 <- rnorm(d); f2 <- rnorm(d)
+    X <- rbind(r12 * f1 + sqrt(1 - r12^2) * rnorm(d), r12 * f1 + sqrt(1 - r12^2) * rnorm(d),
+               r34 * f2 + sqrt(1 - r34^2) * rnorm(d), -r34 * f2 + sqrt(1 - r34^2) * rnorm(d))
+    X / sqrt(rowSums(X^2) / d)
+  }
+  # items 1 and 2 share a factor in the first layer only
+  Zs <- list(mk(d1, 0.85, 0.8), mk(d2, 0, 0.8))
+  marg1 <- function(Zl, b, cy) {
+    ll <- apply(lgrid, 1, function(l) { C <- outer(l, l) * cy[b, b]; diag(C) <- 1; bf_ldens(Zl, C) })
+    bf_lse(ll) - N * log(G)
+  }
+  marg <- function(b, cy) sum(vapply(Zs, marg1, numeric(1), b = b, cy = cy))
+  lp1 <- vapply(parts, function(b) {
+    B <- max(b); sz <- tabulate(b, B)
+    -bf_tpart(N, B, sum(lgamma(sz + 1))) + marg(b, diag(B))
+  }, numeric(1))
+  ex1 <- exp(lp1 - bf_lse(lp1)); names(ex1) <- vapply(parts, bf_key, "")
+  st <- list()
+  for (b in parts) {
+    B <- max(b); sz <- tabulate(b, B); free <- which(sz >= 2L)
+    pr <- -bf_tpart(N, B, sum(lgamma(sz + 1)))
+    st[[paste0(bf_key(b), "|root")]] <- pr - bf_troot(length(free), length(free)) + marg(b, diag(B))
+    if (length(free) == 2L) {
+      # the parent's loadings are one pair per layer
+      up <- vapply(Zs, function(Zl) {
+        v <- c()
+        for (a1 in ag) for (a2 in ag) {
+          cy <- diag(B); cy[free[1], free[2]] <- cy[free[2], free[1]] <- a1 * a2
+          v <- c(v, -2 * log(G) + marg1(Zl, b, cy))
+        }
+        bf_lse(v)
+      }, numeric(1))
+      st[[paste0(bf_key(b), "|up")]] <- pr - bf_troot(2, 0) - bf_tpart(2, 1, lgamma(3)) + sum(up)
+    }
+  }
+  lp2 <- unlist(st); ex2 <- exp(lp2 - bf_lse(lp2))
+  Z <- cbind(Zs[[1]], Zs[[2]])
+  lay <- rep(c("a", "b"), c(d1, d2))
+  for (sm in c(0L, 3L)) {
+    set.seed(1)
+    p1 <- sample_block_factor(Z, levels = 1L, grid = G, sweeps = 30000L, burnin = 100L, thin = 1L,
+                              merge_split = sm, layers = lay)
+    k1 <- vapply(p1$chains[[1]]$samples, function(s) bf_key(s[, 1]), "")
+    fr1 <- as.numeric(table(factor(k1, levels = names(ex1)))) / length(k1)
+    expect_lt(0.5 * sum(abs(fr1 - ex1)), 0.03)
+    set.seed(2)
+    p2 <- sample_block_factor(Z, levels = 2L, grid = G, sweeps = 30000L, burnin = 100L, thin = 1L,
+                              merge_split = sm, layers = lay)
+    k2 <- vapply(p2$chains[[1]]$samples, function(s)
+      paste0(bf_key(s[, 1]), if (any(s[, 2] >= 1e6)) "|up" else "|root"), "")
+    fr2 <- as.numeric(table(factor(k2, levels = names(ex2)))) / length(k2)
+    expect_lt(0.5 * sum(abs(fr2 - ex2)), 0.03)
+  }
+  # the layered posterior differs from the pooled one, so the test can fail
+  pooled <- vapply(parts, function(b) {
+    B <- max(b); sz <- tabulate(b, B)
+    -bf_tpart(N, B, sum(lgamma(sz + 1))) + marg1(Z / sqrt(rowSums(Z^2) / ncol(Z)), b, diag(B))
+  }, numeric(1))
+  expect_gt(0.5 * sum(abs(exp(pooled - bf_lse(pooled)) - ex1)), 0.05)
+  expect_equal(colnames(p1$chains[[1]]$loadings), c("a", "b"))
+  expect_error(sample_block_factor(Z, layers = lay[-1]), "one layer for every column")
+  # columns need not be grouped by layer
+  set.seed(5); a <- sample_block_factor(Z, levels = 1L, sweeps = 20L, burnin = 5L, layers = lay)
+  perm <- sample(ncol(Z))
+  set.seed(5); b2 <- sample_block_factor(Z[, perm], levels = 1L, sweeps = 20L, burnin = 5L, layers = lay[perm])
+  expect_equal(a$layer_sizes, c(a = d1, b = d2))
+  expect_equal(unname(b2$layer_sizes[c("a", "b")]), c(d1, d2))
+})
