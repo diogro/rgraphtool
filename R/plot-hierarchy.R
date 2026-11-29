@@ -75,18 +75,58 @@ hierarchy_arcs <- function(layout, level, gap = 0.3) {
              mid = (lo + hi) / 2 * slot)
 }
 
+# Drop arc labels that would overlap the previous label kept around the
+# circle (going by angle), so crowded or small plots stay legible.
+thin_arc_labels <- function(arcs, radius, cex) {
+  lab <- arcs$label
+  has <- which(!is.na(lab))
+  if (length(has) < 2L) return(lab)
+  has <- has[order(arcs$mid[has])]
+  m <- arcs$mid[has]
+  w <- graphics::strwidth(lab[has], cex = cex)
+  h <- graphics::strheight(lab[has], cex = cex) * 1.3
+  ax <- (1 - cos(m)) / 2
+  ay <- (1 - sin(m)) / 2
+  x0 <- radius * cos(m) - ax * w
+  y0 <- radius * sin(m) - ay * h
+  box <- cbind(x0, y0, x0 + w, y0 + h)
+  overlaps <- function(a, b) a[1] < b[3] && b[1] < a[3] && a[2] < b[4] && b[2] < a[4]
+  keep <- logical(length(has))
+  keep[1L] <- TRUE
+  last <- 1L
+  for (i in seq_along(has)[-1L]) {
+    if (!overlaps(box[i, ], box[last, ]) &&
+        (i < length(has) || !overlaps(box[i, ], box[1L, ]))) {
+      keep[i] <- TRUE
+      last <- i
+    }
+  }
+  lab[has[!keep]] <- NA_character_
+  lab
+}
+
 #' @noRd
 #' @export
 plot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
                            edge_col = grDevices::adjustcolor("grey30", 0.25),
                            vertex_cex = 0.6, show_tree = TRUE, main = NULL,
-                           tree_col = "#729fcf", edge_lwd = 1,
+                           tree_col = "#729fcf", tree_leaves = FALSE, tree_lwd = 2.4,
+                           edge_lwd = 1,
                            arc_level = NULL, arc_col = NULL, arc_labels = TRUE,
                            arc_radius = 1.06, arc_lwd = 5, arc_label_cex = 0.8,
-                           arc_label_radius = arc_radius + 0.05, ...) {
+                           arc_label_radius = arc_radius + 0.05,
+                           mar = c(0.5, 0.5, if (is.null(main)) 0.5 else 2, 0.5),
+                           size_scale = NULL, annotate = NULL, ...) {
   layout <- hierarchy_layout(state)
   if (!is.numeric(beta) || length(beta) != 1L || is.na(beta) || beta < 0 || beta > 1) {
     stop("beta must be a number between 0 and 1", call. = FALSE)
+  }
+  if (!is.null(size_scale) && (!is.numeric(size_scale) || length(size_scale) != 1L ||
+                               is.na(size_scale) || size_scale <= 0)) {
+    stop("size_scale must be NULL or a positive number", call. = FALSE)
+  }
+  if (!is.null(annotate) && !is.function(annotate)) {
+    stop("annotate must be NULL or a function of the layout", call. = FALSE)
   }
   groups0 <- layout$levels[[1]]
   default_vertex_col <- is.null(vertex_col)
@@ -127,8 +167,22 @@ plot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
     arcs$label <- if (is.null(lab)) NA_character_ else lab
     lim <- max(lim, arc_radius + 0.05, if (!is.null(lab)) arc_label_radius + 0.2)
   }
+  if (!is.null(mar)) {
+    op <- graphics::par(mar = mar)
+    on.exit(graphics::par(op), add = TRUE)
+  }
   graphics::plot.new()
   graphics::plot.window(c(-lim, lim), c(-lim, lim), asp = 1)
+  # line widths and point sizes are in absolute units; scale them with the
+  # circle so the plot looks the same at any figure size (text is not scaled)
+  if (is.null(size_scale)) {
+    diam_in <- 2 * graphics::par("pin")[1L] / diff(graphics::par("usr")[1:2])
+    size_scale <- min(max(diam_in / 4, 0.5), 1.5)
+  }
+  edge_lwd <- edge_lwd * size_scale
+  tree_lwd <- tree_lwd * size_scale
+  arc_lwd <- arc_lwd * size_scale
+  vertex_cex <- vertex_cex * size_scale
   edges <- graph_edges(state$graph)
   edges <- edges[edges[, 1] != edges[, 2], , drop = FALSE]
   # colours and widths follow the non-self-loop edges in graph order, recycled
@@ -142,18 +196,33 @@ plot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
   }
   if (show_tree) {
     depth <- length(layout$groups)
+    # like graph-tool's draw_hierarchy(), the tree starts at the level-0
+    # groups: the links from each vertex to its group are left out
+    links <- list()
     for (j in seq_len(depth)) {
+      if (j == 1L && !isTRUE(tree_leaves)) next
       child <- if (j == 1L) layout$vertices else layout$groups[[j - 1L]]
       parent_index <- if (j == 1L) groups0 else layout$levels[[j]]
-      parent <- layout$groups[[j]][parent_index, , drop = FALSE]
-      graphics::segments(child[, 1], child[, 2], parent[, 1], parent[, 2],
-                         col = grDevices::adjustcolor(tree_col, 0.6), lwd = 0.8)
-      graphics::points(layout$groups[[j]], pch = 15, cex = 0.7,
-                       col = grDevices::adjustcolor(tree_col, 0.6))
+      links[[length(links) + 1L]] <- cbind(child, layout$groups[[j]][parent_index, , drop = FALSE])
     }
+    links <- do.call(rbind, links)
+    nodes <- do.call(rbind, layout$groups)
+    node_cex <- 0.6 * size_scale + 0.4 * tree_lwd
+    # a white halo under the tree keeps it apart from the edges beneath,
+    # whatever their colours and density
+    halo <- grDevices::adjustcolor("white", 0.85)
+    if (length(links)) {
+      graphics::segments(links[, 1], links[, 2], links[, 3], links[, 4],
+                         col = halo, lwd = tree_lwd * 2.2)
+      graphics::segments(links[, 1], links[, 2], links[, 3], links[, 4],
+                         col = grDevices::adjustcolor(tree_col, 0.85), lwd = tree_lwd)
+    }
+    graphics::points(nodes, pch = 22, cex = node_cex, col = halo,
+                     bg = grDevices::adjustcolor(tree_col, 0.95), lwd = 0.6 * tree_lwd)
   }
   graphics::points(layout$vertices, pch = 19, cex = vertex_cex, col = vertex_col, ...)
   if (!is.null(arcs)) {
+    arcs$label <- thin_arc_labels(arcs, arc_label_radius, arc_label_cex)
     for (k in seq_len(nrow(arcs))) {
       a <- seq(arcs$start[k], arcs$end[k], length.out = max(2L, ceiling((arcs$end[k] - arcs$start[k]) * 60)))
       graphics::lines(arc_radius * cos(a), arc_radius * sin(a), col = arcs$col[k],
@@ -167,7 +236,11 @@ plot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
     }
     layout$arcs <- arcs
   }
-  if (!is.null(main)) graphics::title(main)
+  if (!is.null(main)) graphics::title(main, line = 0.5)
+  layout$size_scale <- size_scale
+  # before on.exit() restores the margins, while user coordinates still map
+  # onto this plot
+  if (!is.null(annotate)) annotate(layout)
   invisible(layout)
 }
 

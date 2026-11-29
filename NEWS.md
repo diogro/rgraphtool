@@ -1,3 +1,19 @@
+# rgraphtool 0.6.2
+
+* `plot_hierarchy()` no longer draws the tree links from each vertex to its
+  level-0 group, matching graph-tool's `draw_hierarchy()`: the tree starts
+  at the level-0 groups. These links covered the edges near the circle.
+  `tree_leaves = TRUE` draws them again.
+* The tree is drawn more prominently: links of width 2.4 (was 0.8, set with
+  the new `tree_lwd`), larger group nodes, over a thin white halo that keeps
+  it visible on dense edges.
+* `plot_hierarchy()` looks the same at any figure size. Line widths and
+  point sizes scale with the circle's diameter (new `size_scale`; `1`
+  disables it), and compact margins (new `mar`) let the circle fill the
+  figure. Arc labels that would overlap are left out. The margins are
+  restored on exit; draw later labels or legends with the new `annotate`
+  function, which runs before that.
+
 # rgraphtool 0.6.1
 
 * `block_factor_labels(sample = "consensus")` returns a chain's consensus

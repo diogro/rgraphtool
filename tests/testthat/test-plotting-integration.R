@@ -236,3 +236,68 @@ test_that("plot_hierarchy marks groups with arcs outside the circle", {
   expect_error(plot_hierarchy(state, arc_level = 3), "arc_level")
   expect_error(plot_hierarchy(state, arc_level = 0, arc_labels = 1:3), "one label per vertex")
 })
+
+test_that("plot_hierarchy starts the tree at the level-0 groups unless tree_leaves", {
+  g <- graph_create(12, directed = FALSE)
+  graph_add_edges(g, do.call(rbind, lapply(list(1:4, 5:8, 9:12), function(v) t(combn(v, 2)))))
+  state <- nested_block_state(g, list(rep(1:3, each = 4), c(1, 1, 2), c(1, 1)))
+  # tree links drawn, read from the display list
+  n_tree <- function(...) {
+    pdf(NULL); dev.control("enable"); on.exit(dev.off())
+    plot_hierarchy(state, ...)
+    dl <- recordPlot()[[1]]
+    # the tree is drawn twice (white halo, then colour), one segments() call each
+    max(0L, vapply(dl, function(op) {
+      if (identical(op[[2]][[1]]$name, "C_segments")) length(op[[2]][[2]]) else 0L
+    }, 0L))
+  }
+  # 3 level-0 groups -> 2 level-1 groups -> root
+  expect_equal(n_tree(), 5L)
+  expect_equal(n_tree(tree_leaves = TRUE), 5L + 12L)
+  expect_equal(n_tree(show_tree = FALSE), 0L)
+})
+
+test_that("plot_hierarchy scales marks with the figure and thins crowded arc labels", {
+  g <- graph_create(12, directed = FALSE)
+  graph_add_edges(g, do.call(rbind, lapply(list(1:4, 5:8, 9:12), function(v) t(combn(v, 2)))))
+  state <- nested_block_state(g, list(rep(1:3, each = 4), c(1, 1, 2), c(1, 1)))
+  scale_at <- function(inches, ...) {
+    pdf(NULL, width = inches, height = inches); on.exit(dev.off())
+    plot_hierarchy(state, ...)$size_scale
+  }
+  s_small <- scale_at(3); s_big <- scale_at(9)
+  expect_true(s_small < s_big)
+  expect_true(s_small >= 0.5 && s_big <= 1.5)
+  expect_equal(scale_at(3, size_scale = 1), 1)
+  expect_error(scale_at(3, size_scale = 0), "size_scale")
+  # margins are restored
+  pdf(NULL); on.exit(dev.off(), add = TRUE)
+  par(mar = c(5, 4, 4, 2))
+  plot_hierarchy(state, main = "x")
+  expect_equal(par("mar"), c(5, 4, 4, 2))
+  # twelve long labels on a small plot: some are dropped, the first is kept
+  fine <- nested_block_state(g, list(1:12, rep(1:3, each = 4), c(1, 1, 1)))
+  pdf(NULL, width = 2.5, height = 2.5)
+  lab <- plot_hierarchy(fine, arc_level = 0, arc_labels = sprintf("module label %d", 1:12))$arcs$label
+  dev.off()
+  expect_true(anyNA(lab))
+  expect_false(is.na(lab[1L]))
+  pdf(NULL, width = 12, height = 12)
+  lab_big <- plot_hierarchy(fine, arc_level = 0, arc_labels = sprintf("m%d", 1:12))$arcs$label
+  dev.off()
+  expect_false(anyNA(lab_big))
+})
+
+test_that("plot_hierarchy runs annotate in the plot's own coordinates", {
+  g <- graph_create(12, directed = FALSE)
+  graph_add_edges(g, do.call(rbind, lapply(list(1:4, 5:8, 9:12), function(v) t(combn(v, 2)))))
+  state <- nested_block_state(g, list(rep(1:3, each = 4), c(1, 1, 2), c(1, 1)))
+  pdf(NULL); on.exit(dev.off())
+  par(mar = c(5, 4, 4, 2))
+  seen <- NULL
+  lay <- plot_hierarchy(state, annotate = function(l) seen <<- list(mar = par("mar"), n = nrow(l$vertices)))
+  expect_equal(seen$mar, c(0.5, 0.5, 0.5, 0.5))
+  expect_equal(seen$n, 12L)
+  expect_equal(par("mar"), c(5, 4, 4, 2))
+  expect_error(plot_hierarchy(state, annotate = "x"), "annotate")
+})

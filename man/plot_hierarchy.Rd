@@ -5,9 +5,11 @@
 \usage{
 plot_hierarchy(state, beta = 0.8, vertex_col = NULL,
   edge_col = grDevices::adjustcolor("grey30", 0.25), vertex_cex = 0.6,
-  show_tree = TRUE, main = NULL, tree_col = "#729fcf", edge_lwd = 1,
-  arc_level = NULL, arc_col = NULL, arc_labels = TRUE, arc_radius = 1.06,
-  arc_lwd = 5, arc_label_cex = 0.8, arc_label_radius = arc_radius + 0.05, ...)
+  show_tree = TRUE, main = NULL, tree_col = "#729fcf", tree_leaves = FALSE,
+  tree_lwd = 2.4, edge_lwd = 1, arc_level = NULL, arc_col = NULL, arc_labels = TRUE, arc_radius = 1.06,
+  arc_lwd = 5, arc_label_cex = 0.8, arc_label_radius = arc_radius + 0.05,
+  mar = c(0.5, 0.5, if (is.null(main)) 0.5 else 2, 0.5), size_scale = NULL,
+  annotate = NULL, ...)
 plot_ranked_hierarchy(state,
   upstream_col = grDevices::adjustcolor("#4878CF", 0.35),
   downstream_col = grDevices::adjustcolor("#D65F5F", 0.55),
@@ -40,10 +42,32 @@ plot_ranked_hierarchy(state,
     \code{FALSE} draws no labels, and a vector with one value per vertex
     labels each arc with the value at its vertices.}
   \item{arc_radius, arc_lwd}{Radius and line width of the arcs.}
-  \item{arc_label_cex, arc_label_radius}{Size and radius of the arc labels.}
+  \item{arc_label_cex, arc_label_radius}{Size and radius of the arc labels.
+    A label that would overlap the previous one around the circle is left
+    out.}
   \item{tree_col}{Colour of the hierarchy tree edges and group nodes, drawn at
-  alpha 0.6 (default \code{"#729fcf"}, the light blue of graph-tool's
+  alpha 0.8 (default \code{"#729fcf"}, the light blue of graph-tool's
   \code{draw_hierarchy()}).}
+  \item{tree_leaves}{Whether the tree also links each vertex to its level-0
+  group. \code{FALSE} (default) starts the tree at the level-0 groups, as
+  graph-tool's \code{draw_hierarchy()} does, which keeps the edges near the
+  circle visible.}
+  \item{tree_lwd}{Line width of the tree links (default \code{2.4}); the group
+  nodes grow with it. The tree is drawn over a thin white halo so it stays
+  visible on dense edges.}
+  \item{mar}{Figure margins, in lines, set for the call and restored after it.
+  The default leaves room only for the title, so the circle fills the
+  figure. \code{NULL} keeps the current \code{par("mar")}. Restoring the
+  margins changes how user coordinates map onto the figure, so draw any
+  later labels or legends through \code{annotate}.}
+  \item{annotate}{Optional function of the layout, called after drawing and
+  before the margins are restored, to add labels or legends in the plot's
+  coordinates (the vertex circle has radius 1).}
+  \item{size_scale}{Factor applied to every line width and point size
+  (\code{edge_lwd}, \code{tree_lwd}, \code{arc_lwd}, \code{vertex_cex}).
+  \code{NULL} (default) scales them with the circle's diameter (1 at 4
+  inches, kept between 0.5 and 1.5), so the plot looks the same at any figure
+  size and resolution; text is not scaled. \code{1} draws the sizes as given.}
   \item{upstream_col, downstream_col, lateral_col}{Colours for upstream
   (\eqn{u_i < u_j}), downstream (\eqn{u_i > u_j}), and lateral
   (\eqn{u_i = u_j}) directed edges in \code{plot_ranked_hierarchy()}.}
