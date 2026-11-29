@@ -51,7 +51,9 @@
 #'   with, per chain, `samples` (each an integer matrix N x levels of
 #'   ancestor codes: `id + 1e6 * (level - 1)`, the item's ancestor at that
 #'   level, or the root it stops at below it), `trace`, and the final
-#'   `blocks`, `loadings` and `levels`. With `layers`, `loadings` is a
+#'   `blocks`, `loadings` and `levels`; `sample_loadings` holds the item
+#'   loadings of every kept sweep (items x layers), which
+#'   [block_factor_loadings()] summarizes. With `layers`, `loadings` is a
 #'   matrix with one column per layer, and the columns of `Z` are taken in
 #'   layer order (`layer_names`). Use [block_factor_labels()] and
 #'   [block_factor_robustness()] to read it.
@@ -114,6 +116,11 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
       colnames(out$loadings) <- layer_names
       out$levels <- lapply(out$levels, function(lv) { colnames(lv$a) <- layer_names; lv })
     }
+    out$sample_loadings <- lapply(out$samples, function(s) {
+      m <- s$loadings
+      dimnames(m) <- list(rownames(Z), if (is.null(layer_names)) "loading" else layer_names)
+      m
+    })
     out$samples <- lapply(out$samples, function(s) {
       m <- s$id + 1000000L * (s$level - 1L)
       dimnames(m) <- list(rownames(Z), paste0("level", seq_len(levels)))
@@ -216,4 +223,115 @@ print.block_factor_posterior <- function(x, ...) {
   cat(sprintf("  items sharing a factor: %.1f%%\n",
               100 * mean(tr[half, "genes_grouped"]) / length(x$items)))
   invisible(x)
+}
+
+#' Posterior loadings of items on their block's factor
+#'
+#' Summarizes the item loadings of a block-factor posterior for a given
+#' partition of the items: how strongly each item follows the latent factor
+#' of its block, per layer.
+#'
+#' @details
+#' The sampler keeps the loadings of every kept sweep, but blocks are
+#' relabelled between sweeps, an item can sit in another block for a while,
+#' and a factor and all its loadings can change sign together. So for every
+#' kept sweep and every block of `labels`, the sampled block holding most of
+#' the block's items stands for it. An item in that sampled block
+#' contributes its loading, with the sign of the factor aligned between
+#' sweeps; an item outside it contributes zero, since in that sweep it does
+#' not follow the block's factor. Averages run over all kept sweeps of the
+#' chosen chains.
+#'
+#' The sign of a factor is arbitrary, so the signs within a block and layer
+#' are only meaningful relative to each other. With `reference`, each block
+#' and layer is oriented to correlate positively with it.
+#'
+#' @param x A `block_factor_posterior`.
+#' @param labels Partition of the items to report on (one label per item,
+#'   `NA` for items to leave out). Default: the consensus partition of the
+#'   first chain.
+#' @param chains Chains to average over (default: all).
+#' @param reference Optional numeric matrix, items x layers (or a vector for
+#'   one layer): the loadings of each block and layer are oriented to
+#'   correlate positively with it.
+#' @return A list of items x layers matrices: `loading` (posterior mean of
+#'   the signed loading), `loading_sq` (posterior mean of the squared
+#'   loading, the share of the item's variance that the block's factor
+#'   explains), and the vector `membership` (share of kept sweeps in which
+#'   the item was in the sampled block standing for its block). Items with
+#'   `NA` labels, or alone in their block, are `NA`.
+#' @export
+block_factor_loadings <- function(x, labels = NULL, chains = NULL, reference = NULL) {
+  stopifnot(inherits(x, "block_factor_posterior"))
+  N <- length(x$chains[[1L]]$blocks)
+  if (is.null(labels)) labels <- block_factor_labels(x, level = 1L, chain = 1L, sample = "consensus")
+  if (length(labels) != N) stop("labels must have one entry per item", call. = FALSE)
+  if (is.null(chains)) chains <- seq_along(x$chains)
+  sl <- unlist(lapply(x$chains[chains], `[[`, "sample_loadings"), recursive = FALSE)
+  ids <- unlist(lapply(x$chains[chains], function(ch) lapply(ch$samples, function(m) m[, 1L])),
+                recursive = FALSE)
+  if (!length(sl) || is.null(sl[[1L]])) {
+    stop("the posterior holds no sampled loadings (kept sweeps are needed)", call. = FALSE)
+  }
+  nl <- ncol(sl[[1L]])
+  if (!is.null(reference)) {
+    reference <- as.matrix(reference)
+    if (nrow(reference) != N || ncol(reference) != nl) {
+      stop("reference must be items x layers", call. = FALSE)
+    }
+  }
+  groups <- split(seq_len(N), labels)
+  groups <- groups[lengths(groups) >= 2L]
+  n_s <- length(sl)
+  # the sampled block standing for each block of `labels`, per kept sweep
+  inside <- lapply(groups, function(idx) {
+    lapply(ids, function(id) {
+      tab <- table(id[idx])
+      idx[id[idx] == as.numeric(names(tab)[which.max(tab)])]
+    })
+  })
+  sq <- matrix(NA_real_, N, nl, dimnames = dimnames(sl[[1L]]))
+  mean_l <- sq
+  member <- rep(NA_real_, N)
+  for (g in seq_along(groups)) {
+    idx <- groups[[g]]
+    member[idx] <- 0
+    acc_sq <- matrix(0, length(idx), nl)
+    for (s in seq_len(n_s)) {
+      inn <- inside[[g]][[s]]
+      if (length(inn) < 2L) next
+      pos <- match(inn, idx)
+      acc_sq[pos, ] <- acc_sq[pos, ] + sl[[s]][inn, , drop = FALSE]^2
+      member[inn] <- member[inn] + 1
+    }
+    sq[idx, ] <- acc_sq / n_s
+    # signed mean: align the factor's sign between sweeps, per layer, first to
+    # the first usable sweep and then to the mean of that pass
+    for (q in seq_len(nl)) {
+      ref <- NULL
+      for (pass in 1:2) {
+        acc <- numeric(length(idx))
+        for (s in seq_len(n_s)) {
+          inn <- inside[[g]][[s]]
+          if (length(inn) < 2L) next
+          pos <- match(inn, idx)
+          v <- sl[[s]][inn, q]
+          if (is.null(ref)) { ref <- numeric(length(idx)); ref[pos] <- v }
+          if (sum(v * ref[pos]) < 0) v <- -v
+          acc[pos] <- acc[pos] + v
+        }
+        ref <- acc
+      }
+      m <- acc / n_s
+      if (!is.null(reference)) {
+        r <- reference[idx, q]
+        ok <- is.finite(r)
+        if (any(ok) && sum(m[ok] * r[ok]) < 0) m <- -m
+      }
+      mean_l[idx, q] <- m
+    }
+  }
+  member <- member / n_s
+  names(member) <- rownames(sq)
+  list(loading = mean_l, loading_sq = sq, membership = member)
 }

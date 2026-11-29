@@ -71,6 +71,7 @@ reference:
   - dynamics_block_state
   - latent_closure_block_state
   - sample_block_factor
+  - block_factor_loadings
   - description_length
 - title: Inference
   contents:

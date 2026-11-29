@@ -865,7 +865,11 @@ Rcpp::List cpp_block_factor_sample(Rcpp::NumericMatrix Z, Rcpp::IntegerVector in
                     anc(j, h) = cur + 1; lvl(j, h) = lv_at + 1;
                 }
             }
-            samples[kept++] = Rcpp::List::create(Rcpp::Named("id") = anc, Rcpp::Named("level") = lvl);
+            // item loadings of this sweep, one column per layer
+            Rcpp::NumericMatrix lam_s(N, nl);
+            for (int j = 0; j < N; ++j) for (int q = 0; q < nl; ++q) lam_s(j, q) = st.lam[j * nls + q];
+            samples[kept++] = Rcpp::List::create(Rcpp::Named("id") = anc, Rcpp::Named("level") = lvl,
+                                                 Rcpp::Named("loadings") = lam_s);
         }
     }
     Rcpp::CharacterVector cn(2 * L + 10);

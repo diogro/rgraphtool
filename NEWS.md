@@ -1,3 +1,14 @@
+# rgraphtool 0.6.4
+
+* `sample_block_factor()` keeps the item loadings of every kept sweep
+  (`sample_loadings`, items x layers).
+* New `block_factor_loadings()`: for a partition of the items, the posterior
+  mean of each item's signed and squared loading on its block's factor, per
+  layer, with relabelling and sign changes between sweeps handled. For
+  items that follow no common factor in a layer, the squared loading is
+  much lower than the share of variance on their first principal component
+  (0.10 against 0.33 for four items and 60 coordinates), though not zero.
+
 # rgraphtool 0.6.3
 
 * `sample_block_factor()` takes `layers`: a layer (condition) for every

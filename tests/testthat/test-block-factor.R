@@ -227,3 +227,46 @@ test_that("layered samplers match the enumerated posterior", {
   expect_equal(a$layer_sizes, c(a = d1, b = d2))
   expect_equal(unname(b2$layer_sizes[c("a", "b")]), c(d1, d2))
 })
+
+test_that("block_factor_loadings recovers loadings per layer with a low noise floor", {
+  set.seed(4)
+  d <- 60L
+  f <- matrix(rnorm(2 * 2 * d), 2)
+  lam <- c(rep(0.9, 6), rep(-0.9, 2), rep(0.5, 4))   # block 1 with two flipped items; block 2 weaker
+  b <- rep(1:2, c(8L, 4L))
+  mk <- function(cols, on) {
+    l <- lam * on
+    l * f[b, cols] + sqrt(1 - l^2) * matrix(rnorm(12L * length(cols)), 12L)
+  }
+  # block 2 follows its factor in the first layer only
+  Z <- cbind(mk(1:d, rep(1, 12)), mk(d + 1:d, rep(c(1, 0), c(8L, 4L))))
+  rownames(Z) <- paste0("i", 1:12)
+  lay <- rep(c("a", "b"), each = d)
+  post <- sample_block_factor(Z, levels = 1L, sweeps = 200L, burnin = 100L, thin = 5L, layers = lay,
+                              chains = 2L)
+  expect_equal(dim(post$chains[[1]]$sample_loadings[[1]]), c(12L, 2L))
+  fl <- block_factor_loadings(post, labels = b, reference = cbind(lam, lam))
+  expect_equal(dimnames(fl$loading), list(rownames(Z), c("a", "b")))
+  # signed loadings, with the flipped items opposite to the rest of their block
+  expect_lt(max(abs(fl$loading[1:8, "a"] - lam[1:8])), 0.15)
+  expect_lt(max(abs(fl$loading[1:8, "b"] - lam[1:8])), 0.15)
+  expect_lt(max(abs(fl$loading[9:12, "a"] - 0.5)), 0.3)
+  # block 2 in the layer where it follows nothing: well below the share of
+  # variance on the first principal component of the same four items
+  pc1 <- svd(Z[9:12, lay == "b"] - rowMeans(Z[9:12, lay == "b"]))$d
+  expect_lt(mean(fl$loading_sq[9:12, "b"]), 0.15)
+  expect_lt(mean(fl$loading_sq[9:12, "b"]), 0.5 * pc1[1]^2 / sum(pc1^2))
+  expect_gt(mean(fl$loading_sq[9:12, "a"]), mean(fl$loading_sq[9:12, "b"]) + 0.05)
+  expect_true(all(fl$membership[1:8] > 0.9))
+  # without a reference, signs are still consistent within a block
+  f0 <- block_factor_loadings(post, labels = b)
+  expect_equal(abs(f0$loading), abs(fl$loading))
+  expect_true(all(sign(f0$loading[1:6, "a"]) == sign(f0$loading[1, "a"])))
+  expect_true(all(sign(f0$loading[7:8, "a"]) == -sign(f0$loading[1, "a"])))
+  # items left out, and one layer
+  lab <- b; lab[12] <- NA
+  expect_true(all(is.na(block_factor_loadings(post, labels = lab)$loading[12, ])))
+  p1 <- sample_block_factor(Z[, 1:d], levels = 1L, sweeps = 40L, burnin = 20L)
+  expect_equal(ncol(block_factor_loadings(p1)$loading), 1L)
+  expect_error(block_factor_loadings(post, labels = b[-1]), "one entry per item")
+})
