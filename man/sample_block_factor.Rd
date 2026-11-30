@@ -53,9 +53,9 @@ block_factor_robustness(x, level = 1L, min_size = 5L,
     keep a free sign.}
   \item{sweeps, burnin, thin}{Sweeps kept after \code{burnin}; every
     \code{thin}-th is stored.}
-  \item{merge_split}{Merge-split proposals per sweep: one number for every
-    level, or two, for the items and for each level above them (default
-    \code{c(max(20, N / 5), 20)}).}
+  \item{merge_split}{Merge, split and reshuffle proposals per sweep: one
+    number for every level, or two, for the items and for each level above
+    them (default \code{c(max(20, N / 5), 20)}).}
   \item{chains}{Independent chains, each started from \code{init}.}
   \item{cores}{Forked workers for the chains; see \code{parallel_starts}.}
   \item{verbose}{Print progress every 10 sweeps.}
@@ -83,11 +83,15 @@ block_factor_robustness(x, level = 1L, min_size = 5L,
     with one layer.}
   \item{x}{A \code{block_factor_posterior}.}
   \item{level}{Level, with 1 for blocks of items.}
-  \item{chain}{Chain index.}
+  \item{chain}{Chain index. With \code{sample = "consensus"} it may be
+    several chains, or \code{"all"}: the consensus is then taken over the
+    kept samples of those chains together.}
   \item{sample}{In \code{block_factor_labels}: a sample index within the
-    chain (default: the last), or \code{"consensus"} for the chain's
-    consensus partition, the maximum marginal labels after aligning its
-    samples (see \code{partition_mode_state}). In
+    chain (default: the last), or \code{"consensus"} for the consensus
+    partition, the maximum marginal labels after aligning the samples (see
+    \code{partition_mode_state}). Chains of this model rarely visit each
+    other's partitions, so the consensus pooled over chains is more
+    reproducible than that of any one chain. In
     \code{block_factor_robustness}: \code{"consensus"} (default) or
     \code{"last"}, the partition that represents each chain.}
   \item{min_size}{Smallest module reported.}
@@ -101,10 +105,26 @@ The sampler is a partially collapsed Gibbs sweep:
     integrated out and the parent factors fixed. Each move draws the
     group and the item's loading jointly.
 }
-At every level, merge-split moves by sequential allocation propose a
-split or merge together with new loadings and are accepted with the exact
-Metropolis-Hastings ratio. Above the items, both parts of a split need two
-children.
+At every level, three further moves act on a pair of items and are
+accepted with the exact Metropolis-Hastings ratio. They reallocate items
+by sequential allocation and propose new loadings with the allocation.
+\itemize{
+  \item Split: two items of one group anchor its two parts. The new part
+    becomes a root or a child of any group of the level above, drawn in
+    proportion to its marginal likelihood there.
+  \item Merge: the group of the second item joins the group of the first,
+    whatever its parent.
+  \item Reshuffle: the items of the two groups are reallocated between
+    them; each group keeps its parent.
+}
+The first item is drawn uniformly. At the items, the second is one of the
+20 items most correlated with it half of the time, and any other item
+otherwise; above the items it is any other item. The choice does not
+depend on the state, so it cancels in the acceptance ratio. Two items of
+the same group give a split; of different groups, a merge or a reshuffle
+with equal probability. A group with a parent keeps at least two items, a
+parent keeps at least two children, and above the items both parts of a
+split need two children.
 
 Structure rules:
 \itemize{
@@ -129,7 +149,12 @@ that every chain cuts the same way.
 N x \code{levels} of ancestor codes, \code{id + 1e6 * (level - 1)}, giving
 the item's ancestor at that level or the root it stops at below it),
 \code{trace} (groups and roots per level, items sharing a factor,
-merge-split acceptances per sweep), and the final \code{blocks},
+accepted splits, merges and reshuffles per sweep), \code{log_prob} (per
+sweep, \code{log_lik}, the log likelihood of the tree and loadings with
+every factor integrated out, up to the constant
+\eqn{-N df \log(2 \pi) / 2}, and \code{log_prior}; their sum is the log
+posterior up to a constant, and chains that have converged to the same
+distribution fluctuate around the same value), and the final \code{blocks},
 \code{loadings} and \code{levels}; \code{sample_loadings} holds the item
 loadings of every kept sweep (items x layers), which
 \code{\link{block_factor_loadings}} summarizes. With \code{layers}, \code{loadings} is a

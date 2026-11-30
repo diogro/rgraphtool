@@ -1,3 +1,39 @@
+# rgraphtool 0.7.0
+
+* `sample_block_factor()`: new moves on pairs of items, at every level.
+  Before, a merge was proposed only with a group that had no parent, and a
+  split always put the new part outside any parent. Once a hierarchy had
+  formed almost no merge was proposed (under 1 group in 70 had no parent in
+  three expression datasets of 1000 genes) and splits were penalised, so
+  chains could not refine the partition they first reached.
+  - Split: the new part becomes a root or a child of any group of the level
+    above, drawn in proportion to its marginal likelihood there.
+  - Merge: the two groups may have any parents.
+  - Reshuffle (new): the items of two groups are reallocated between them,
+    each group keeping its parent.
+  - The second item of the pair is drawn half of the time among the 20
+    items most correlated with the first. The choice does not depend on the
+    state, so it cancels in the acceptance ratio.
+* Effect on those three datasets (16 chains, 2000 sweeps): the log
+  posterior is 1300 to 5300 nats higher, and chains hold about twice as
+  many blocks (130 to 140 against 65 to 85), most of them smaller. Results
+  for the same seed change.
+* The moves do not make chains mix: chains still settle at different values
+  of the log posterior and agree no better with each other than before.
+  Neither a deeper hierarchy (levels above the fourth stay empty) nor
+  replicas on fewer coordinates (no exchange is accepted at 1000 items)
+  changes that. Summarize over chains.
+* `sample_block_factor()` returns `log_prob` per chain: the log likelihood
+  with every factor integrated out and the log prior, per sweep. It matches
+  a dense multivariate normal calculation. The trace gains `reshuffle`,
+  `tried_reshuffle` and `reshuffle_upper`.
+* `block_factor_labels(chain = "all", sample = "consensus")`: the consensus
+  over the kept samples of several chains together.
+* The sampler matches the enumerated posterior with the new moves (six
+  items and two levels, where splits and merges under a parent carry most
+  of the mass), and gives the same posterior with the moves on and off
+  where enumeration cannot reach (two programs).
+
 # rgraphtool 0.6.8
 
 * `ggplot_hierarchy(size_scale = )`: ggplot2 line widths and point sizes are

@@ -21,8 +21,11 @@
 #' pure noise every item stays a singleton. That answer, "no shared factor",
 #' is distinct from one block, which means one general factor.
 #'
-#' The sampler is a partially collapsed Gibbs sweep with merge-split moves
-#' at every level. Memory is O((N + B) df), and a sweep costs
+#' The sampler is a partially collapsed Gibbs sweep with merge, split and
+#' reshuffle moves at every level. Those moves act on a pair of items, the
+#' second drawn half of the time among the items most correlated with the
+#' first; a split part may join any group of the level above, a merge may
+#' cross parents, and a reshuffle reallocates the items of two groups. Memory is O((N + B) df), and a sweep costs
 #' O(N B df). No N x N or B x B matrix is formed.
 #'
 #' @param Z Numeric matrix, items x coordinates: residuals in an orthonormal
@@ -57,16 +60,18 @@
 #'   items fall in different blocks. Higher-level loadings keep a free sign.
 #' @param sweeps,burnin,thin Sweeps kept after `burnin`; every `thin`-th is
 #'   stored.
-#' @param merge_split Merge-split proposals per sweep: one number for
-#'   every level, or two, for the items and for each level above them
-#'   (default `c(max(20, N / 5), 20)`).
+#' @param merge_split Merge, split and reshuffle proposals per sweep: one
+#'   number for every level, or two, for the items and for each level above
+#'   them (default `c(max(20, N / 5), 20)`).
 #' @param chains Independent chains, each started from `init`.
 #' @param cores Forked workers for the chains (see [parallel_starts()]).
 #' @param verbose Print progress every 10 sweeps.
 #' @return An object of class `block_factor_posterior`: `chains`, a list
 #'   with, per chain, `samples` (each an integer matrix N x levels of
 #'   ancestor codes: `id + 1e6 * (level - 1)`, the item's ancestor at that
-#'   level, or the root it stops at below it), `trace`, and the final
+#'   level, or the root it stops at below it), `trace`, `log_prob` (per
+#'   sweep, the log likelihood with every factor integrated out and the log
+#'   prior; their sum is the log posterior up to a constant), and the final
 #'   `blocks`, `loadings` and `levels`; `sample_loadings` holds the item
 #'   loadings of every kept sweep (items x layers), which
 #'   [block_factor_loadings()] summarizes. With `layers`, `loadings` is a
@@ -171,17 +176,28 @@ sample_block_factor <- function(Z, init = NULL, levels = 3L, grid = 50L, positiv
 #'
 #' @param x A `block_factor_posterior`.
 #' @param level Level (1 = blocks of items).
-#' @param chain Chain index.
+#' @param chain Chain index. With `sample = "consensus"` it may be several
+#'   chains, or `"all"`: the consensus is then taken over the kept samples
+#'   of those chains together.
 #' @param sample Sample index within the chain (default: the last), or
-#'   `"consensus"` for the chain's consensus partition: the maximum
-#'   marginal labels after aligning its samples
-#'   ([partition_mode_state()]).
+#'   `"consensus"` for the consensus partition: the maximum marginal labels
+#'   after aligning the samples ([partition_mode_state()]). Chains of this
+#'   model rarely visit each other's partitions, so the consensus pooled
+#'   over chains is more reproducible than that of any one chain.
 #' @return Integer labels, one per item: `1..B`, in order of first
 #'   appearance.
 #' @export
 block_factor_labels <- function(x, level = 1L, chain = 1L, sample = NULL) {
   stopifnot(inherits(x, "block_factor_posterior"))
-  s <- x$chains[[chain]]$samples
+  if (identical(chain, "all")) chain <- seq_along(x$chains)
+  if (!is.numeric(chain) || !length(chain) || anyNA(chain) || any(chain < 1) ||
+      any(chain > length(x$chains)) || any(chain != floor(chain))) {
+    stop("chain must be chain indices or \"all\"", call. = FALSE)
+  }
+  if (length(chain) > 1L && !identical(sample, "consensus")) {
+    stop("several chains need sample = \"consensus\"", call. = FALSE)
+  }
+  s <- unlist(lapply(x$chains[chain], `[[`, "samples"), recursive = FALSE)
   if (!length(s)) stop("the chain kept no samples", call. = FALSE)
   if (identical(sample, "consensus")) {
     labs <- lapply(s, function(m) match(m[, level], unique(m[, level])))

@@ -83,7 +83,7 @@ test_that("noise stays unstructured and planted programs are recovered", {
   f <- a * g[rep(1:3, each = 3), ] + sqrt(1 - a^2) * matrix(rnorm(9 * d), 9, d)
   b <- rep(1:9, each = 20); lam <- runif(180, 0.5, 0.85)
   X <- lam * f[b, ] + sqrt(1 - lam^2) * matrix(rnorm(180 * d), 180, d)
-  p <- sample_block_factor(X, sweeps = 40L, burnin = 40L, chains = 2L)
+  p <- sample_block_factor(X, sweeps = 100L, burnin = 100L, chains = 2L)
   expect_s3_class(p, "block_factor_posterior")
   l1 <- block_factor_labels(p, 1)
   l2 <- block_factor_labels(p, 2)
@@ -466,4 +466,143 @@ test_that("the count prior keeps apart two blocks that are each active in a diff
   expect_gt(min(cnt$fl$active[b == 2, ]), 0.9)
   fixed <- fit(0.5)
   expect_lt(partition_overlap(fixed$lab, b), 0.8)
+})
+
+test_that("merges and splits inside a program match the enumerated posterior", {
+  # Six items and two levels: three pairs under one parent is a likely state,
+  # so sibling splits and merges (which change the parent's number of
+  # children) carry real mass. Data are generated on the loading grid.
+  skip_on_cran()
+  G <- 2L; ag <- bf_grid(G); N <- 6L
+  parts <- bf_rgs(N)
+  lgrid <- as.matrix(expand.grid(rep(list(ag), N)))
+  set.seed(21); d <- 150L
+  g <- rnorm(d); f <- lapply(1:3, function(i) 0.5 * g + sqrt(0.75) * rnorm(d))
+  X <- do.call(rbind, lapply(1:6, function(j) 0.5 * f[[(j + 1) %/% 2]] + sqrt(0.75) * rnorm(d)))
+  Z <- X / sqrt(rowSums(X^2) / d)
+  marg <- function(b, cy) {
+    ll <- apply(lgrid, 1, function(l) { C <- outer(l, l) * cy[b, b]; diag(C) <- 1; bf_ldens(Z, C) })
+    bf_lse(ll) - N * log(G)
+  }
+  st <- list(); kids <- integer(0)
+  for (b in parts) {
+    B <- max(b); sz <- tabulate(b, B); free <- which(sz >= 2L); nf <- length(free)
+    pr <- -bf_tpart(N, B, sum(lgamma(sz + 1)))
+    key <- function(ch) paste0(bf_key(b), "|", paste(as.integer(b %in% ch), collapse = ""))
+    st[[key(integer(0))]] <- pr - bf_troot(nf, nf) + marg(b, diag(B)); kids <- c(kids, 0L)
+    sets <- if (nf >= 2L) unlist(lapply(2:nf, function(k) utils::combn(free, k, simplify = FALSE)), recursive = FALSE) else list()
+    for (ch in sets) {
+      k <- length(ch)
+      av <- as.matrix(expand.grid(rep(list(ag), k)))
+      up <- apply(av, 1, function(a) {
+        cy <- diag(B)
+        for (x in 1:(k - 1)) for (y in (x + 1):k) cy[ch[x], ch[y]] <- cy[ch[y], ch[x]] <- a[x] * a[y]
+        marg(b, cy)
+      })
+      st[[key(ch)]] <- pr - bf_troot(nf, nf - k) - bf_tpart(k, 1, lgamma(k + 1)) - k * log(G) + bf_lse(up)
+      kids <- c(kids, k)
+    }
+  }
+  lp <- unlist(st); ex <- exp(lp - bf_lse(lp))
+  # the test is about states with a parent of two or of three children
+  expect_gt(sum(ex[kids == 2L]), 0.2)
+  expect_gt(sum(ex[kids == 3L]), 0.2)
+  run <- function(...) {
+    p <- sample_block_factor(Z, levels = 2L, grid = G, sweeps = 40000L, burnin = 200L, thin = 1L, ...)
+    k <- vapply(p$chains[[1]]$samples, function(s)
+      paste0(bf_key(s[, 1]), "|", paste(as.integer(s[, 2] >= 1e6), collapse = "")), "")
+    list(fr = as.numeric(table(factor(k, levels = names(ex)))) / length(k), known = all(k %in% names(ex)),
+         chain = p$chains[[1]])
+  }
+  set.seed(1); a <- run(merge_split = 5L)
+  expect_true(a$known)
+  expect_lt(0.5 * sum(abs(a$fr - ex)), 0.03)
+  expect_equal(as.numeric(tapply(a$fr, kids, sum)), as.numeric(tapply(ex, kids, sum)), tolerance = 0.03)
+  tr <- a$chain$trace
+  expect_gt(sum(tr[, "split"]), 1000)
+  expect_gt(sum(tr[, "merge"]), 1000)
+  expect_gt(sum(tr[, "reshuffle"]), 1000)
+})
+
+test_that("the log-probability trace matches a dense calculation", {
+  set.seed(3); N <- 60L; d <- 40L
+  top <- rnorm(d); prog <- lapply(1:3, function(i) 0.7 * top + sqrt(0.51) * rnorm(d))
+  mods <- lapply(1:6, function(i) 0.8 * prog[[(i + 1) %/% 2]] + 0.6 * rnorm(d))
+  Z <- t(sapply(1:N, function(j) { m <- (j - 1) %% 8 + 1; if (m > 6) rnorm(d) else 0.8 * mods[[m]] + 0.6 * rnorm(d) }))
+  Zs <- Z / sqrt(rowSums(Z^2) / d)
+  G <- 10L
+  dense <- function(ch, L) {
+    lam <- as.numeric(ch$loadings); g0 <- ch$blocks
+    # every item as a combination of independent unit noises
+    node <- function(h, g) {
+      own <- stats::setNames(1, paste(h, g))
+      par <- if (h < L) ch$levels[[h]]$parent[g] else NA
+      if (is.na(par)) return(own)
+      a <- ch$levels[[h]]$a[g]
+      c(a * node(h + 1L, par), sqrt(1 - a^2) * own)
+    }
+    rows <- lapply(seq_len(N), function(j) c(lam[j] * node(1L, g0[j]), stats::setNames(sqrt(1 - lam[j]^2), paste("e", j))))
+    keys <- unique(unlist(lapply(rows, names)))
+    A <- matrix(0, N, length(keys), dimnames = list(NULL, keys))
+    for (j in seq_len(N)) A[j, names(rows[[j]])] <- rows[[j]]
+    ll <- bf_ldens(Zs, A %*% t(A))
+    # priors: the partition and the root indicators of every level, and one
+    # grid point per loading
+    pr <- -N * log(G); memb <- g0
+    for (h in seq_len(L)) {
+      sz <- as.integer(table(memb))
+      ids <- as.integer(names(table(memb)))
+      par <- if (h < L) ch$levels[[h]]$parent[ids] else rep(NA_integer_, length(ids))
+      pr <- pr - bf_tpart(sum(sz), length(sz), sum(lgamma(sz + 1)))
+      if (h < L) pr <- pr - bf_troot(sum(sz >= 2L), sum(sz >= 2L & is.na(par))) - sum(!is.na(par)) * log(G)
+      memb <- par[!is.na(par)]
+      if (!length(memb)) break
+    }
+    c(ll, pr)
+  }
+  for (L in c(1L, 3L)) {
+    set.seed(L)
+    p <- sample_block_factor(Z, levels = L, grid = G, sweeps = 60L, burnin = 40L, thin = 10L)
+    ch <- p$chains[[1]]
+    expect_equal(colnames(ch$log_prob), c("log_lik", "log_prior"))
+    expect_equal(nrow(ch$log_prob), 100L)
+    expect_equal(as.numeric(ch$log_prob[100L, ]), dense(ch, L), tolerance = 1e-8)
+  }
+  # a hierarchy formed, so the check covers parents
+  expect_gt(sum(!is.na(ch$levels[[1]]$parent[ch$levels[[1]]$alive])), 1)
+})
+
+test_that("merges, splits and reshuffles across programs leave the posterior unchanged", {
+  # Two programs of three small blocks: enumeration cannot reach this, so
+  # compare the sampler with the moves on and off, over the numbers of
+  # blocks, of blocks with a parent and of programs.
+  skip_on_cran()
+  set.seed(31); d <- 60L
+  g <- matrix(rnorm(2 * d), 2, d)
+  f <- 0.75 * g[rep(1:2, each = 3), ] + sqrt(1 - 0.75^2) * matrix(rnorm(6 * d), 6, d)
+  b <- rep(1:6, each = 3)
+  X <- 0.6 * f[b, ] + 0.8 * matrix(rnorm(length(b) * d), length(b), d)
+  run <- function(ms, seed) {
+    set.seed(seed)
+    p <- sample_block_factor(X, levels = 2L, grid = 4L, sweeps = 40000L, burnin = 500L, thin = 2L, merge_split = ms)
+    ch <- p$chains[[1]]
+    keys <- vapply(ch$samples, function(m) {
+      sz <- table(m[, 1]); up <- m[, 2] >= 1e6
+      paste(length(sz), sum(sz >= 2), length(unique(m[up, 2])), length(unique(m[up, 1])), sep = "/")
+    }, "")
+    list(keys = keys, moves = colSums(ch$trace[, c("split", "merge", "reshuffle")]),
+         two = mean(vapply(ch$samples, function(m) length(unique(m[m[, 2] >= 1e6, 2])) >= 2L, TRUE)))
+  }
+  off <- run(0L, 1); off2 <- run(0L, 2); on <- run(c(10L, 10L), 3)
+  expect_equal(unname(off$moves), c(0, 0, 0))
+  expect_true(all(on$moves > 1000))
+  lev <- unique(c(off$keys, off2$keys, on$keys))
+  fq <- function(r) as.numeric(table(factor(r$keys, lev))) / length(r$keys)
+  tv <- function(x, y) 0.5 * sum(abs(fq(x) - fq(y)))
+  noise <- tv(off, off2)
+  expect_lt(tv(off, on), noise + 0.04)
+  expect_lt(tv(off2, on), noise + 0.04)
+  # states with two programs carry mass, and the same mass
+  expect_gt(off$two, 0.03)
+  expect_equal(on$two, off$two, tolerance = 0.03)
 })
