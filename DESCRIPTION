@@ -1,7 +1,7 @@
 Package: rgraphtool
 Type: Package
 Title: Native R/C++ Port of the Python 'graph-tool' Library
-Version: 0.6.6
+Version: 0.6.7
 Date: 2026-11-27
 Authors@R: c(
     person(given = "Diogo",
@@ -34,7 +34,7 @@ Encoding: UTF-8
 Depends: R (>= 4.3.0)
 Imports: Rcpp, grid, parallel
 LinkingTo: Rcpp, BH (>= 1.81.0)
-Suggests: testthat (>= 3.0.0), igraph, ggplot2, svglite, knitr, rmarkdown
+Suggests: testthat (>= 3.0.0), igraph, ggplot2 (>= 3.5.0), svglite, knitr, rmarkdown
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 SystemRequirements: C++23

@@ -1,9 +1,13 @@
 \name{plot_bipartite}
 \alias{plot_bipartite}
+\alias{ggplot_bipartite}
 \title{Visualize a fitted bipartite stochastic block model}
 \usage{
 plot_bipartite(state, type = c("matrix", "meso", "network"), level = 1L,
   weight = NULL, main = NULL, palette = NULL, block_border = "#222222", ...)
+
+ggplot_bipartite(state, type = c("matrix", "meso", "network"), level = 1L,
+  weight = NULL, main = NULL, palette = NULL, block_border = "#222222")
 }
 \arguments{
   \item{state}{An \code{rgraphtool_bipartite_block_state} or
@@ -25,12 +29,18 @@ plot_bipartite(state, type = c("matrix", "meso", "network"), level = 1L,
 Produces base-R visualizations of fitted bipartite stochastic block models:
 block-reordered incidence matrices, mesoscale block-interaction diagrams, and
 two-column bipartite network layouts.
+
+\code{ggplot_bipartite()} draws the same three views with \pkg{ggplot2} and
+returns the plot.
 }
 \value{
 Invisibly returns the plotted summary data (the reordered matrix and orders for
 \code{"matrix"}, the density/count matrices for \code{"meso"}, or the 2D vertex
 coordinates for \code{"network"}).
-}
+
+
+\code{ggplot_bipartite()} returns a \code{ggplot} object, with the value of
+\code{plot_bipartite()} as its \code{"graph_layout"} attribute.}
 \examples{
 set.seed(1)
 M <- matrix(0L, 10, 10)

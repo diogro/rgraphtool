@@ -1,3 +1,12 @@
+# rgraphtool 0.6.7
+
+* `ggplot_hierarchy()`, `ggplot_marginals()` and `ggplot_bipartite()`:
+  `ggplot2` versions of `plot_hierarchy()`, `plot_marginals()` and
+  `plot_bipartite()`. They take the same arguments, draw the same layout and
+  return the plot, so legends and labels can be added with `+`. Edges of
+  the hierarchy follow the same control points as the base version, drawn
+  as B-splines.
+
 # rgraphtool 0.6.6
 
 * `sample_block_factor(layers = , spike = "count")`: a count prior on which

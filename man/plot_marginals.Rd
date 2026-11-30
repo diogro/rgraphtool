@@ -1,10 +1,15 @@
 \name{plot_marginals}
 \alias{plot_marginals}
+\alias{ggplot_marginals}
 \title{Draw a network with pie-chart vertex marginal group probabilities}
 \usage{
 plot_marginals(graph, mode, positions = NULL, radius = 0.04,
   palette = NULL, edge_col = grDevices::adjustcolor("grey40", 0.35),
   border = "grey20", labels = NULL, label_cex = 0.65, main = NULL, ...)
+
+ggplot_marginals(graph, mode, positions = NULL, radius = 0.04,
+  palette = NULL, edge_col = grDevices::adjustcolor("grey40", 0.35),
+  border = "grey20", labels = NULL, label_cex = 0.65, main = NULL)
 }
 \arguments{
   \item{graph}{A graph created by \code{\link{graph_create}}.}
@@ -28,9 +33,15 @@ Base-R visualization of posterior vertex marginal group memberships, drawing a
 pie chart at each vertex proportional to its marginal probabilities across
 aligned groups (the R equivalent of graph-tool's \code{vertex_shape="pie"}
 marginal plots).
+
+\code{ggplot_marginals()} draws the same figure with \pkg{ggplot2} and returns
+the plot. It adds a legend of the groups.
 }
 \value{Invisibly, a list with normalized vertex \code{positions}, the marginal
-\code{probabilities} matrix, and the group colour \code{palette}.}
+\code{probabilities} matrix, and the group colour \code{palette}.
+
+\code{ggplot_marginals()} returns a \code{ggplot} object, with that list as
+its \code{"graph_layout"} attribute.}
 \seealso{\code{\link{partition_mode_state}}, \code{\link{plot_hierarchy}},
 \code{demo("posterior_sampling")}}
 \examples{

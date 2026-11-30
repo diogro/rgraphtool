@@ -301,3 +301,66 @@ test_that("plot_hierarchy runs annotate in the plot's own coordinates", {
   expect_equal(par("mar"), c(5, 4, 4, 2))
   expect_error(plot_hierarchy(state, annotate = "x"), "annotate")
 })
+
+test_that("ggplot versions of the hierarchy, marginal and bipartite plots match the base layout", {
+  skip_if_not_installed("ggplot2")
+  set.seed(1)
+  g <- graph_create(12, directed = FALSE)
+  graph_add_edges(g, rbind(c(1, 2), c(2, 3), c(1, 3), c(4, 5), c(5, 6), c(4, 6), c(7, 8), c(8, 9),
+                           c(7, 9), c(10, 11), c(11, 12), c(10, 12), c(3, 4), c(9, 10), c(1, 7)))
+  st <- nested_block_state(g, levels = list(rep(1:4, each = 3), c(1L, 1L, 2L, 2L), c(1L, 1L)))
+
+  # the spline starts and ends at the end control points and stays in their hull
+  ctrl <- rbind(c(1, 0), c(0.5, 0.2), c(0, 0), c(-0.5, 0.3), c(-1, 0))
+  sp <- rgraphtool:::bspline_path(ctrl)
+  expect_equal(sp[1, ], ctrl[1, ])
+  expect_equal(sp[nrow(sp), ], ctrl[5, ])
+  expect_true(all(sp[, 2] >= -1e-12 & sp[, 2] <= 0.3 + 1e-12))
+  expect_equal(rgraphtool:::bspline_path(ctrl[1:2, ]), ctrl[1:2, ])
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  base <- plot_hierarchy(st, arc_level = 0)
+  p <- ggplot_hierarchy(st, arc_level = 0, main = "h")
+  expect_s3_class(p, "ggplot")
+  lay <- attr(p, "graph_layout")
+  expect_equal(lay$vertices, base$vertices)
+  expect_equal(lay$arcs$label, as.character(base$arcs$group))
+  expect_no_error(ggplot2::ggplot_build(p))
+  # one path per edge, in the colours given
+  cols <- grDevices::hcl.colors(15, "Dark 3")
+  p2 <- ggplot_hierarchy(st, edge_col = cols, show_tree = FALSE)
+  d <- ggplot2::layer_data(p2, 1L)
+  expect_equal(length(unique(d$group)), 15L)
+  expect_setequal(unique(d$colour), cols)
+  expect_error(ggplot_hierarchy(st, beta = 2), "beta")
+  # panels: each edge is drawn in its own panel only, the rest in all of them
+  pan <- factor(rep(c("a", "b", "c"), length.out = 15), levels = c("a", "b", "c", "empty"))
+  p3 <- ggplot_hierarchy(st, edge_panel = pan, panel_ncol = 2L)
+  d3 <- ggplot2::layer_data(p3, 1L)
+  expect_equal(as.integer(table(unique(d3[, c("group", "PANEL")])$PANEL)), c(5L, 5L, 5L, 0L))
+  n_layers <- length(p3@layers)
+  expect_equal(length(unique(ggplot2::layer_data(p3, n_layers)$PANEL)), 4L)
+  expect_error(ggplot_hierarchy(st, edge_panel = 1:3), "one value per edge")
+
+  pm <- partition_mode_state(list(rep(1:4, each = 3), c(1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 1)))
+  base_m <- plot_marginals(g, pm)
+  # positions with row names (as sfdp_layout() can return) are fine
+  pos_named <- base_m$positions
+  rownames(pos_named) <- paste0("v", 1:12)
+  expect_no_warning(ggplot_marginals(g, pm, positions = pos_named))
+  pg <- ggplot_marginals(g, pm, labels = paste0("v", 1:12))
+  expect_s3_class(pg, "ggplot")
+  expect_equal(attr(pg, "graph_layout")$positions, base_m$positions)
+  expect_equal(attr(pg, "graph_layout")$probabilities, base_m$probabilities)
+  expect_no_error(ggplot2::ggplot_build(pg))
+
+  bg <- bipartite_graph(matrix(c(1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1), 4, 4, byrow = TRUE))
+  bst <- minimize_bipartite_blockmodel_dl(bg)
+  for (type in c("matrix", "meso", "network")) {
+    pb <- ggplot_bipartite(bst, type = type)
+    expect_s3_class(pb, "ggplot")
+    expect_no_error(ggplot2::ggplot_build(pb))
+  }
+  expect_equal(attr(ggplot_bipartite(bst, "matrix"), "graph_layout")$matrix, plot_bipartite(bst, "matrix")$matrix)
+})

@@ -105,6 +105,43 @@ thin_arc_labels <- function(arcs, radius, cex) {
   lab
 }
 
+# The arcs of one hierarchy level with their colours and labels, or NULL
+# without `arc_level`. Shared by plot_hierarchy() and ggplot_hierarchy().
+hierarchy_arc_spec <- function(layout, arc_level, arc_col, arc_labels, default_vertex_col) {
+  if (is.null(arc_level)) return(NULL)
+  groups0 <- layout$levels[[1]]
+  arcs <- hierarchy_arcs(layout, arc_level)
+  n_arc <- nrow(arcs)
+  if (is.null(arc_col)) {
+    # level 0 with default vertex colours: the arcs repeat the vertex colours;
+    # coarser levels alternate two greys so they are not read as level-0 groups
+    arc_col <- if (arc_level == 0 && default_vertex_col) {
+      grDevices::hcl.colors(max(groups0), "Dynamic")[arcs$group]
+    } else {
+      rep_len(c("#4B5563", "#9CA3AF"), n_arc)
+    }
+  } else if (!is.null(names(arc_col)) && all(as.character(arcs$group) %in% names(arc_col))) {
+    arc_col <- arc_col[as.character(arcs$group)]
+  } else {
+    arc_col <- rep_len(arc_col, n_arc)
+  }
+  arcs$col <- unname(as.character(arc_col))
+  # labels: TRUE = group ids; a vector over vertices labels each arc with the
+  # value at its vertices (the first, when they differ)
+  lab <- NULL
+  if (isTRUE(arc_labels)) {
+    lab <- as.character(arcs$group)
+  } else if (!isFALSE(arc_labels) && !is.null(arc_labels)) {
+    if (length(arc_labels) != nrow(layout$vertices)) {
+      stop("arc_labels must be TRUE, FALSE, or one label per vertex", call. = FALSE)
+    }
+    grp <- layout$ancestors[, arc_level + 1L]
+    lab <- as.character(arc_labels)[match(arcs$group, grp)]
+  }
+  arcs$label <- if (is.null(lab)) NA_character_ else lab
+  arcs
+}
+
 #' @noRd
 #' @export
 plot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
@@ -133,39 +170,10 @@ plot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
   if (default_vertex_col) {
     vertex_col <- grDevices::hcl.colors(max(groups0), "Dynamic")[groups0]
   }
-  arcs <- NULL
+  arcs <- hierarchy_arc_spec(layout, arc_level, arc_col, arc_labels, default_vertex_col)
   lim <- 1.05
-  if (!is.null(arc_level)) {
-    arcs <- hierarchy_arcs(layout, arc_level)
-    n_arc <- nrow(arcs)
-    if (is.null(arc_col)) {
-      # level 0 with default vertex colours: the arcs repeat the vertex colours;
-      # coarser levels alternate two greys so they are not read as level-0 groups
-      arc_col <- if (arc_level == 0 && default_vertex_col) {
-        grDevices::hcl.colors(max(groups0), "Dynamic")[arcs$group]
-      } else {
-        rep_len(c("#4B5563", "#9CA3AF"), n_arc)
-      }
-    } else if (!is.null(names(arc_col)) && all(as.character(arcs$group) %in% names(arc_col))) {
-      arc_col <- arc_col[as.character(arcs$group)]
-    } else {
-      arc_col <- rep_len(arc_col, n_arc)
-    }
-    arcs$col <- unname(as.character(arc_col))
-    # labels: TRUE = group ids; a vector over vertices labels each arc with the
-    # value at its vertices (the first, when they differ)
-    lab <- NULL
-    if (isTRUE(arc_labels)) {
-      lab <- as.character(arcs$group)
-    } else if (!isFALSE(arc_labels) && !is.null(arc_labels)) {
-      if (length(arc_labels) != nrow(layout$vertices)) {
-        stop("arc_labels must be TRUE, FALSE, or one label per vertex", call. = FALSE)
-      }
-      grp <- layout$ancestors[, arc_level + 1L]
-      lab <- as.character(arc_labels)[match(arcs$group, grp)]
-    }
-    arcs$label <- if (is.null(lab)) NA_character_ else lab
-    lim <- max(lim, arc_radius + 0.05, if (!is.null(lab)) arc_label_radius + 0.2)
+  if (!is.null(arcs)) {
+    lim <- max(lim, arc_radius + 0.05, if (!all(is.na(arcs$label))) arc_label_radius + 0.2)
   }
   if (!is.null(mar)) {
     op <- graphics::par(mar = mar)

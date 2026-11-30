@@ -1,5 +1,6 @@
 \name{plot_hierarchy}
 \alias{plot_hierarchy}
+\alias{ggplot_hierarchy}
 \alias{plot_ranked_hierarchy}
 \title{Draw a nested or ranked block model hierarchy}
 \usage{
@@ -16,6 +17,13 @@ plot_ranked_hierarchy(state,
   lateral_col = grDevices::adjustcolor("#333355", 0.25),
   vertex_col = NULL, vertex_cex = 0.85, curve = 0.15,
   show_ranks = TRUE, show_legend = TRUE, main = NULL, ...)
+
+ggplot_hierarchy(state, beta = 0.8, vertex_col = NULL,
+  edge_col = grDevices::adjustcolor("grey30", 0.25), vertex_cex = 0.6,
+  show_tree = TRUE, main = NULL, tree_col = "#729fcf", tree_leaves = FALSE,
+  tree_lwd = 2.4, edge_lwd = 1, arc_level = NULL, arc_col = NULL,
+  arc_labels = TRUE, arc_radius = 1.06, arc_lwd = 5, arc_label_cex = 0.8,
+  arc_label_radius = arc_radius + 0.05, edge_panel = NULL, panel_ncol = NULL)
 }
 \arguments{
   \item{state}{For \code{plot_hierarchy()}, a nested block state (including
@@ -79,6 +87,11 @@ plot_ranked_hierarchy(state,
   downstream edge counts.}
   \item{main}{Optional title.}
   \item{...}{Passed to \code{points()} for the vertices.}
+  \item{edge_panel}{For \code{ggplot_hierarchy()}: an optional vector or factor
+  with one value per edge (self-loops excluded, in graph order). Each value
+  gets its own panel showing only its edges; the vertices, tree and arcs are
+  repeated in every panel.}
+  \item{panel_ncol}{Number of columns of panels with \code{edge_panel}.}
 }
 \description{
 \code{plot_hierarchy()} is a base-R counterpart of graph-tool's
@@ -91,6 +104,12 @@ edge bundling, Holten 2006).
 nested ranked stochastic block models, placing vertices at vertical positions
 determined by their inferred group rank \eqn{u_r} and colouring curved directed
 arcs by flow direction (upstream, lateral, and downstream).
+
+\code{ggplot_hierarchy()} draws the same figure with \pkg{ggplot2} and returns
+the plot, so legends, labels and themes can be added with \code{+}. It takes
+the arguments of \code{plot_hierarchy()} except \code{mar}, \code{size_scale},
+\code{annotate} and \code{...}; line widths and sizes are given in the base
+units (\code{lwd}, \code{cex}) and converted.
 }
 \details{
 In \code{plot_hierarchy()}, vertex positions are deterministic and evenly spaced
@@ -99,7 +118,10 @@ not shown. In both layouts, self-loops are omitted.
 }
 \value{Invisibly, the layout coordinates and group metadata. With
 \code{arc_level}, \code{$arcs} lists each group's start, end and middle
-angle, size, colour and label.}
+angle, size, colour and label.
+
+\code{ggplot_hierarchy()} returns a \code{ggplot} object, with the layout as
+its \code{"graph_layout"} attribute.}
 \examples{
 g <- graph_create(12, directed = FALSE)
 graph_add_edges(g, do.call(rbind, lapply(list(1:4, 5:8, 9:12),

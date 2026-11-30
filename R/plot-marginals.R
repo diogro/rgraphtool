@@ -79,13 +79,9 @@ draw_pie_vertex <- function(x, y, r, probs, cols, border = "grey20", nseg = 36L)
   }
 }
 
-#' @noRd
-#' @export
-plot_marginals <- function(graph, mode, positions = NULL, radius = 0.04,
-                           palette = NULL,
-                           edge_col = grDevices::adjustcolor("grey40", 0.35),
-                           border = "grey20", labels = NULL, label_cex = 0.65,
-                           main = NULL, ...) {
+# Probabilities, positions and palette for the marginal plots. Shared by
+# plot_marginals() and ggplot_marginals().
+marginals_inputs <- function(graph, mode, positions, radius, palette) {
   graph_pointer(graph)
   n <- graph_num_vertices(graph)
   if (inherits(mode, "rgraphtool_partition_mode")) {
@@ -128,6 +124,21 @@ plot_marginals <- function(graph, mode, positions = NULL, radius = 0.04,
   } else if (length(palette) < B) {
     palette <- rep_len(palette, B)
   }
+  list(n = n, probs = probs, positions = positions, palette = palette)
+}
+
+#' @noRd
+#' @export
+plot_marginals <- function(graph, mode, positions = NULL, radius = 0.04,
+                           palette = NULL,
+                           edge_col = grDevices::adjustcolor("grey40", 0.35),
+                           border = "grey20", labels = NULL, label_cex = 0.65,
+                           main = NULL, ...) {
+  inp <- marginals_inputs(graph, mode, positions, radius, palette)
+  n <- inp$n
+  probs <- inp$probs
+  positions <- inp$positions
+  palette <- inp$palette
 
   pad <- 1 + 2 * radius
   graphics::plot.new()
