@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.8</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -63,6 +63,23 @@
       <small>Source: <a href="https://github.com/diogro/rgraphtool/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.7.0" id="rgraphtool-070">rgraphtool 0.7.0<a class="anchor" aria-label="anchor" href="#rgraphtool-070"></a></h2>
+<ul><li>
+<code><a href="../reference/sample_block_factor.html">sample_block_factor()</a></code>: new moves on pairs of items, at every level. Before, a merge was proposed only with a group that had no parent, and a split always put the new part outside any parent. Once a hierarchy had formed almost no merge was proposed (under 1 group in 70 had no parent in three expression datasets of 1000 genes) and splits were penalised, so chains could not refine the partition they first reached.
+<ul><li>Split: the new part becomes a root or a child of any group of the level above, drawn in proportion to its marginal likelihood there.</li>
+<li>Merge: the two groups may have any parents.</li>
+<li>Reshuffle (new): the items of two groups are reallocated between them, each group keeping its parent.</li>
+<li>The second item of the pair is drawn half of the time among the 20 items most correlated with the first. The choice does not depend on the state, so it cancels in the acceptance ratio.</li>
+</ul></li>
+<li>Effect on those three datasets (16 chains, 2000 sweeps): the log posterior is 1300 to 5300 nats higher, and chains hold about twice as many blocks (130 to 140 against 65 to 85), most of them smaller. Results for the same seed change.</li>
+<li>The moves do not make chains mix: chains still settle at different values of the log posterior and agree no better with each other than before. Neither a deeper hierarchy (levels above the fourth stay empty) nor replicas on fewer coordinates (no exchange is accepted at 1000 items) changes that. Summarize over chains.</li>
+<li>
+<code><a href="../reference/sample_block_factor.html">sample_block_factor()</a></code> returns <code>log_prob</code> per chain: the log likelihood with every factor integrated out and the log prior, per sweep. It matches a dense multivariate normal calculation. The trace gains <code>reshuffle</code>, <code>tried_reshuffle</code> and <code>reshuffle_upper</code>.</li>
+<li>
+<code>block_factor_labels(chain = "all", sample = "consensus")</code>: the consensus over the kept samples of several chains together.</li>
+<li>The sampler matches the enumerated posterior with the new moves (six items and two levels, where splits and merges under a parent carry most of the mass), and gives the same posterior with the moves on and off where enumeration cannot reach (two programs).</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.6.8" id="rgraphtool-068">rgraphtool 0.6.8<a class="anchor" aria-label="anchor" href="#rgraphtool-068"></a></h2>
 <ul><li>

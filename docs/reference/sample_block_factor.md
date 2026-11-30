@@ -72,8 +72,8 @@ print(x, ...)
 
 - merge_split:
 
-  Merge-split proposals per sweep: one number for every level, or two,
-  for the items and for each level above them (default
+  Merge, split and reshuffle proposals per sweep: one number for every
+  level, or two, for the items and for each level above them (default
   `c(max(20, N / 5), 20)`).
 
 - chains:
@@ -128,15 +128,20 @@ print(x, ...)
 
 - chain:
 
-  Chain index.
+  Chain index. With `sample = "consensus"` it may be several chains, or
+  `"all"`: the consensus is then taken over the kept samples of those
+  chains together.
 
 - sample:
 
   In `block_factor_labels`: a sample index within the chain (default:
-  the last), or `"consensus"` for the chain's consensus partition, the
-  maximum marginal labels after aligning its samples (see
-  `partition_mode_state`). In `block_factor_robustness`: `"consensus"`
-  (default) or `"last"`, the partition that represents each chain.
+  the last), or `"consensus"` for the consensus partition, the maximum
+  marginal labels after aligning the samples (see
+  `partition_mode_state`). Chains of this model rarely visit each
+  other's partitions, so the consensus pooled over chains is more
+  reproducible than that of any one chain. In `block_factor_robustness`:
+  `"consensus"` (default) or `"last"`, the partition that represents
+  each chain.
 
 - min_size:
 
@@ -156,10 +161,28 @@ The sampler is a partially collapsed Gibbs sweep:
     integrated out and the parent factors fixed. Each move draws the
     group and the item's loading jointly.
 
-At every level, merge-split moves by sequential allocation propose a
-split or merge together with new loadings and are accepted with the
-exact Metropolis-Hastings ratio. Above the items, both parts of a split
-need two children.
+At every level, three further moves act on a pair of items and are
+accepted with the exact Metropolis-Hastings ratio. They reallocate items
+by sequential allocation and propose new loadings with the allocation.
+
+- Split: two items of one group anchor its two parts. The new part
+  becomes a root or a child of any group of the level above, drawn in
+  proportion to its marginal likelihood there.
+
+- Merge: the group of the second item joins the group of the first,
+  whatever its parent.
+
+- Reshuffle: the items of the two groups are reallocated between them;
+  each group keeps its parent.
+
+The first item is drawn uniformly. At the items, the second is one of
+the 20 items most correlated with it half of the time, and any other
+item otherwise; above the items it is any other item. The choice does
+not depend on the state, so it cancels in the acceptance ratio. Two
+items of the same group give a split; of different groups, a merge or a
+reshuffle with equal probability. A group with a parent keeps at least
+two items, a parent keeps at least two children, and above the items
+both parts of a split need two children.
 
 Structure rules:
 
@@ -186,9 +209,14 @@ way.
 holds, per chain, `samples` (integer matrices N x `levels` of ancestor
 codes, `id + 1e6 * (level - 1)`, giving the item's ancestor at that
 level or the root it stops at below it), `trace` (groups and roots per
-level, items sharing a factor, merge-split acceptances per sweep), and
-the final `blocks`, `loadings` and `levels`; `sample_loadings` holds the
-item loadings of every kept sweep (items x layers), which
+level, items sharing a factor, accepted splits, merges and reshuffles
+per sweep), `log_prob` (per sweep, `log_lik`, the log likelihood of the
+tree and loadings with every factor integrated out, up to the constant
+\\-N df \log(2 \pi) / 2\\, and `log_prior`; their sum is the log
+posterior up to a constant, and chains that have converged to the same
+distribution fluctuate around the same value), and the final `blocks`,
+`loadings` and `levels`; `sample_loadings` holds the item loadings of
+every kept sweep (items x layers), which
 [`block_factor_loadings`](https://diogro.github.io/rgraphtool/reference/block_factor_loadings.md)
 summarizes. With `layers`, `loadings` is a matrix with one column per
 layer, the columns of `Z` are taken in layer order, and the object also
@@ -221,8 +249,8 @@ X <- 0.7 * f[b, ] + sqrt(1 - 0.49) * matrix(rnorm(60 * d), 60, d)
 p <- sample_block_factor(X, sweeps = 20, burnin = 20, chains = 2)
 p
 #> Nested block-factor posterior: 0 items, df 100, 3 levels, 2 chains
-#>   level 1: 3.5 groups (range 3-4)
-#>   level 2: 0.6 groups (range 0-2)
+#>   level 1: 3.0 groups (range 3-3)
+#>   level 2: 0.2 groups (range 0-1)
 #>   level 3: 0.0 groups (range 0-0)
 #>   items sharing a factor: Inf%
 table(block_factor_labels(p, 1), b)

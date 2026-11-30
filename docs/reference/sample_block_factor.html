@@ -47,7 +47,7 @@ distinct from one block, which means one general factor."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.8</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -162,9 +162,9 @@ distinct from one block, which means one general factor.</p>
     <code>thin</code>-th is stored.</p></dd>
 
   <dt id="arg-merge-split">merge_split<a class="anchor" aria-label="anchor" href="#arg-merge-split"></a></dt>
-<dd><p>Merge-split proposals per sweep: one number for every
-    level, or two, for the items and for each level above them (default
-    <code>c(max(20, N / 5), 20)</code>).</p></dd>
+<dd><p>Merge, split and reshuffle proposals per sweep: one
+    number for every level, or two, for the items and for each level above
+    them (default <code>c(max(20, N / 5), 20)</code>).</p></dd>
 
   <dt id="arg-chains">chains<a class="anchor" aria-label="anchor" href="#arg-chains"></a></dt>
 <dd><p>Independent chains, each started from <code>init</code>.</p></dd>
@@ -205,13 +205,17 @@ distinct from one block, which means one general factor.</p>
 <dd><p>Level, with 1 for blocks of items.</p></dd>
 
   <dt id="arg-chain">chain<a class="anchor" aria-label="anchor" href="#arg-chain"></a></dt>
-<dd><p>Chain index.</p></dd>
+<dd><p>Chain index. With <code>sample = "consensus"</code> it may be
+    several chains, or <code>"all"</code>: the consensus is then taken over the
+    kept samples of those chains together.</p></dd>
 
   <dt id="arg-sample">sample<a class="anchor" aria-label="anchor" href="#arg-sample"></a></dt>
 <dd><p>In <code>block_factor_labels</code>: a sample index within the
-    chain (default: the last), or <code>"consensus"</code> for the chain's
-    consensus partition, the maximum marginal labels after aligning its
-    samples (see <code>partition_mode_state</code>). In
+    chain (default: the last), or <code>"consensus"</code> for the consensus
+    partition, the maximum marginal labels after aligning the samples (see
+    <code>partition_mode_state</code>). Chains of this model rarely visit each
+    other's partitions, so the consensus pooled over chains is more
+    reproducible than that of any one chain. In
     <code>block_factor_robustness</code>: <code>"consensus"</code> (default) or
     <code>"last"</code>, the partition that represents each chain.</p></dd>
 
@@ -228,10 +232,23 @@ distinct from one block, which means one general factor.</p>
 <li><p>at each level, move items between groups, with that level's factors
     integrated out and the parent factors fixed. Each move draws the
     group and the item's loading jointly.</p></li>
-</ol><p>At every level, merge-split moves by sequential allocation propose a
-split or merge together with new loadings and are accepted with the exact
-Metropolis-Hastings ratio. Above the items, both parts of a split need two
-children.</p>
+</ol><p>At every level, three further moves act on a pair of items and are
+accepted with the exact Metropolis-Hastings ratio. They reallocate items
+by sequential allocation and propose new loadings with the allocation.</p><ul><li><p>Split: two items of one group anchor its two parts. The new part
+    becomes a root or a child of any group of the level above, drawn in
+    proportion to its marginal likelihood there.</p></li>
+<li><p>Merge: the group of the second item joins the group of the first,
+    whatever its parent.</p></li>
+<li><p>Reshuffle: the items of the two groups are reallocated between
+    them; each group keeps its parent.</p></li>
+</ul><p>The first item is drawn uniformly. At the items, the second is one of the
+20 items most correlated with it half of the time, and any other item
+otherwise; above the items it is any other item. The choice does not
+depend on the state, so it cancels in the acceptance ratio. Two items of
+the same group give a split; of different groups, a merge or a reshuffle
+with equal probability. A group with a parent keeps at least two items, a
+parent keeps at least two children, and above the items both parts of a
+split need two children.</p>
 <p>Structure rules:</p><ul><li><p>level-1 groups may be singletons, and singleton groups are roots;</p></li>
 <li><p>groups above level 1 have at least two children. They form by pair
     moves, and a two-child root group dissolves when a child leaves.</p></li>
@@ -252,7 +269,12 @@ that every chain cuts the same way.</p>
 N x <code>levels</code> of ancestor codes, <code>id + 1e6 * (level - 1)</code>, giving
 the item's ancestor at that level or the root it stops at below it),
 <code>trace</code> (groups and roots per level, items sharing a factor,
-merge-split acceptances per sweep), and the final <code>blocks</code>,
+accepted splits, merges and reshuffles per sweep), <code>log_prob</code> (per
+sweep, <code>log_lik</code>, the log likelihood of the tree and loadings with
+every factor integrated out, up to the constant
+\(-N df \log(2 \pi) / 2\), and <code>log_prior</code>; their sum is the log
+posterior up to a constant, and chains that have converged to the same
+distribution fluctuate around the same value), and the final <code>blocks</code>,
 <code>loadings</code> and <code>levels</code>; <code>sample_loadings</code> holds the item
 loadings of every kept sweep (items x layers), which
 <code><a href="block_factor_loadings.html">block_factor_loadings</a></code> summarizes. With <code>layers</code>, <code>loadings</code> is a
@@ -282,8 +304,8 @@ microcanonical stochastic block model. Physical Review E 95, 012317.</p>
 <span class="r-in"><span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu">sample_block_factor</span><span class="op">(</span><span class="va">X</span>, sweeps <span class="op">=</span> <span class="fl">20</span>, burnin <span class="op">=</span> <span class="fl">20</span>, chains <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">p</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Nested block-factor posterior: 0 items, df 100, 3 levels, 2 chains</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   level 1: 3.5 groups (range 3-4)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   level 2: 0.6 groups (range 0-2)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   level 1: 3.0 groups (range 3-3)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   level 2: 0.2 groups (range 0-1)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   level 3: 0.0 groups (range 0-0)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   items sharing a factor: Inf%</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span><span class="fu">block_factor_labels</span><span class="op">(</span><span class="va">p</span>, <span class="fl">1</span><span class="op">)</span>, <span class="va">b</span><span class="op">)</span></span></span>

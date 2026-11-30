@@ -72,5 +72,5 @@ f <- rnorm(60)
 Z <- rbind(t(replicate(8, 0.8 * f + 0.6 * rnorm(60))), matrix(rnorm(4 * 60), 4))
 post <- sample_block_factor(Z, levels = 1L, sweeps = 60L, burnin = 30L)
 round(block_factor_loadings(post)$loading_sq[, 1], 2)
-#>  [1] 0.51 0.49 0.40 0.64 0.67 0.62 0.55 0.48 0.02 0.02 0.07 0.04
+#>  [1] 0.54 0.51 0.40 0.64 0.68 0.54 0.51 0.48 0.00 0.02 0.07 0.05
 ```
