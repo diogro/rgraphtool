@@ -14,14 +14,14 @@ Source:
 [`inst/CITATION`](https://github.com/diogro/rgraphtool/blob/HEAD/inst/CITATION)
 
 Melo D (2026). *rgraphtool: Native R/C++ Port of the Python 'graph-tool'
-Library*. R package version 0.6.1,
+Library*. R package version 0.6.8,
 <https://github.com/diogro/rgraphtool>.
 
     @Manual{,
       title = {rgraphtool: Native R/C++ Port of the Python 'graph-tool' Library},
       author = {Diogo Melo},
       year = {2026},
-      note = {R package version 0.6.1},
+      note = {R package version 0.6.8},
       url = {https://github.com/diogro/rgraphtool},
     }
 

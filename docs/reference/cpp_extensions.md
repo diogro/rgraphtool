@@ -143,7 +143,7 @@ kcore_decomposition(g)
 vertex_strength(g, "w")
 #> [1] 4 3 9 9 5 0
 rgraphtool_include_dir()
-#> [1] "/private/var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T/RtmpdnxXs6/temp_libpathb7776799d962/rgraphtool/include"
+#> [1] "/private/var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T/RtmpUTkjl8/temp_libpath39af240aa271/rgraphtool/include"
 rgraphtool_extension_example("kcore")
-#> [1] "/private/var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T/RtmpdnxXs6/temp_libpathb7776799d962/rgraphtool/examples/extensions/kcore_extension.cpp"
+#> [1] "/private/var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T/RtmpUTkjl8/temp_libpath39af240aa271/rgraphtool/examples/extensions/kcore_extension.cpp"
 ```

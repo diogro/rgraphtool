@@ -7,9 +7,13 @@
   };
 </script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Visualize a fitted bipartite stochastic block model — plot_bipartite"><meta name="description" content="Produces base-R visualizations of fitted bipartite stochastic block models:
 block-reordered incidence matrices, mesoscale block-interaction diagrams, and
-two-column bipartite network layouts."><meta property="og:description" content="Produces base-R visualizations of fitted bipartite stochastic block models:
+two-column bipartite network layouts.
+ggplot_bipartite() draws the same three views with ggplot2 and
+returns the plot."><meta property="og:description" content="Produces base-R visualizations of fitted bipartite stochastic block models:
 block-reordered incidence matrices, mesoscale block-interaction diagrams, and
-two-column bipartite network layouts."></head><body>
+two-column bipartite network layouts.
+ggplot_bipartite() draws the same three views with ggplot2 and
+returns the plot."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -17,7 +21,7 @@ two-column bipartite network layouts."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.8</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -72,12 +76,17 @@ two-column bipartite network layouts."></head><body>
     <p>Produces base-R visualizations of fitted bipartite stochastic block models:
 block-reordered incidence matrices, mesoscale block-interaction diagrams, and
 two-column bipartite network layouts.</p>
+<p><code>ggplot_bipartite()</code> draws the same three views with <span class="pkg">ggplot2</span> and
+returns the plot.</p>
     </div>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">plot_bipartite</span><span class="op">(</span><span class="va">state</span>, type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"matrix"</span>, <span class="st">"meso"</span>, <span class="st">"network"</span><span class="op">)</span>, level <span class="op">=</span> <span class="fl">1L</span>,</span>
-<span>  weight <span class="op">=</span> <span class="cn">NULL</span>, main <span class="op">=</span> <span class="cn">NULL</span>, palette <span class="op">=</span> <span class="cn">NULL</span>, block_border <span class="op">=</span> <span class="st">"#222222"</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
+<span>  weight <span class="op">=</span> <span class="cn">NULL</span>, main <span class="op">=</span> <span class="cn">NULL</span>, palette <span class="op">=</span> <span class="cn">NULL</span>, block_border <span class="op">=</span> <span class="st">"#222222"</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu">ggplot_bipartite</span><span class="op">(</span><span class="va">state</span>, type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"matrix"</span>, <span class="st">"meso"</span>, <span class="st">"network"</span><span class="op">)</span>, level <span class="op">=</span> <span class="fl">1L</span>,</span>
+<span>  weight <span class="op">=</span> <span class="cn">NULL</span>, main <span class="op">=</span> <span class="cn">NULL</span>, palette <span class="op">=</span> <span class="cn">NULL</span>, block_border <span class="op">=</span> <span class="st">"#222222"</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -119,6 +128,9 @@ two-column bipartite network layouts.</p>
     <p>Invisibly returns the plotted summary data (the reordered matrix and orders for
 <code>"matrix"</code>, the density/count matrices for <code>"meso"</code>, or the 2D vertex
 coordinates for <code>"network"</code>).</p>
+
+<p><code>ggplot_bipartite()</code> returns a <code>ggplot</code> object, with the value of
+<code>plot_bipartite()</code> as its <code>"graph_layout"</code> attribute.</p>
     </div>
 
     <div class="section level2">

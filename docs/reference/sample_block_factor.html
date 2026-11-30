@@ -47,7 +47,7 @@ distinct from one block, which means one general factor."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.6.8</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -122,7 +122,8 @@ distinct from one block, which means one general factor.</p>
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">sample_block_factor</span><span class="op">(</span><span class="va">Z</span>, init <span class="op">=</span> <span class="cn">NULL</span>, levels <span class="op">=</span> <span class="fl">3L</span>, grid <span class="op">=</span> <span class="fl">50L</span>, positive <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>                    sweeps <span class="op">=</span> <span class="fl">200L</span>, burnin <span class="op">=</span> <span class="fl">100L</span>, thin <span class="op">=</span> <span class="fl">5L</span>, merge_split <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>                    chains <span class="op">=</span> <span class="fl">1L</span>, cores <span class="op">=</span> <span class="cn">NULL</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span>                    chains <span class="op">=</span> <span class="fl">1L</span>, cores <span class="op">=</span> <span class="cn">NULL</span>, verbose <span class="op">=</span> <span class="cn">FALSE</span>, layers <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>                    spike <span class="op">=</span> <span class="fl">0</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">block_factor_labels</span><span class="op">(</span><span class="va">x</span>, level <span class="op">=</span> <span class="fl">1L</span>, chain <span class="op">=</span> <span class="fl">1L</span>, sample <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span></span>
@@ -173,6 +174,29 @@ distinct from one block, which means one general factor.</p>
 
   <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
 <dd><p>Print progress every 10 sweeps.</p></dd>
+
+  <dt id="arg-layers">layers<a class="anchor" aria-label="anchor" href="#arg-layers"></a></dt>
+<dd><p>Optional vector with one value per column of <code>Z</code>,
+    assigning the coordinates to layers (conditions). All layers share the
+    blocks and the tree above them, and every loading is one per layer, so
+    an item can follow its block's factor in one layer and not in another.
+    Rows are then rescaled within each layer. Default: one layer.</p></dd>
+
+  <dt id="arg-spike">spike<a class="anchor" aria-label="anchor" href="#arg-spike"></a></dt>
+<dd><p>With <code>layers</code>: whether an item's loading in a layer can
+    be exactly zero. Loadings that are not zero are uniform on the grid.</p><ul><li><p><code>0</code> (default): never.</p></li>
+<li><p><code>"count"</code>: for each block and layer, the number of items
+        with a non-zero loading is uniform on <code>0..n</code>, and which items
+        those are is uniform given the number. A block in which all or none
+        of the items are active in a layer is cheap, and one in which half
+        are is expensive. An item can be zero in every layer; it is then
+        independent of its block.</p></li>
+<li><p>a number in (0, 1): every loading is zero with that fixed prior
+        probability, though not in every layer. With this form, two
+        unrelated blocks that are each active in a different layer cost
+        nothing to merge, and they do merge.</p></li>
+</ul><p>Loadings of blocks on higher-level factors are always uniform. Ignored
+    with one layer.</p></dd>
 
   <dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
 <dd><p>A <code>block_factor_posterior</code>.</p></dd>
@@ -229,7 +253,11 @@ N x <code>levels</code> of ancestor codes, <code>id + 1e6 * (level - 1)</code>, 
 the item's ancestor at that level or the root it stops at below it),
 <code>trace</code> (groups and roots per level, items sharing a factor,
 merge-split acceptances per sweep), and the final <code>blocks</code>,
-<code>loadings</code> and <code>levels</code>.</p>
+<code>loadings</code> and <code>levels</code>; <code>sample_loadings</code> holds the item
+loadings of every kept sweep (items x layers), which
+<code><a href="block_factor_loadings.html">block_factor_loadings</a></code> summarizes. With <code>layers</code>, <code>loadings</code> is a
+matrix with one column per layer, the columns of <code>Z</code> are taken in layer
+order, and the object also holds <code>layer_names</code> and <code>layer_sizes</code>.</p>
 <p><code>block_factor_labels</code> returns integer labels <code>1..B</code> per item.
 <code>block_factor_robustness</code> returns a data frame with <code>chain</code>,
 <code>module</code>, <code>size</code> and <code>robustness</code>.</p>

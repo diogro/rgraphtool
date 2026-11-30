@@ -40,7 +40,7 @@ ggplot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
                              arc_level = NULL, arc_col = NULL, arc_labels = TRUE,
                              arc_radius = 1.06, arc_lwd = 5, arc_label_cex = 0.8,
                              arc_label_radius = arc_radius + 0.05,
-                             edge_panel = NULL, panel_ncol = NULL) {
+                             edge_panel = NULL, panel_ncol = NULL, size_scale = NULL) {
   require_ggplot2("ggplot_hierarchy")
   if (utils::packageVersion("ggplot2") < "3.5.0") {
     stop("ggplot_hierarchy() needs ggplot2 3.5.0 or later", call. = FALSE)
@@ -73,6 +73,27 @@ ggplot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
     }
     edge_panel <- if (is.factor(edge_panel)) edge_panel else factor(edge_panel)
   }
+  # ggplot2 sizes are absolute: they do not shrink with the panel as the base
+  # version's do. With several panels each circle is smaller, so lines, points
+  # and labels shrink with the number of panels across or down.
+  if (is.null(size_scale)) {
+    size_scale <- 1
+    if (!is.null(edge_panel)) {
+      n_pan <- nlevels(edge_panel)
+      nc <- if (is.null(panel_ncol)) grDevices::n2mfrow(n_pan)[1L] else min(panel_ncol, n_pan)
+      nr <- ceiling(n_pan / nc)
+      size_scale <- max(0.35, max(nc, nr)^-0.75)
+    }
+  } else if (!is.numeric(size_scale) || length(size_scale) != 1L || is.na(size_scale) ||
+             size_scale <= 0) {
+    stop("size_scale must be NULL or a positive number", call. = FALSE)
+  }
+  # text shrinks less than lines, so it stays legible
+  text_scale <- sqrt(size_scale)
+  edge_lwd <- edge_lwd * size_scale
+  tree_lwd <- tree_lwd * size_scale
+  arc_lwd <- arc_lwd * size_scale
+  vertex_cex <- vertex_cex * size_scale
 
   # colours and widths travel with the rows (as identity aesthetics), so the
   # layers can be repeated across panels
@@ -148,7 +169,7 @@ ggplot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
                         label = lab$label, hj = (1 - cos(lab$mid)) / 2, vj = (1 - sin(lab$mid)) / 2)
       p <- p + ggplot2::geom_text(
         data = ldf, mapping = ggplot2::aes(x = x, y = y, label = label, hjust = hj, vjust = vj),
-        size = 3.9 * arc_label_cex, colour = "#1F2937", check_overlap = TRUE
+        size = 3.9 * arc_label_cex * text_scale, colour = "#1F2937", check_overlap = TRUE
       )
     }
     layout$arcs <- arcs
@@ -162,6 +183,7 @@ ggplot_hierarchy <- function(state, beta = 0.8, vertex_col = NULL,
                                                       margin = ggplot2::margin(b = 4)),
                    plot.margin = ggplot2::margin(8, 8, 8, 8))
   if (!is.null(main)) p <- p + ggplot2::labs(title = main)
+  layout$size_scale <- size_scale
   attr(p, "graph_layout") <- layout
   p
 }

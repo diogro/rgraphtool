@@ -28,7 +28,8 @@ factor", is distinct from one block, which means one general factor.
 ``` r
 sample_block_factor(Z, init = NULL, levels = 3L, grid = 50L, positive = FALSE,
                     sweeps = 200L, burnin = 100L, thin = 5L, merge_split = NULL,
-                    chains = 1L, cores = NULL, verbose = FALSE)
+                    chains = 1L, cores = NULL, verbose = FALSE, layers = NULL,
+                    spike = 0)
 
 block_factor_labels(x, level = 1L, chain = 1L, sample = NULL)
 
@@ -86,6 +87,36 @@ print(x, ...)
 - verbose:
 
   Print progress every 10 sweeps.
+
+- layers:
+
+  Optional vector with one value per column of `Z`, assigning the
+  coordinates to layers (conditions). All layers share the blocks and
+  the tree above them, and every loading is one per layer, so an item
+  can follow its block's factor in one layer and not in another. Rows
+  are then rescaled within each layer. Default: one layer.
+
+- spike:
+
+  With `layers`: whether an item's loading in a layer can be exactly
+  zero. Loadings that are not zero are uniform on the grid.
+
+  - `0` (default): never.
+
+  - `"count"`: for each block and layer, the number of items with a
+    non-zero loading is uniform on `0..n`, and which items those are is
+    uniform given the number. A block in which all or none of the items
+    are active in a layer is cheap, and one in which half are is
+    expensive. An item can be zero in every layer; it is then
+    independent of its block.
+
+  - a number in (0, 1): every loading is zero with that fixed prior
+    probability, though not in every layer. With this form, two
+    unrelated blocks that are each active in a different layer cost
+    nothing to merge, and they do merge.
+
+  Loadings of blocks on higher-level factors are always uniform. Ignored
+  with one layer.
 
 - x:
 
@@ -156,7 +187,12 @@ holds, per chain, `samples` (integer matrices N x `levels` of ancestor
 codes, `id + 1e6 * (level - 1)`, giving the item's ancestor at that
 level or the root it stops at below it), `trace` (groups and roots per
 level, items sharing a factor, merge-split acceptances per sweep), and
-the final `blocks`, `loadings` and `levels`.
+the final `blocks`, `loadings` and `levels`; `sample_loadings` holds the
+item loadings of every kept sweep (items x layers), which
+[`block_factor_loadings`](https://diogro.github.io/rgraphtool/reference/block_factor_loadings.md)
+summarizes. With `layers`, `loadings` is a matrix with one column per
+layer, the columns of `Z` are taken in layer order, and the object also
+holds `layer_names` and `layer_sizes`.
 
 `block_factor_labels` returns integer labels `1..B` per item.
 `block_factor_robustness` returns a data frame with `chain`, `module`,

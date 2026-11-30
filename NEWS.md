@@ -1,3 +1,12 @@
+# rgraphtool 0.6.8
+
+* `ggplot_hierarchy(size_scale = )`: ggplot2 line widths and point sizes are
+  absolute, so they did not shrink with the panel as the base version's do,
+  and plots with several panels (`edge_panel`) were heavy and crowded.
+  `size_scale` multiplies line widths and point sizes; by default it is 1
+  for one panel and k^(-3/4) for k panels across or down (at least 0.35)
+  with `edge_panel`. Arc labels are scaled by its square root.
+
 # rgraphtool 0.6.7
 
 * `ggplot_hierarchy()`, `ggplot_marginals()` and `ggplot_bipartite()`:

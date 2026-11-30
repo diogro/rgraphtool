@@ -342,6 +342,15 @@ test_that("ggplot versions of the hierarchy, marginal and bipartite plots match 
   n_layers <- length(p3@layers)
   expect_equal(length(unique(ggplot2::layer_data(p3, n_layers)$PANEL)), 4L)
   expect_error(ggplot_hierarchy(st, edge_panel = 1:3), "one value per edge")
+  # sizes shrink with the number of panels, and can be set
+  lw1 <- ggplot2::layer_data(ggplot_hierarchy(st, show_tree = FALSE), 1L)$linewidth
+  lw3 <- ggplot2::layer_data(ggplot_hierarchy(st, show_tree = FALSE, edge_panel = pan,
+                                              panel_ncol = 2L), 1L)$linewidth
+  expect_equal(attr(p3, "graph_layout")$size_scale, 2^-0.75)
+  expect_equal(unique(lw3), unique(lw1) * 2^-0.75)
+  lw_set <- ggplot2::layer_data(ggplot_hierarchy(st, show_tree = FALSE, size_scale = 2), 1L)$linewidth
+  expect_equal(unique(lw_set), unique(lw1) * 2)
+  expect_error(ggplot_hierarchy(st, size_scale = -1), "size_scale")
 
   pm <- partition_mode_state(list(rep(1:4, each = 3), c(1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 1)))
   base_m <- plot_marginals(g, pm)

@@ -5,12 +5,19 @@ drawing a pie chart at each vertex proportional to its marginal
 probabilities across aligned groups (the R equivalent of graph-tool's
 `vertex_shape="pie"` marginal plots).
 
+`ggplot_marginals()` draws the same figure with ggplot2 and returns the
+plot. It adds a legend of the groups.
+
 ## Usage
 
 ``` r
 plot_marginals(graph, mode, positions = NULL, radius = 0.04,
   palette = NULL, edge_col = grDevices::adjustcolor("grey40", 0.35),
   border = "grey20", labels = NULL, label_cex = 0.65, main = NULL, ...)
+
+ggplot_marginals(graph, mode, positions = NULL, radius = 0.04,
+  palette = NULL, edge_col = grDevices::adjustcolor("grey40", 0.35),
+  border = "grey20", labels = NULL, label_cex = 0.65, main = NULL)
 ```
 
 ## Arguments
@@ -72,6 +79,9 @@ plot_marginals(graph, mode, positions = NULL, radius = 0.04,
 
 Invisibly, a list with normalized vertex `positions`, the marginal
 `probabilities` matrix, and the group colour `palette`.
+
+`ggplot_marginals()` returns a `ggplot` object, with that list as its
+`"graph_layout"` attribute.
 
 ## See also
 

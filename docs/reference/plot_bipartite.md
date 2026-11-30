@@ -4,11 +4,17 @@ Produces base-R visualizations of fitted bipartite stochastic block
 models: block-reordered incidence matrices, mesoscale block-interaction
 diagrams, and two-column bipartite network layouts.
 
+`ggplot_bipartite()` draws the same three views with ggplot2 and returns
+the plot.
+
 ## Usage
 
 ``` r
 plot_bipartite(state, type = c("matrix", "meso", "network"), level = 1L,
   weight = NULL, main = NULL, palette = NULL, block_border = "#222222", ...)
+
+ggplot_bipartite(state, type = c("matrix", "meso", "network"), level = 1L,
+  weight = NULL, main = NULL, palette = NULL, block_border = "#222222")
 ```
 
 ## Arguments
@@ -55,6 +61,9 @@ plot_bipartite(state, type = c("matrix", "meso", "network"), level = 1L,
 Invisibly returns the plotted summary data (the reordered matrix and
 orders for `"matrix"`, the density/count matrices for `"meso"`, or the
 2D vertex coordinates for `"network"`).
+
+`ggplot_bipartite()` returns a `ggplot` object, with the value of
+`plot_bipartite()` as its `"graph_layout"` attribute.
 
 ## Examples
 

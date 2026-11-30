@@ -1,5 +1,120 @@
 # Changelog
 
+## rgraphtool 0.6.8
+
+- `ggplot_hierarchy(size_scale = )`: ggplot2 line widths and point sizes
+  are absolute, so they did not shrink with the panel as the base
+  version’s do, and plots with several panels (`edge_panel`) were heavy
+  and crowded. `size_scale` multiplies line widths and point sizes; by
+  default it is 1 for one panel and k^(-3/4) for k panels across or down
+  (at least 0.35) with `edge_panel`. Arc labels are scaled by its square
+  root.
+
+## rgraphtool 0.6.7
+
+- [`ggplot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md),
+  [`ggplot_marginals()`](https://diogro.github.io/rgraphtool/reference/plot_marginals.md)
+  and
+  [`ggplot_bipartite()`](https://diogro.github.io/rgraphtool/reference/plot_bipartite.md):
+  `ggplot2` versions of
+  [`plot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md),
+  [`plot_marginals()`](https://diogro.github.io/rgraphtool/reference/plot_marginals.md)
+  and
+  [`plot_bipartite()`](https://diogro.github.io/rgraphtool/reference/plot_bipartite.md).
+  They take the same arguments, draw the same layout and return the
+  plot, so legends and labels can be added with `+`. Edges of the
+  hierarchy follow the same control points as the base version, drawn as
+  B-splines.
+
+## rgraphtool 0.6.6
+
+- `sample_block_factor(layers = , spike = "count")`: a count prior on
+  which items of a block are active in each layer. The number of items
+  with a non-zero loading is uniform on `0..n` and the set uniform given
+  the number, so a block that is wholly on or wholly off in a layer is
+  cheap and a half-and-half block is expensive. The sampler matches the
+  enumerated posterior at one and two levels, with and without
+  merge-split moves.
+- What it fixes: two unrelated blocks that are each present in a
+  different layer stay apart. In a simulation (three blocks of 15 items,
+  50 coordinates per layer, four datasets) the count prior recovered the
+  blocks in all four; a fixed spike merged the two one-layer blocks in
+  all four, and uniform loadings (`spike = 0`, the default) merged them
+  in three. Items of a block that is off in a layer were active there in
+  8-16% of sweeps, against 21-32% with a fixed spike.
+- What it costs: on pure noise more items pair up by chance than with
+  uniform loadings (8% against 3% of items with 300 items and 60
+  coordinates; 19% against 15% with 30). And a few items leaving a block
+  in one layer are detected weakly: with 3 of 15 items switched off,
+  their activity was 0.4-0.7.
+- The default stays `spike = 0`.
+
+## rgraphtool 0.6.5
+
+- [`sample_block_factor()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  with `layers` can put a spike at zero on item loadings (`spike`, off
+  by default): an item’s loading in a layer is exactly zero with that
+  prior probability and uniform on the grid otherwise, given that it is
+  not zero in every layer.
+  [`block_factor_loadings()`](https://diogro.github.io/rgraphtool/reference/block_factor_loadings.md)
+  reports `active`, the share of kept sweeps in which the item follows
+  the factor in each layer. Experimental: with a fixed spike, two
+  unrelated blocks that are each active in a different layer cost
+  nothing to merge, and they do merge. With one layer nothing changes.
+- The sampler matches the enumerated posterior of the spike model at one
+  and two levels, with and without merge-split moves.
+- A block with no active item in a layer carries no information about
+  its factor there; the level above now treats it as unobserved in that
+  layer.
+- Cost of the spike on pure noise: more items are grouped by chance.
+  With two layers, 300 items and 60 coordinates, 6% of items against 3%
+  without the spike and 2% with one layer; with 30 coordinates, 23%, 15%
+  and 6%.
+
+## rgraphtool 0.6.4
+
+- [`sample_block_factor()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  keeps the item loadings of every kept sweep (`sample_loadings`, items
+  x layers).
+- New
+  [`block_factor_loadings()`](https://diogro.github.io/rgraphtool/reference/block_factor_loadings.md):
+  for a partition of the items, the posterior mean of each item’s signed
+  and squared loading on its block’s factor, per layer, with relabelling
+  and sign changes between sweeps handled. For items that follow no
+  common factor in a layer, the squared loading is much lower than the
+  share of variance on their first principal component (0.10 against
+  0.33 for four items and 60 coordinates), though not zero.
+
+## rgraphtool 0.6.3
+
+- [`sample_block_factor()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
+  takes `layers`: a layer (condition) for every column of `Z`. All
+  layers share the blocks and the tree above them, and every loading is
+  one per layer, so an item that follows its block’s factor in one layer
+  only stays in the block with a near-zero loading elsewhere. Given the
+  tree the layers are independent, so every evidence is a sum over
+  layers. The sampler matches the enumerated two-layer posterior at one
+  and two levels, with and without merge-split moves. With one layer,
+  results are unchanged for a given seed.
+
+## rgraphtool 0.6.2
+
+- [`plot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
+  no longer draws the tree links from each vertex to its level-0 group,
+  matching graph-tool’s `draw_hierarchy()`: the tree starts at the
+  level-0 groups. These links covered the edges near the circle.
+  `tree_leaves = TRUE` draws them again.
+- The tree is drawn more prominently: links of width 2.4 (was 0.8, set
+  with the new `tree_lwd`), larger group nodes, over a thin white halo
+  that keeps it visible on dense edges.
+- [`plot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
+  looks the same at any figure size. Line widths and point sizes scale
+  with the circle’s diameter (new `size_scale`; `1` disables it), and
+  compact margins (new `mar`) let the circle fill the figure. Arc labels
+  that would overlap are left out. The margins are restored on exit;
+  draw later labels or legends with the new `annotate` function, which
+  runs before that.
+
 ## rgraphtool 0.6.1
 
 - `block_factor_labels(sample = "consensus")` returns a chain’s

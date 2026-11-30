@@ -161,6 +161,8 @@
   [`block_factor_robustness()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
   [`print(`*`<block_factor_posterior>`*`)`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md)
   : Nested block-factor model: posterior sampling
+- [`block_factor_loadings()`](https://diogro.github.io/rgraphtool/reference/block_factor_loadings.md)
+  : Posterior loadings of items on their block's factor
 - [`description_length()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
   [`state_blocks()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
   [`is_nested_state()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
@@ -240,6 +242,7 @@
 - [`plot_graph()`](https://diogro.github.io/rgraphtool/reference/plot_graph.md)
   : Draw a graph with base R graphics
 - [`plot_bipartite()`](https://diogro.github.io/rgraphtool/reference/plot_bipartite.md)
+  [`ggplot_bipartite()`](https://diogro.github.io/rgraphtool/reference/plot_bipartite.md)
   : Visualize a fitted bipartite stochastic block model
 - [`project_coords()`](https://diogro.github.io/rgraphtool/reference/plot_graph_map.md)
   [`great_circle_arc()`](https://diogro.github.io/rgraphtool/reference/plot_graph_map.md)
@@ -249,8 +252,10 @@
   plotting
 - [`plot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
   [`plot_ranked_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
+  [`ggplot_hierarchy()`](https://diogro.github.io/rgraphtool/reference/plot_hierarchy.md)
   : Draw a nested or ranked block model hierarchy
 - [`plot_marginals()`](https://diogro.github.io/rgraphtool/reference/plot_marginals.md)
+  [`ggplot_marginals()`](https://diogro.github.io/rgraphtool/reference/plot_marginals.md)
   : Draw a network with pie-chart vertex marginal group probabilities
 - [`prop_to_size()`](https://diogro.github.io/rgraphtool/reference/plotting_integration.md)
   [`map_colors()`](https://diogro.github.io/rgraphtool/reference/plotting_integration.md)

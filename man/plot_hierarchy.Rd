@@ -23,7 +23,8 @@ ggplot_hierarchy(state, beta = 0.8, vertex_col = NULL,
   show_tree = TRUE, main = NULL, tree_col = "#729fcf", tree_leaves = FALSE,
   tree_lwd = 2.4, edge_lwd = 1, arc_level = NULL, arc_col = NULL,
   arc_labels = TRUE, arc_radius = 1.06, arc_lwd = 5, arc_label_cex = 0.8,
-  arc_label_radius = arc_radius + 0.05, edge_panel = NULL, panel_ncol = NULL)
+  arc_label_radius = arc_radius + 0.05, edge_panel = NULL, panel_ncol = NULL,
+  size_scale = NULL)
 }
 \arguments{
   \item{state}{For \code{plot_hierarchy()}, a nested block state (including
@@ -75,7 +76,11 @@ ggplot_hierarchy(state, beta = 0.8, vertex_col = NULL,
   (\code{edge_lwd}, \code{tree_lwd}, \code{arc_lwd}, \code{vertex_cex}).
   \code{NULL} (default) scales them with the circle's diameter (1 at 4
   inches, kept between 0.5 and 1.5), so the plot looks the same at any figure
-  size and resolution; text is not scaled. \code{1} draws the sizes as given.}
+  size and resolution; text is not scaled. \code{1} draws the sizes as given.
+  In \code{ggplot_hierarchy()}, sizes are absolute and the figure size is not
+  known when the plot is built, so \code{NULL} means 1 for one panel and, with
+  \code{edge_panel}, \eqn{k^{-3/4}} for \eqn{k} panels across or down (at
+  least 0.35); labels are scaled by its square root.}
   \item{upstream_col, downstream_col, lateral_col}{Colours for upstream
   (\eqn{u_i < u_j}), downstream (\eqn{u_i > u_j}), and lateral
   (\eqn{u_i = u_j}) directed edges in \code{plot_ranked_hierarchy()}.}
