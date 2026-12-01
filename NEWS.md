@@ -1,5 +1,45 @@
 # rgraphtool 0.7.0
 
+* `mixed_measured_block_state()` takes `lq`, a fixed false-positive rate
+  shared by all dyads, as `measured_block_state()` does. False-negative rates
+  stay heterogeneous, and hyperparameter moves then sample only `alpha` and
+  `beta`. `reconstruct_network()` returns `h_samples`, the sampled
+  `(alpha, beta, mu, nu)`, for mixed states.
+* `measured_block_state()`, `mixed_measured_block_state()` and
+  `uncertain_block_state()` take a new `type` argument (a vertex property
+  name such as `"type"` from `bipartite_graph()`, or a vector) for bipartite
+  network reconstruction. Before, every vertex pair was a dyad, so in a
+  bipartite network the same-type pairs received the default measurements,
+  the sampler could add same-type latent edges, and SBM groups could mix
+  types.
+  - Only cross-type pairs are dyads: the measurement likelihood and the edge
+    proposals cover the n0 x n1 pairs only.
+  - SBM groups hold a single type at every level, the partition prior is a
+    product over types and the edge-count prior counts only cross-type group
+    pairs. The SBM description length equals
+    `bipartite_description_length()` / `nested_bipartite_description_length()`
+    for the same partition.
+  - `reconstruct_network(init_sbm = TRUE)` starts from
+    `minimize_(nested_)bipartite_blockmodel_dl()`.
+  - Without `type`, results are unchanged.
+* `cpp_uncertain_*()` internals take a trailing `vtype` argument
+  (`integer(0)` for no constraint).
+* `minimize_overlap_blockmodel_dl()` and
+  `minimize_nested_overlap_blockmodel_dl()` find overlapping communities
+  joined by bridge vertices. Before, the search kept the non-overlapping
+  seed: on four planted communities with six bridges it returned 730.9 nats
+  and no overlapping vertex, while the planted partition has 682.2.
+  Dissolving the bridge groups one at a time passes through states up to
+  160 nats worse, which greedy steps never cross. A new start gives every
+  edge the larger of its endpoints' seed groups and then moves edges
+  greedily; it reaches 675.2 nats on that network. The new start runs after
+  the others, so the flat search never returns a higher description length
+  than before, but fitted partitions can change.
+* Thread count `"auto"` (in `rgraphtool_set_num_threads()` and
+  `options(rgraphtool.nthreads)`) means every hardware thread up to the cap
+  of 256. Before, the option reported the uncapped hardware count (448 on a
+  448-thread machine) while the setter applied 256.
+
 * `sample_block_factor()`: new moves on pairs of items, at every level.
   Before, a merge was proposed only with a group that had no parent, and a
   split always put the new part outside any parent. Once a hierarchy had

@@ -166,7 +166,8 @@ test_that("mixed_measured, uncertain, and latent_multigraph_block_state match gr
       st$obs_edges, st$obs_v1, st$obs_v2, st$def1, st$def2, st$hparams,
       st$lp, st$lq, st$latent_edges, st$latent_weights, st$bs,
       st$degree_corrected, st$dist,
-      matrix(c(1L, 2L, 1L, 4L), ncol = 2L, byrow = TRUE), c(1L, 1L), Inf
+      matrix(c(1L, 2L, 1L, 4L), ncol = 2L, byrow = TRUE), c(1L, 1L), Inf,
+      integer(0)
     )
     expect_true(is.infinite(dSs[2L]) && dSs[2L] > 0)
     if (!is.null(cs$dS01)) {
@@ -218,7 +219,7 @@ test_that("incremental edge and block move deltas match full recomputation", {
           st$model_code, st$n_vertices, st$directed, st$self_loops,
           st$obs_edges, st$obs_v1, st$obs_v2, st$def1, st$def2, st$hparams,
           st$lp, st$lq, st$latent_edges, st$latent_weights, st$bs,
-          st$degree_corrected, st$dist, 50L, Inf
+          st$degree_corrected, st$dist, 50L, Inf, integer(0)
         )
         expect_lt(max(errs), 1e-10)
       }

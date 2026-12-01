@@ -8,18 +8,19 @@ test_that("thread configuration API validates inputs and respects options", {
 
   hw <- rgraphtool_max_threads()
   expect_true(is.integer(hw) && length(hw) == 1L && hw >= 1L)
+  auto <- min(hw, 256L)   # "auto" uses every hardware thread up to the cap
 
   rgraphtool_set_num_threads(2L)
   expect_equal(rgraphtool_num_threads(), 2L)
   rgraphtool_set_num_threads("auto")
-  expect_equal(rgraphtool_num_threads(), hw)
+  expect_equal(rgraphtool_num_threads(), auto)
   rgraphtool_set_num_threads(1L)
   expect_equal(rgraphtool_num_threads(), 1L)
 
   options(rgraphtool.nthreads = 3L)
   expect_equal(rgraphtool_num_threads(), 3L)
   options(rgraphtool.nthreads = "auto")
-  expect_equal(rgraphtool_num_threads(), hw)
+  expect_equal(rgraphtool_num_threads(), auto)
   options(rgraphtool.nthreads = NULL)
   expect_equal(rgraphtool_num_threads(), 1L)
 

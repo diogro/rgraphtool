@@ -2427,6 +2427,44 @@ double overlap_minimize_flat(OverlapSBM& s, ORng& rng, const std::vector<int>& i
         try_start(std::vector<int>(s.H(), 0));
     }
 
+    // Greedy edge-coupled moves: both half-edges of an edge move together to a
+    // group already present at one of its endpoints, while the entropy drops.
+    auto edge_coupled_sweeps = [&](int max_sweeps) {
+        std::vector<int> es_c(s.E());
+        std::iota(es_c.begin(), es_c.end(), 0);
+        for (int sw = 0; sw < max_sweeps; ++sw) {
+            rng.shuffle(es_c);
+            bool ch = false;
+            for (int e : es_c) {
+                int h0 = 2 * e, h1 = h0 + 1;
+                int r0 = s.group(h0), r1 = s.group(h1);
+                gt_hash_set<int> cands;
+                for (int oh : s.v_hes(s.he_vertex(h0))) cands.insert(s.group(oh));
+                for (int oh : s.v_hes(s.he_vertex(h1))) cands.insert(s.group(oh));
+                int best_t = -1;
+                double best_d = -1e-9;
+                for (int t : cands) {
+                    if (t == r0 && t == r1) continue;
+                    double d = 0.0;
+                    if (r0 != t) d += s.move(h0, t);
+                    if (r1 != t) d += s.move(h1, t);
+                    if (d < best_d && static_cast<size_t>(s.B()) >= B_lo) {
+                        best_d = d;
+                        best_t = t;
+                    }
+                    if (r1 != t) s.move(h1, r1);
+                    if (r0 != t) s.move(h0, r0);
+                }
+                if (best_t >= 0) {
+                    if (r0 != best_t) s.move(h0, best_t);
+                    if (r1 != best_t) s.move(h1, best_t);
+                    ch = true;
+                }
+            }
+            if (!ch) break;
+        }
+    };
+
     // Candidate 4: sequential bridge-group dissolution trajectory from best_b.
     // Dissolving a single bridge group can temporarily raise entropy because the
     // D = 1 -> D = 2 overlap prior is paid once for the whole graph; dissolving
@@ -2486,39 +2524,7 @@ double overlap_minimize_flat(OverlapSBM& s, ORng& rng, const std::vector<int>& i
                 break;
             s.set_partition(best_after_b);
             // Quick greedy edge-coupled + half-edge cleanup so bridge-to-bridge edges snap onto core groups
-            std::vector<int> es_c(s.E());
-            std::iota(es_c.begin(), es_c.end(), 0);
-            for (int sw = 0; sw < 3; ++sw) {
-                rng.shuffle(es_c);
-                bool ch = false;
-                for (int e : es_c) {
-                    int h0 = 2 * e, h1 = h0 + 1;
-                    int r0 = s.group(h0), r1 = s.group(h1);
-                    gt_hash_set<int> cands;
-                    for (int oh : s.v_hes(s.he_vertex(h0))) cands.insert(s.group(oh));
-                    for (int oh : s.v_hes(s.he_vertex(h1))) cands.insert(s.group(oh));
-                    int best_t = -1;
-                    double best_d = -1e-9;
-                    for (int t : cands) {
-                        if (t == r0 && t == r1) continue;
-                        double d = 0.0;
-                        if (r0 != t) d += s.move(h0, t);
-                        if (r1 != t) d += s.move(h1, t);
-                        if (d < best_d && static_cast<size_t>(s.B()) >= B_lo) {
-                            best_d = d;
-                            best_t = t;
-                        }
-                        if (r1 != t) s.move(h1, r1);
-                        if (r0 != t) s.move(h0, r0);
-                    }
-                    if (best_t >= 0) {
-                        if (r0 != best_t) s.move(h0, best_t);
-                        if (r1 != best_t) s.move(h1, best_t);
-                        ch = true;
-                    }
-                }
-                if (!ch) break;
-            }
+            edge_coupled_sweeps(3);
             double after_S = s.entropy();
             if (after_S < traj_best_S) {
                 traj_best_S = after_S;
@@ -2569,6 +2575,38 @@ double overlap_minimize_flat(OverlapSBM& s, ORng& rng, const std::vector<int>& i
             }
         }
         try_start(loc_best_b);
+    }
+
+    // Candidate 6: edge-label start from the supplied vertex partition. Each
+    // edge (both half-edges) joins the larger of its endpoints' groups, so all
+    // edges from small bridge groups to the big groups they connect move at
+    // once; edge-coupled greedy moves then dissolve the bridges. Dissolving
+    // bridges one at a time (candidate 4) has to cross intermediate states
+    // that are far worse (+160 nats on four planted communities with six
+    // bridges), so it stays at the non-overlapping seed.
+    if (refine && static_cast<int>(init_vblocks.size()) == s.N() && s.E() > 1) {
+        int max_lab = *std::max_element(init_vblocks.begin(), init_vblocks.end());
+        std::vector<int> vsize(static_cast<size_t>(max_lab) + 1, 0);
+        for (int v = 0; v < s.N(); ++v) ++vsize[init_vblocks[v]];
+        std::vector<int> be(s.H());
+        for (int e = 0; e < s.E(); ++e) {
+            int ru = init_vblocks[s.he_vertex(2 * e)];
+            int rv = init_vblocks[s.he_vertex(2 * e + 1)];
+            int r = (vsize[ru] >= vsize[rv]) ? ru : rv;
+            be[2 * e] = r;
+            be[2 * e + 1] = r;
+        }
+        s.set_partition(be);
+        size_t B_now = static_cast<size_t>(s.B());
+        if (B_now >= B_lo && B_now <= B_hi) {
+            edge_coupled_sweeps(50);
+            double cur_S = s.entropy();
+            if (cur_S < best_S) {
+                best_S = cur_S;
+                best_b = s.blocks();
+            }
+            try_start(s.blocks());
+        }
     }
 
     s.set_partition(best_b);

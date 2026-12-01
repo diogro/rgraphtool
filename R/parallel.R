@@ -4,13 +4,19 @@ rgraphtool_max_threads <- function() {
   as.integer(cpp_max_threads())
 }
 
+# Thread count meant by "auto": every hardware thread, up to the 256-thread cap
+# that the C++ pool applies to any request.
+auto_threads <- function() {
+  min(rgraphtool_max_threads(), 256L)
+}
+
 #' @noRd
 #' @export
 rgraphtool_num_threads <- function() {
   opt <- getOption("rgraphtool.nthreads", NULL)
   if (!is.null(opt)) {
     if (is.character(opt) && length(opt) == 1L && identical(tolower(opt), "auto")) {
-      return(rgraphtool_max_threads())
+      return(auto_threads())
     }
     if (is.numeric(opt) && length(opt) == 1L && !is.na(opt) &&
         is.finite(opt) && opt >= 1 && opt == floor(opt)) {
@@ -27,7 +33,7 @@ rgraphtool_num_threads <- function() {
 rgraphtool_set_num_threads <- function(nthreads) {
   if (is.character(nthreads) && length(nthreads) == 1L &&
       identical(tolower(nthreads), "auto")) {
-    n <- rgraphtool_max_threads()
+    n <- auto_threads()
   } else if (is.numeric(nthreads) && length(nthreads) == 1L && !is.na(nthreads) &&
              is.finite(nthreads) && nthreads >= 1 && nthreads == floor(nthreads)) {
     n <- as.integer(min(nthreads, 256))
@@ -43,7 +49,7 @@ resolve_nthreads <- function(nthreads = NULL) {
   }
   if (is.character(nthreads) && length(nthreads) == 1L &&
       identical(tolower(nthreads), "auto")) {
-    return(rgraphtool_max_threads())
+    return(auto_threads())
   }
   if (!is.numeric(nthreads) || length(nthreads) != 1L || is.na(nthreads) ||
       !is.finite(nthreads) || nthreads < 1 || nthreads != floor(nthreads)) {

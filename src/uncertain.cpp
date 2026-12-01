@@ -44,6 +44,21 @@ public:
         else _M_dyads = self_loops ? int64_t(N) * (N + 1) / 2 : int64_t(N) * (N - 1) / 2;
     }
 
+    // Bipartite mode: only cross-type dyads exist (n0 * n1 of them, twice that
+    // when directed), so unobserved same-type pairs carry no measurements and
+    // can never become latent edges. Call before any setup_*().
+    void set_types(const std::vector<int>& t) {
+        _typed = true;
+        _vtype = t;
+        _v_by_type[0].clear();
+        _v_by_type[1].clear();
+        for (int v = 0; v < _N; ++v) _v_by_type[t[v]].push_back(v);
+        int64_t n0 = static_cast<int64_t>(_v_by_type[0].size());
+        int64_t n1 = static_cast<int64_t>(_v_by_type[1].size());
+        _M_dyads = _directed ? 2 * n0 * n1 : n0 * n1;
+        _prior.set_types(t);
+    }
+
     int N() const { return _N; }
     bool directed() const { return _directed; }
     bool self_loops() const { return _self_loops; }
@@ -59,11 +74,19 @@ public:
     bool valid_dyad(int u, int v) const {
         if (u < 0 || u >= _N || v < 0 || v >= _N) return false;
         if (!_self_loops && u == v) return false;
+        if (_typed && _vtype[u] == _vtype[v]) return false;
         return true;
     }
 
     // Uniformly sample a valid dyad (u, v) from all _M_dyads with exact prob 1/_M_dyads
     std::pair<int, int> sample_uniform_dyad(Rng& rng) const {
+        if (_typed) {
+            int u = _v_by_type[0][rng.index(_v_by_type[0].size())];
+            int v = _v_by_type[1][rng.index(_v_by_type[1].size())];
+            if (_directed && rng.unif() < 0.5) std::swap(u, v);
+            else if (!_directed && u > v) std::swap(u, v);
+            return {u, v};
+        }
         if (_directed) {
             int u = static_cast<int>(rng.index(static_cast<size_t>(_N)));
             if (_self_loops) {
@@ -118,9 +141,14 @@ public:
     }
 
     void sync_mixed_q() {
+        // ra: log P(n, x | edge), per-dyad missed-edge rate ~ Beta(alpha, beta)
+        // rb: log P(n, x | no edge), per-dyad spurious rate ~ Beta(mu, nu),
+        //     or a fixed rate exp(_lq) shared by all dyads
         auto tf = [&](double n, double x) -> std::pair<double, double> {
             double ra = lbeta_d(n - x + _alpha, x + _beta) - lbeta_d(_alpha, _beta);
-            double rb = lbeta_d(x + _mu, n - x + _nu) - lbeta_d(_mu, _nu);
+            double rb = std::isnan(_lq)
+                ? lbeta_d(x + _mu, n - x + _nu) - lbeta_d(_mu, _nu)
+                : x * _lq + (n - x) * log1mexp_d(_lq);
             return {ra, rb};
         };
         _obs_q.clear();
@@ -537,7 +565,8 @@ public:
         if (_model != MODEL_MIXED) return;
         ++nattempts;
         double hs[4] = {_alpha, _beta, _mu, _nu};
-        int j = static_cast<int>(rng.index(4));
+        // With a fixed spurious rate, mu and nu play no role: move alpha, beta only.
+        int j = static_cast<int>(rng.index(std::isnan(_lq) ? 4 : 2));
         double old_h = hs[j];
         double lo_f = std::max(1e-4, old_h - hstep);
         double hi_f = old_h + hstep;
@@ -581,6 +610,9 @@ private:
     bool _directed, _self_loops;
     int64_t _M_dyads = 0;
     DynBlockPrior _prior;
+    bool _typed = false;
+    std::vector<int> _vtype;
+    std::vector<int> _v_by_type[2];
 
     gt_hash_map<uint64_t, std::pair<long, long>> _obs_nx;
     std::vector<uint64_t> _obs_keys;
@@ -647,10 +679,15 @@ UncertainEngine build_uncertain_engine(
     Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2,
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
-    Rcpp::List bs_list, bool dc, bool dist, double q_max) {
+    Rcpp::List bs_list, bool dc, bool dist, double q_max,
+    Rcpp::IntegerVector vtype) {
     int L = static_cast<int>(bs_list.size());
     size_t qm = std::isinf(q_max) ? 5000 : static_cast<size_t>(q_max);
     UncertainEngine eng(model, N, directed, self_loops, dc, dist, qm, L);
+    if (vtype.size() > 0) {
+        if (vtype.size() != N) Rcpp::stop("vtype must have one entry per vertex");
+        eng.set_types(Rcpp::as<std::vector<int>>(vtype));
+    }
 
     if (model == MODEL_MEASURED || model == MODEL_MIXED) {
         std::vector<std::tuple<int, int, long, long>> obs;
@@ -703,10 +740,11 @@ Rcpp::List cpp_uncertain_entropy(
     Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2,
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
-    Rcpp::List bs_list, bool dc, bool dist, bool sbm, bool density, double aE, double q_max) {
+    Rcpp::List bs_list, bool dc, bool dist, bool sbm, bool density, double aE, double q_max,
+    Rcpp::IntegerVector vtype) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
     double mS = eng.meas_entropy(density, aE);
     double sS = sbm ? eng.prior().entropy() : 0.0;
     auto pp = eng.p_posterior();
@@ -726,10 +764,11 @@ Rcpp::NumericVector cpp_uncertain_edge_probs(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist,
-    Rcpp::IntegerMatrix query_edges, double epsilon, double q_max) {
+    Rcpp::IntegerMatrix query_edges, double epsilon, double q_max,
+    Rcpp::IntegerVector vtype) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
     int m = query_edges.nrow();
     Rcpp::NumericVector lprobs(m);
     for (int i = 0; i < m; ++i) {
@@ -745,10 +784,11 @@ Rcpp::NumericVector cpp_uncertain_edge_dS(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist,
-    Rcpp::IntegerMatrix query_edges, Rcpp::IntegerVector dm_vec, double q_max) {
+    Rcpp::IntegerMatrix query_edges, Rcpp::IntegerVector dm_vec, double q_max,
+    Rcpp::IntegerVector vtype) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
     int m = query_edges.nrow();
     Rcpp::NumericVector out(m);
     for (int i = 0; i < m; ++i) {
@@ -764,10 +804,11 @@ Rcpp::NumericVector cpp_uncertain_check_moves(
     Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2,
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
-    Rcpp::List bs_list, bool dc, bool dist, int nmoves, double q_max) {
+    Rcpp::List bs_list, bool dc, bool dist, int nmoves, double q_max,
+    Rcpp::IntegerVector vtype) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
     Rng rng;
     Rcpp::NumericVector err(nmoves);
     double S = eng.total_entropy();
@@ -798,6 +839,7 @@ Rcpp::NumericVector cpp_uncertain_check_moves(
             if (s == r) continue;
             if (eng.prior().base().size(r) == 1 && !eng.prior().same_parent(0, r, s)) continue;
             double dS = eng.prior().vertex_move_dS(v, s);
+            if (std::isinf(dS)) continue;
             eng.prior().vertex_move(v, s);
             double S_new = eng.total_entropy();
             err[i] = std::abs(dS - (S_new - S));
@@ -816,10 +858,11 @@ Rcpp::List cpp_uncertain_reconstruct(
     Rcpp::List bs_list, bool dc, bool dist,
     int nsamples, int burnin, int thin, double beta,
     double pedges, double ph, double hstep, double c_prop, double d_prop,
-    bool collect_partitions, double q_max) {
+    bool collect_partitions, double q_max,
+    Rcpp::IntegerVector vtype) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
     Rng rng;
     double total_dS = 0.0;
     size_t nattempts = 0, nmoves = 0;
@@ -844,6 +887,7 @@ Rcpp::List cpp_uncertain_reconstruct(
     gt_hash_map<uint64_t, long> edge_weight_sum;
     std::vector<double> entropies;
     std::vector<double> p_means, q_means;
+    std::vector<double> h_samples;   // MIXED: (alpha, beta, mu, nu) per sample
     std::vector<Rcpp::List> part_samples;
     entropies.reserve(nsamples);
     if (model == MODEL_MEASURED) { p_means.reserve(nsamples); q_means.reserve(nsamples); }
@@ -864,6 +908,12 @@ Rcpp::List cpp_uncertain_reconstruct(
             auto qp = eng.q_posterior();
             p_means.push_back(pp.first / (pp.first + pp.second));
             q_means.push_back(qp.first / (qp.first + qp.second));
+        }
+        if (model == MODEL_MIXED) {
+            h_samples.push_back(eng.alpha());
+            h_samples.push_back(eng.beta_hp());
+            h_samples.push_back(eng.mu());
+            h_samples.push_back(eng.nu());
         }
         if (collect_partitions) part_samples.push_back(eng.prior().export_bs());
         if ((s & 15) == 0) Rcpp::checkUserInterrupt();
@@ -910,6 +960,7 @@ Rcpp::List cpp_uncertain_reconstruct(
         Rcpp::Named("q_posterior") = Rcpp::NumericVector::create(qp.first, qp.second),
         Rcpp::Named("p_samples") = p_means,
         Rcpp::Named("q_samples") = q_means,
+        Rcpp::Named("h_samples") = h_samples,
         Rcpp::Named("entropies") = entropies,
         Rcpp::Named("entropy") = eng.total_entropy(),
         Rcpp::Named("dS") = total_dS,

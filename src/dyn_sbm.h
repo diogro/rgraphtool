@@ -199,9 +199,15 @@ struct Delta {
     long d;
 };
 
+// A node x at the next level up appears (dw = +1) or disappears (dw = -1);
+// type is its bipartite type (always 0 when the prior is untyped).
+struct WChange {
+    int x, dw, type;
+};
+
 struct ChangeSet {
     std::vector<Delta> edges;
-    std::vector<std::pair<int, int>> weights;
+    std::vector<WChange> weights;
     void clear() { edges.clear(); weights.clear(); }
     bool empty() const { return edges.empty() && weights.empty(); }
 };
@@ -234,7 +240,8 @@ public:
         : _cap(std::max(cap, 1)), _directed(directed), _top(top), _E(E),
           _b(_cap, 0), _wr(_cap, 0), _ep(_cap, 0), _em(_cap, 0),
           _m_out(_cap), _m_in(directed ? _cap : 0),
-          _occ_pos(_cap, -1), _empty_pos(_cap, -1), _members(_cap), _pos(_cap, 0) {
+          _occ_pos(_cap, -1), _empty_pos(_cap, -1), _members(_cap), _pos(_cap, 0),
+          _ntype(_cap, 0), _gtype(_cap, 0) {
         _acc.reset(directed);
         _pairs.reset(directed);
         _empty.reserve(_cap);
@@ -254,6 +261,16 @@ public:
     int empty_group() const { return _empty.empty() ? -1 : _empty.back(); }
 
     void set_E(long E) { _E = E; }
+    void set_typed(bool t) { _typed = t; }
+    bool typed() const { return _typed; }
+    int node_type(int x) const { return _ntype[x]; }
+    int group_type(int g) const { return _gtype[g]; }
+    const std::vector<int>& group_types() const { return _gtype; }
+    void set_node_type(int x, int c) { ensure_cap(x + 1); _ntype[x] = c; }
+    // A node may join group g only if g is empty or holds nodes of its type.
+    bool compatible(int x, int g) const {
+        return !_typed || _wr[g] == 0 || _gtype[g] == _ntype[x];
+    }
     void set_empty_label(int x, int g) { ensure_cap(std::max(x, g) + 1); _b[x] = g; }
 
     void ensure_cap(int need) {
@@ -271,11 +288,16 @@ public:
         _empty_pos.resize(ncap, -1);
         _members.resize(ncap);
         _pos.resize(ncap, 0);
+        _ntype.resize(ncap, 0);
+        _gtype.resize(ncap, 0);
         for (int r = ncap - 1; r >= ocap; --r) push_empty(r);
     }
 
+    // ltypes: bipartite type of each lower-level group (indexed by its id),
+    // or nullptr when the prior is untyped.
     void build(const std::vector<int>& b, const std::vector<int>& locc,
-               const std::vector<gt_hash_map<int, long>>& lm_out, long E_tot) {
+               const std::vector<gt_hash_map<int, long>>& lm_out, long E_tot,
+               const std::vector<int>* ltypes = nullptr) {
         _E = E_tot;
         int max_id = 0;
         for (int x : locc) {
@@ -293,13 +315,22 @@ public:
             push_empty(r);
         }
         _occupied.clear();
-        for (int x : locc) _b[x] = (x < static_cast<int>(b.size())) ? b[x] : 0;
+        _Nt[0] = _Nt[1] = 0;
+        _Bt[0] = _Bt[1] = 0;
+        for (int x : locc) {
+            _b[x] = (x < static_cast<int>(b.size())) ? b[x] : 0;
+            _ntype[x] = (ltypes != nullptr) ? (*ltypes)[x] : 0;
+        }
         _N = 0;
         for (int x : locc) {
             int g = _b[x];
+            if (!compatible(x, g)) {
+                Rcpp::stop("bipartite prior: an upper-level group mixes vertex types");
+            }
             if (_wr[g] == 0) take_empty(g);
             add_member(x, g);
             ++_N;
+            ++_Nt[_ntype[x]];
         }
         for (int x : locc) {
             int g = _b[x];
@@ -321,9 +352,22 @@ public:
         return M.lbinom(Nv - 1, Bv - 1) + M.lgam1(Nv) + M.logn(Nv);
     }
 
-    double edges_term(long Bv, long Ev) const {
-        if (!_top || Ev <= 0 || Bv <= 0) return 0.0;
-        int64_t pairs = _directed ? int64_t(Bv) * Bv : int64_t(Bv) * (Bv + 1) / 2;
+    // Partition description length, summed over bipartite types (a single
+    // type when untyped, which reduces to partition_term(N, B)).
+    double partition_total(const long* Nv, const long* Bv) const {
+        return partition_term(Nv[0], Bv[0]) + partition_term(Nv[1], Bv[1]);
+    }
+
+    double edges_term(long B0, long B1, long Ev) const {
+        if (!_top || Ev <= 0) return 0.0;
+        int64_t pairs;
+        if (_typed) {
+            pairs = _directed ? 2 * int64_t(B0) * B1 : int64_t(B0) * B1;
+        } else {
+            int64_t Bv = B0 + B1;
+            pairs = _directed ? Bv * Bv : Bv * (Bv + 1) / 2;
+        }
+        if (pairs <= 0) return 0.0;
         return mtab().lbinom(pairs + Ev - 1, Ev);
     }
 
@@ -347,7 +391,7 @@ public:
     double entropy() const {
         if (_N == 0) return 0.0;
         const MathTab& M = mtab();
-        double S = partition_term(_N, B()) + edges_term(B(), _E);
+        double S = partition_total(_Nt, _Bt) + edges_term(_Bt[0], _Bt[1], _E);
         for (int r : _occupied) {
             S -= M.lgam1(_wr[r]);
             for (const auto& [t, m] : _m_out[r])
@@ -378,7 +422,7 @@ public:
                   dense_term(a, b, m0, _wr[a], _wr[b]);
         }
         if (_top && dE != 0) {
-            dS += edges_term(B(), _E + dE) - edges_term(B(), _E);
+            dS += edges_term(_Bt[0], _Bt[1], _E + dE) - edges_term(_Bt[0], _Bt[1], _E);
         }
         if (apply) {
             if (dm != 0) {
@@ -407,17 +451,20 @@ public:
             else _acc.add(gx, gy, e.d);
         }
         _wd.clear();
-        int dN = 0;
-        for (const auto& [x, dw] : in.weights) {
-            add_weight(_b[x], dw);
-            dN += dw;
+        long dN[2] = {0, 0};
+        for (const auto& [x, dw, c] : in.weights) {
+            // A node that is about to appear is empty at this level, so
+            // tagging its type now is safe even when apply is false.
+            if (dw > 0) set_node_type(x, c);
+            add_weight(_b[x], dw, c);
+            dN[c] += dw;
         }
         out.clear();
         for (const Delta& e : _acc.items())
             if (e.d != 0) out.edges.push_back(e);
         double dS = process(dN, out, apply);
         if (apply) {
-            for (const auto& [x, dw] : in.weights) {
+            for (const auto& [x, dw, c] : in.weights) {
                 if (dw > 0) push_node(x, _b[x]);
                 else pop_node(x, _b[x]);
             }
@@ -432,6 +479,7 @@ public:
         int g = _b[x];
         out.clear();
         if (g == h) return 0.0;
+        if (!compatible(x, h)) return std::numeric_limits<double>::infinity();
         if (_directed) {
             gt_hash_map<int, long> co, ci;
             long lp = 0;
@@ -497,9 +545,10 @@ public:
             if (d_hh != 0) out.edges.push_back({h, h, d_hh});
         }
         _wd.clear();
-        _wd.emplace_back(g, -1);
-        _wd.emplace_back(h, +1);
-        double dS = process(0, out, apply);
+        _wd.push_back({g, -1, _ntype[x]});
+        _wd.push_back({h, +1, _ntype[x]});
+        long dN[2] = {0, 0};
+        double dS = process(dN, out, apply);
         if (apply) {
             pop_node(x, g);
             _b[x] = h;
@@ -520,15 +569,18 @@ private:
     std::vector<std::vector<int>> _members;
     std::vector<int> _pos;
     DeltaAcc _acc, _pairs;
-    std::vector<std::pair<int, int>> _wd;
+    std::vector<WChange> _wd;   // per-group weight changes (group, dw, type)
+    bool _typed = false;
+    std::vector<int> _ntype, _gtype;
+    long _Nt[2] = {0, 0}, _Bt[2] = {0, 0};
 
-    void add_weight(int g, int dw) {
-        for (auto& p : _wd) if (p.first == g) { p.second += dw; return; }
-        _wd.emplace_back(g, dw);
+    void add_weight(int g, int dw, int c) {
+        for (auto& p : _wd) if (p.x == g) { p.dw += dw; return; }
+        _wd.push_back({g, dw, c});
     }
     int new_weight(int g) const {
         int w = _wr[g];
-        for (const auto& p : _wd) if (p.first == g) w += p.second;
+        for (const auto& p : _wd) if (p.x == g) w += p.dw;
         return w;
     }
     static void add_m(gt_hash_map<int, long>& row, int y, long d) {
@@ -536,28 +588,33 @@ private:
         if (it == row.end()) row.emplace(y, d);
         else { it->second += d; if (it->second == 0) row.erase(it); }
     }
-    double process(int dN, ChangeSet& out, bool apply) {
+    double process(const long* dN, ChangeSet& out, bool apply) {
         bool any_wd = false;
-        long B0 = B(), B1 = B0;
-        for (const auto& [g, dw] : _wd) {
+        long B1[2] = {_Bt[0], _Bt[1]};
+        for (const auto& [g, dw, c] : _wd) {
             if (dw == 0) continue;
             any_wd = true;
             int w0 = _wr[g], w1 = w0 + dw;
-            if (w0 == 0 && w1 > 0) { ++B1; out.weights.emplace_back(g, +1); }
-            else if (w0 > 0 && w1 == 0) { --B1; out.weights.emplace_back(g, -1); }
+            if (w0 == 0 && w1 > 0) { ++B1[c]; out.weights.push_back({g, +1, c}); }
+            else if (w0 > 0 && w1 == 0) {
+                --B1[_gtype[g]];
+                out.weights.push_back({g, -1, _gtype[g]});
+            }
         }
-        if (dN == 0 && !any_wd && out.edges.empty()) return 0.0;
+        bool dN_any = (dN[0] != 0 || dN[1] != 0);
+        if (!dN_any && !any_wd && out.edges.empty()) return 0.0;
         const MathTab& M = mtab();
         double dS = 0.0;
-        if (dN != 0 || B1 != B0) {
-            dS += partition_term(_N + dN, B1) - partition_term(_N, B0);
-            dS += edges_term(B1, _E) - edges_term(B0, _E);
+        if (dN_any || B1[0] != _Bt[0] || B1[1] != _Bt[1]) {
+            long N1[2] = {_Nt[0] + dN[0], _Nt[1] + dN[1]};
+            dS += partition_total(N1, B1) - partition_total(_Nt, _Bt);
+            dS += edges_term(B1[0], B1[1], _E) - edges_term(_Bt[0], _Bt[1], _E);
         }
-        for (const auto& [g, dw] : _wd)
+        for (const auto& [g, dw, c] : _wd)
             if (dw != 0) dS += M.lgam1(_wr[g]) - M.lgam1(_wr[g] + dw);
         _pairs.clear();
         for (const Delta& e : out.edges) _pairs.add(e.x, e.y, e.d);
-        for (const auto& [g, dw] : _wd) {
+        for (const auto& [g, dw, c] : _wd) {
             if (dw == 0) continue;
             for (const auto& [t, m] : _m_out[g]) _pairs.add(g, t, 0);
             if (_directed) for (const auto& [t, m] : _m_in[g]) _pairs.add(t, g, 0);
@@ -579,7 +636,9 @@ private:
                     if (e.x != e.y) _ep[e.y] += e.d;
                 }
             }
-            _N += dN;
+            _N += dN[0] + dN[1];
+            _Nt[0] += dN[0];
+            _Nt[1] += dN[1];
         }
         return dS;
     }
@@ -598,7 +657,12 @@ private:
         _occupied.pop_back(); _occ_pos[r] = -1;
     }
     void add_member(int x, int r) {
-        if (_wr[r] == 0) { _occ_pos[r] = static_cast<int>(_occupied.size()); _occupied.push_back(r); }
+        if (_wr[r] == 0) {
+            _occ_pos[r] = static_cast<int>(_occupied.size());
+            _occupied.push_back(r);
+            _gtype[r] = _ntype[x];
+            ++_Bt[_gtype[r]];
+        }
         _pos[x] = static_cast<int>(_members[r].size());
         _members[r].push_back(x);
         _wr[r]++;
@@ -609,7 +673,7 @@ private:
         int last = vs.back();
         vs[_pos[x]] = last; _pos[last] = _pos[x];
         vs.pop_back();
-        if (--_wr[r] == 0) { remove_occupied(r); push_empty(r); }
+        if (--_wr[r] == 0) { --_Bt[_gtype[r]]; remove_occupied(r); push_empty(r); }
     }
 };
 
@@ -624,7 +688,9 @@ public:
           _ep(std::max(N, 1), 0), _em(std::max(N, 1), 0),
           _m_out(std::max(N, 1)), _m_in(directed ? std::max(N, 1) : 0),
           _h_out(std::max(N, 1)), _h_in(directed ? std::max(N, 1) : 0),
-          _members(std::max(N, 1)) {
+          _members(std::max(N, 1)),
+          _vtype(N, 0), _gtype(std::max(N, 1), 0) {
+        _Nt[0] = N;
         mtab().ensure(static_cast<size_t>(std::max(N * 8, 4096)));
         if (dc && dist) log_q().ensure(std::min<size_t>(q_max, std::max<size_t>(N * 4, 256)));
         _empty.reserve(std::max(N, 1));
@@ -646,6 +712,29 @@ public:
     const std::vector<gt_hash_map<int, long>>& m_in() const { return _m_in; }
     const gt_hash_map<uint64_t, long>& edge_weights() const { return _w; }
     int empty_group() const { return _empty.empty() ? -1 : _empty.back(); }
+
+    // Bipartite constraint: vertex types in {0, 1}; groups never mix types,
+    // the partition prior is a product over types and the edge-count prior
+    // counts only cross-type group pairs (graph-tool pclabel / Yen &
+    // Larremore 2020). Must be called before init_from_edges().
+    void set_types(const std::vector<int>& t) {
+        if (static_cast<int>(t.size()) != _N) Rcpp::stop("vertex type vector has wrong length");
+        _typed = true;
+        _Nt[0] = _Nt[1] = 0;
+        for (int v = 0; v < _N; ++v) {
+            if (t[v] != 0 && t[v] != 1) Rcpp::stop("vertex types must be 0 or 1");
+            _vtype[v] = t[v];
+            ++_Nt[t[v]];
+        }
+    }
+    bool typed() const { return _typed; }
+    int vtype(int v) const { return _vtype[v]; }
+    int group_type(int r) const { return _gtype[r]; }
+    const std::vector<int>& group_types() const { return _gtype; }
+    // A vertex may join group s only if s is empty or holds its type.
+    bool compatible(int v, int s) const {
+        return !_typed || _wr[s] == 0 || _gtype[s] == _vtype[v];
+    }
 
     uint64_t canon_key(int u, int v) const {
         if (!_directed && u > v) std::swap(u, v);
@@ -674,6 +763,9 @@ public:
         _const = 0.0;
         for (const auto& [u0, v0, m] : edges) {
             if (m <= 0) continue;
+            if (_typed && _vtype[u0] == _vtype[v0]) {
+                Rcpp::stop("bipartite prior: latent edge joins two vertices of the same type");
+            }
             int u = u0, v = v0;
             if (!_directed && u > v) std::swap(u, v);
             _w[pair_key(u, v)] += m;
@@ -709,9 +801,13 @@ public:
             push_empty(r);
         }
         _occupied.clear();
+        _Bt[0] = _Bt[1] = 0;
         for (int v = 0; v < _N; ++v) {
             int r = b_in[v];
             _b[v] = r;
+            if (!compatible(v, r)) {
+                Rcpp::stop("bipartite prior: a level-0 group mixes vertex types");
+            }
             if (_wr[r] == 0) take_empty(r);
             add_member(v, r);
             _ep[r] += _kout[v];
@@ -739,7 +835,7 @@ public:
     double entropy() const {
         if (_N == 0) return 0.0;
         const MathTab& M = mtab();
-        double S = _const + global_term(B(), _E);
+        double S = _const + global_term(_Bt[0], _Bt[1], _E);
         for (int r : _occupied) {
             S += group_term(_wr[r], _ep[r], _em[r]);
             if (_dc && _dist) {
@@ -794,7 +890,7 @@ public:
         dS += dconst;
 
         if (_edges_dl) {
-            dS += global_term(B(), _E + dm) - global_term(B(), _E);
+            dS += global_term(_Bt[0], _Bt[1], _E + dm) - global_term(_Bt[0], _Bt[1], _E);
         }
 
         int r = _b[u], s = _b[v];
@@ -884,9 +980,14 @@ public:
         int r = _b[v];
         out_deltas.clear();
         if (r == s) return 0.0;
+        if (!compatible(v, s)) return std::numeric_limits<double>::infinity();
         double dS = 0.0;
         int dB = (_wr[s] == 0 ? 1 : 0) - (_wr[r] == 1 ? 1 : 0);
-        if (dB != 0) dS += global_term(B() + dB, _E) - global_term(B(), _E);
+        if (dB != 0) {
+            long B1[2] = {_Bt[0], _Bt[1]};
+            B1[_vtype[v]] += dB;
+            dS += global_term(B1[0], B1[1], _E) - global_term(_Bt[0], _Bt[1], _E);
+        }
         long ko = _kout[v], ki = _kin[v];
         dS += group_term(_wr[r] - 1, _ep[r] - ko, _em[r] - ki) -
               group_term(_wr[r], _ep[r], _em[r]);
@@ -996,6 +1097,9 @@ private:
     std::vector<gt_hash_map<int, long>> _m_out, _m_in;
     std::vector<gt_hash_map<long, long>> _h_out, _h_in;
     std::vector<std::vector<int>> _members;
+    bool _typed = false;
+    std::vector<int> _vtype, _gtype;
+    long _Nt[2] = {0, 0}, _Bt[2] = {0, 0};
 
     void recompute_const() {
         const MathTab& M = mtab();
@@ -1014,13 +1118,26 @@ private:
         _const = c;
     }
 
-    double global_term(long Bv, long Ev) const {
+    // Partition + (flat only) edge-count description length. B0/B1 are the
+    // group counts per type; untyped states keep everything in type 0.
+    double global_term(long B0, long B1, long Ev) const {
         if (_N == 0) return 0.0;
         const MathTab& M = mtab();
-        double S = M.lbinom(_N - 1, Bv - 1) + M.lgam1(_N) + M.logn(_N);
-        if (_edges_dl && Ev > 0 && Bv > 0) {
-            int64_t pairs = _directed ? int64_t(Bv) * Bv : int64_t(Bv) * (Bv + 1) / 2;
-            S += M.lbinom(pairs + Ev - 1, Ev);
+        double S = 0.0;
+        const long Bv[2] = {B0, B1};
+        for (int c = 0; c < 2; ++c) {
+            if (_Nt[c] == 0) continue;
+            S += M.lbinom(_Nt[c] - 1, Bv[c] - 1) + M.lgam1(_Nt[c]) + M.logn(_Nt[c]);
+        }
+        if (_edges_dl && Ev > 0) {
+            int64_t pairs;
+            if (_typed) {
+                pairs = _directed ? 2 * int64_t(B0) * B1 : int64_t(B0) * B1;
+            } else {
+                int64_t B = B0 + B1;
+                pairs = _directed ? B * B : B * (B + 1) / 2;
+            }
+            if (pairs > 0) S += M.lbinom(pairs + Ev - 1, Ev);
         }
         return S;
     }
@@ -1186,7 +1303,12 @@ private:
         _occupied.pop_back(); _occ_pos[r] = -1;
     }
     void add_member(int v, int r) {
-        if (_wr[r] == 0) { _occ_pos[r] = static_cast<int>(_occupied.size()); _occupied.push_back(r); }
+        if (_wr[r] == 0) {
+            _occ_pos[r] = static_cast<int>(_occupied.size());
+            _occupied.push_back(r);
+            _gtype[r] = _vtype[v];
+            ++_Bt[_gtype[r]];
+        }
         _pos[v] = static_cast<int>(_members[r].size());
         _members[r].push_back(v);
         _wr[r]++;
@@ -1196,7 +1318,7 @@ private:
         int last = vs.back();
         vs[_pos[v]] = last; _pos[last] = _pos[v];
         vs.pop_back();
-        if (--_wr[r] == 0) remove_occupied(r);
+        if (--_wr[r] == 0) { --_Bt[_gtype[r]]; remove_occupied(r); }
     }
 };
 
@@ -1218,14 +1340,32 @@ public:
     DynUpperLevel& upper(int l) { return _up[l - 1]; }
     const DynUpperLevel& upper(int l) const { return _up[l - 1]; }
 
+    // Bipartite constraint on every level (see DynSBM::set_types). Call
+    // before init(); the initial hierarchy must already be type-pure.
+    void set_types(const std::vector<int>& t) {
+        _base.set_types(t);
+        for (auto& u : _up) u.set_typed(true);
+    }
+    bool typed() const { return _base.typed(); }
+
     void init(const std::vector<std::tuple<int, int, long>>& edges,
               const std::vector<std::vector<int>>& bs) {
         _base.init_from_edges(edges, bs[0]);
         for (size_t l = 1; l < bs.size(); ++l) {
             const auto& locc = (l == 1) ? _base.occupied() : _up[l - 2].occupied();
             const auto& lm = (l == 1) ? _base.m_out() : _up[l - 2].m_out();
-            _up[l - 1].build(bs[l], locc, lm, _base.E());
+            const std::vector<int>* lt = nullptr;
+            if (typed()) lt = (l == 1) ? &_base.group_types() : &_up[l - 2].group_types();
+            _up[l - 1].build(bs[l], locc, lm, _base.E(), lt);
         }
+    }
+
+    // Level-0 groups r and s hold the same vertex type (always true untyped).
+    bool same_type0(int r, int s) const {
+        return !typed() || _base.group_type(r) == _base.group_type(s);
+    }
+    bool same_type_up(int l, int r, int s) const {
+        return !typed() || _up[l - 1].group_type(r) == _up[l - 1].group_type(s);
     }
 
     double entropy() const {
@@ -1262,6 +1402,7 @@ public:
     double upper_move(int l, int x, int t, bool apply) {
         int r = _up[l - 1].group(x);
         if (r == t) return 0.0;
+        if (!_up[l - 1].compatible(x, t)) return std::numeric_limits<double>::infinity();
         bool empties = (_up[l - 1].size(r) == 1), fills = (_up[l - 1].size(t) == 0);
         const auto& lm_out = (l == 1) ? _base.m_out() : _up[l - 2].m_out();
         const auto& lm_in  = (l == 1) ? _base.m_in()  : _up[l - 2].m_in();
@@ -1305,6 +1446,7 @@ public:
             }
             bool empties = (_base.size(r) == 1);
             double dS = vertex_move_dS(v, s);
+            if (std::isinf(dS)) continue;   // target group holds the other type
             if (std::isinf(beta)) {
                 if (dS < 0.0) { vertex_move(v, s); total_dS += dS; ++nmoves; }
                 continue;
@@ -1343,6 +1485,7 @@ public:
                 ++nattempts;
                 double pfwd = 1.0 / static_cast<double>(cands.size());
                 double dS = upper_move(l, x, t, true);
+                if (std::isinf(dS)) continue;   // nothing was applied
                 bool accept = false;
                 if (std::isinf(beta)) accept = (dS < 0.0);
                 else {
@@ -1455,11 +1598,11 @@ public:
             std::vector<std::pair<long, int>> nbrs;
             gt_hash_map<int, long> conn;
             for (const auto& [t, m] : _base.m_out()[r]) {
-                if (t != r && _base.size(t) > 0 && same_parent(0, r, t)) conn[t] += m;
+                if (t != r && _base.size(t) > 0 && same_parent(0, r, t) && same_type0(r, t)) conn[t] += m;
             }
             if (_base.directed()) {
                 for (const auto& [t, m] : _base.m_in()[r]) {
-                    if (t != r && _base.size(t) > 0 && same_parent(0, r, t)) conn[t] += m;
+                    if (t != r && _base.size(t) > 0 && same_parent(0, r, t) && same_type0(r, t)) conn[t] += m;
                 }
             }
             nbrs.reserve(conn.size());
@@ -1477,7 +1620,7 @@ public:
             int n_rand = 0;
             for (int tries = 0; tries < 16 && n_rand < 3; ++tries) {
                 int t = cur_occ[rng.index(cur_occ.size())];
-                if (t == r || !same_parent(0, r, t)) continue;
+                if (t == r || !same_parent(0, r, t) || !same_type0(r, t)) continue;
                 if (std::find(cands.begin(), cands.end(), t) != cands.end()) continue;
                 cands.push_back(t);
                 ++n_rand;
@@ -1541,7 +1684,7 @@ public:
                 const auto& cur_u = _up[l - 1].occupied();
                 std::vector<int> ucands;
                 for (int t : cur_u) {
-                    if (t != r && same_parent(l, r, t)) ucands.push_back(t);
+                    if (t != r && same_parent(l, r, t) && same_type_up(l, r, t)) ucands.push_back(t);
                     if (ucands.size() >= 6) break;
                 }
                 for (int s : ucands) {
@@ -1600,14 +1743,16 @@ private:
     double change_level0(int v, int s, bool apply) {
         int r = _base.group(v);
         if (r == s) return 0.0;
+        if (!_base.compatible(v, s)) return std::numeric_limits<double>::infinity();
         bool empties = (_base.size(r) == 1), fills = (_base.size(s) == 0);
         _cs[0].clear();
         double dS = _base.move_vertex(v, s, apply, _cs[0].edges);
         if (_up.empty()) return dS;
         if (!empties && !fills && _up[0].group(r) == _up[0].group(s))
             return dS;
-        if (empties) _cs[0].weights.emplace_back(r, -1);
-        if (fills) _cs[0].weights.emplace_back(s, +1);
+        int c = _base.vtype(v);
+        if (empties) _cs[0].weights.push_back({r, -1, c});
+        if (fills) _cs[0].weights.push_back({s, +1, c});
         for (int k = 1; k < levels(); ++k) {
             if (_cs[k - 1].empty()) break;
             dS += _up[k - 1].lower_changes(_cs[k - 1], _cs[k], apply);
