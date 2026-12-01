@@ -1,4 +1,4 @@
-# rgraphtool 0.7.0
+# rgraphtool 0.7.1
 
 * `mixed_measured_block_state()` takes `lq`, a fixed false-positive rate
   shared by all dyads, as `measured_block_state()` does. False-negative rates
@@ -39,6 +39,8 @@
   `options(rgraphtool.nthreads)`) means every hardware thread up to the cap
   of 256. Before, the option reported the uncapped hardware count (448 on a
   448-thread machine) while the setter applied 256.
+
+# rgraphtool 0.7.0
 
 * `sample_block_factor()`: new moves on pairs of items, at every level.
   Before, a merge was proposed only with a group that had no parent, and a
