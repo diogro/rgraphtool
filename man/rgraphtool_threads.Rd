@@ -10,7 +10,8 @@ rgraphtool_set_num_threads(nthreads)
 }
 \arguments{
   \item{nthreads}{Positive integer number of worker threads (capped at 256), or
-  \code{"auto"} to use \code{rgraphtool_max_threads()}.}
+  \code{"auto"} to use every hardware thread, up to the cap of 256
+  (\code{min(rgraphtool_max_threads(), 256)}).}
 }
 \description{
 Query and configure the portable C++23 thread pool used to parallelize
