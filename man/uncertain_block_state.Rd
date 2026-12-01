@@ -22,7 +22,7 @@ measured_block_state(graph, n = NULL, x = NULL,
   latent_edges = NULL, latent_weights = NULL,
   degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"),
-  self_loops = FALSE, q_max = Inf)
+  self_loops = FALSE, q_max = Inf, type = NULL)
 
 mixed_measured_block_state(graph, n = NULL, x = NULL,
   n_default = 1L, x_default = 0L,
@@ -32,14 +32,14 @@ mixed_measured_block_state(graph, n = NULL, x = NULL,
   latent_edges = NULL, latent_weights = NULL,
   degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"),
-  self_loops = FALSE, q_max = Inf)
+  self_loops = FALSE, q_max = Inf, type = NULL)
 
 uncertain_block_state(graph, q = NULL, q_default = 0,
   nested = TRUE, blocks = NULL,
   latent_edges = NULL, latent_weights = NULL,
   degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"),
-  self_loops = FALSE, q_max = Inf)
+  self_loops = FALSE, q_max = Inf, type = NULL)
 
 latent_multigraph_block_state(graph, nested = TRUE, blocks = NULL,
   latent_weights = NULL, degree_corrected = TRUE,
@@ -91,6 +91,19 @@ latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L)
   \code{"uniform"}).}
   \item{self_loops}{Whether self-loops are valid dyads in the latent graph.}
   \item{q_max}{Maximum degree cached in the partition-count table.}
+  \item{type}{Optional bipartite vertex types: \code{NULL} (no constraint,
+  the default), the name of a vertex property such as \code{"type"} from
+  \code{bipartite_graph()}, or a length-\eqn{N} logical, 0/1, or two-level
+  vector. When given, only cross-type pairs are dyads: unobserved same-type
+  pairs carry no default measurements and can never become latent edges, SBM
+  groups at every level hold a single type, the partition prior is a product
+  over types, and the edge-count prior counts only cross-type group pairs, so
+  the SBM description length equals \code{bipartite_description_length()} /
+  \code{nested_bipartite_description_length()} for the same partition. Starting
+  partitions must be type-pure; a single level is topped with one group per
+  type when \code{nested = TRUE}, and \code{reconstruct_network(init_sbm =
+  TRUE)} initializes from \code{minimize_(nested_)bipartite_blockmodel_dl()}.
+  Requires \code{self_loops = FALSE}.}
   \item{state}{A \code{rgraphtool_uncertain_block_state} object.}
   \item{sbm}{Include the SBM prior description length (\code{TRUE}) or return
   only the measurement negative log-likelihood (\code{FALSE}).}

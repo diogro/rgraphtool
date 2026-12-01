@@ -82,11 +82,86 @@
   edges
 }
 
+# Bipartite type for uncertain states: NULL (no constraint), a vertex property
+# name, or a length-N logical/0-1/two-level vector. Returns 0/1 integers.
+.uncertain_resolve_type <- function(graph, type, self_loops) {
+  if (is.null(type)) return(NULL)
+  if (is.character(type) && length(type) == 1L &&
+      type %in% graph_vertex_properties(graph)) {
+    type <- graph_vertex_property(graph, type)
+  }
+  t_int <- validate_bipartite_type(graph, type)
+  if (length(unique(t_int)) != 2L) {
+    stop("a bipartite uncertain state needs vertices of both types", call. = FALSE)
+  }
+  if (isTRUE(self_loops)) {
+    stop("self_loops must be FALSE for a bipartite uncertain state", call. = FALSE)
+  }
+  check_bipartite_edges(graph, t_int)
+  t_int
+}
+
+# Type-pure starting hierarchy for a bipartite uncertain state. A single level
+# (or NULL, meaning one group per type) gets a top level with one group per
+# type when nested; every level is checked for groups that mix types.
+.uncertain_typed_bs <- function(blocks, vtype, nested) {
+  levels <- if (is.null(blocks)) {
+    list(vtype + 1L)
+  } else if (inherits(blocks, "rgraphtool_nested_bipartite_block_state") ||
+             inherits(blocks, "rgraphtool_nested_block_state")) {
+    blocks$levels
+  } else if (inherits(blocks, "rgraphtool_bipartite_block_state") ||
+             inherits(blocks, "rgraphtool_block_state")) {
+    list(blocks$blocks)
+  } else if (is.list(blocks)) {
+    blocks
+  } else {
+    list(blocks)
+  }
+  levels <- lapply(levels, function(x) {
+    if (!is.numeric(x) || anyNA(x) || any(x < 1)) {
+      stop("Each element of blocks must be a valid 1-based integer vector", call. = FALSE)
+    }
+    as.integer(x)
+  })
+  if (length(levels[[1L]]) != length(vtype)) {
+    stop(sprintf("blocks[[1]] must have length N (%d)", length(vtype)), call. = FALSE)
+  }
+  if (!isTRUE(nested)) levels <- levels[1L]
+  # node ids at the current level and their types (indexed by node id)
+  nodes <- seq_along(vtype)
+  ntype <- vtype
+  for (l in seq_along(levels)) {
+    if (length(levels[[l]]) < max(nodes)) {
+      stop(sprintf("blocks[[%d]] has fewer entries than nodes at that level", l),
+           call. = FALSE)
+    }
+    b <- levels[[l]][nodes]
+    t <- ntype[nodes]
+    mixed <- tapply(t, b, function(x) length(unique(x)) > 1L)
+    if (any(mixed)) {
+      stop(sprintf("blocks[[%d]] puts nodes of different bipartite types in the same group", l),
+           call. = FALSE)
+    }
+    groups <- sort(unique(b))
+    gtype <- integer(max(groups))
+    gtype[b] <- t
+    nodes <- groups
+    ntype <- gtype
+  }
+  if (isTRUE(nested) && length(levels) == 1L) {
+    top <- rep(1L, max(nodes))
+    top[nodes] <- ntype[nodes] + 1L
+    levels[[2L]] <- top
+  }
+  levels
+}
+
 .uncertain_build_state <- function(model_code, model_name, graph, obs_edges,
                                    obs_v1, obs_v2, def1, def2, hparams,
                                    lp, lq, nested, blocks, latent_edges,
                                    latent_weights, degree_corrected, degree_prior,
-                                   self_loops, q_max) {
+                                   self_loops, q_max, vtype = NULL) {
   graph_pointer(graph)
   N <- graph_num_vertices(graph)
   directed <- isTRUE(graph$directed)
@@ -96,7 +171,11 @@
   degree_corrected <- isTRUE(degree_corrected)
   self_loops <- isTRUE(self_loops)
 
-  bs <- .uncertain_validate_bs(N, blocks, nested)
+  bs <- if (is.null(vtype)) {
+    .uncertain_validate_bs(N, blocks, nested)
+  } else {
+    .uncertain_typed_bs(blocks, vtype, nested)
+  }
 
   if (is.null(latent_edges)) {
     lat_e <- obs_edges
@@ -111,6 +190,10 @@
   keep <- lat_w > 0L
   lat_e <- lat_e[keep, , drop = FALSE]
   lat_w <- lat_w[keep]
+  if (!is.null(vtype) && nrow(lat_e) > 0L &&
+      any(vtype[lat_e[, 1L]] == vtype[lat_e[, 2L]])) {
+    stop("latent_edges must join vertices of different bipartite types", call. = FALSE)
+  }
 
   structure(
     list(
@@ -135,7 +218,8 @@
       lq = as.numeric(lq),
       latent_edges = lat_e,
       latent_weights = as.integer(lat_w),
-      bs = bs
+      bs = bs,
+      vtype = if (is.null(vtype)) integer(0) else as.integer(vtype)
     ),
     class = "rgraphtool_uncertain_block_state"
   )
@@ -152,8 +236,9 @@ measured_block_state <- function(graph, n = NULL, x = NULL,
                                  latent_edges = NULL, latent_weights = NULL,
                                  degree_corrected = TRUE,
                                  degree_prior = c("distributed", "uniform"),
-                                 self_loops = FALSE, q_max = Inf) {
+                                 self_loops = FALSE, q_max = Inf, type = NULL) {
   graph_pointer(graph)
+  vtype <- .uncertain_resolve_type(graph, type, self_loops)
   obs_edges <- graph_edges(graph)
   nv <- .uncertain_resolve_edge_vec(graph, n, 1, "n")
   xv <- .uncertain_resolve_edge_vec(graph, x, 1, "x")
@@ -182,7 +267,7 @@ measured_block_state <- function(graph, n = NULL, x = NULL,
     n_default, x_default, hparams,
     if (is.na(lp)) NaN else lp, if (is.na(lq)) NaN else lq,
     nested, blocks, latent_edges, latent_weights,
-    degree_corrected, match.arg(degree_prior), self_loops, q_max
+    degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
   )
 }
 
@@ -196,8 +281,9 @@ mixed_measured_block_state <- function(graph, n = NULL, x = NULL,
                                        latent_edges = NULL, latent_weights = NULL,
                                        degree_corrected = TRUE,
                                        degree_prior = c("distributed", "uniform"),
-                                       self_loops = FALSE, q_max = Inf) {
+                                       self_loops = FALSE, q_max = Inf, type = NULL) {
   graph_pointer(graph)
+  vtype <- .uncertain_resolve_type(graph, type, self_loops)
   obs_edges <- graph_edges(graph)
   nv <- .uncertain_resolve_edge_vec(graph, n, 1, "n")
   xv <- .uncertain_resolve_edge_vec(graph, x, 1, "x")
@@ -219,7 +305,7 @@ mixed_measured_block_state <- function(graph, n = NULL, x = NULL,
     .MODEL_MIXED, "mixed_measured", graph, obs_edges, nv, xv,
     n_default, x_default, hparams, NaN, NaN,
     nested, blocks, latent_edges, latent_weights,
-    degree_corrected, match.arg(degree_prior), self_loops, q_max
+    degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
   )
 }
 
@@ -230,8 +316,9 @@ uncertain_block_state <- function(graph, q = NULL, q_default = 0,
                                   latent_edges = NULL, latent_weights = NULL,
                                   degree_corrected = TRUE,
                                   degree_prior = c("distributed", "uniform"),
-                                  self_loops = FALSE, q_max = Inf) {
+                                  self_loops = FALSE, q_max = Inf, type = NULL) {
   graph_pointer(graph)
+  vtype <- .uncertain_resolve_type(graph, type, self_loops)
   obs_edges <- graph_edges(graph)
   qv <- .uncertain_resolve_edge_vec(graph, q, 0.5, "q")
   if (any(qv < 0) || any(qv > 1)) {
@@ -245,7 +332,7 @@ uncertain_block_state <- function(graph, q = NULL, q_default = 0,
     .MODEL_UNCERTAIN, "uncertain", graph, obs_edges, qv, numeric(length(qv)),
     q_default, 0, c(1, 1, 1, 1), NaN, NaN,
     nested, blocks, latent_edges, latent_weights,
-    degree_corrected, match.arg(degree_prior), self_loops, q_max
+    degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
   )
 }
 
@@ -267,6 +354,11 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
   )
 }
 
+# States built before bipartite support have no vtype field.
+.uncertain_vtype <- function(state) {
+  if (is.null(state$vtype)) integer(0) else as.integer(state$vtype)
+}
+
 .check_uncertain_state <- function(state) {
   if (!inherits(state, "rgraphtool_uncertain_block_state")) {
     stop("state must be created by measured_block_state(), mixed_measured_block_state(), uncertain_block_state(), or latent_multigraph_block_state()",
@@ -285,7 +377,8 @@ uncertain_description_length <- function(state, sbm = TRUE, density = FALSE,
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    isTRUE(sbm), isTRUE(density), as.numeric(aE), state$q_max
+    isTRUE(sbm), isTRUE(density), as.numeric(aE), state$q_max,
+    .uncertain_vtype(state)
   )
   if (isTRUE(breakdown)) return(res)
   as.numeric(res$total)
@@ -304,7 +397,7 @@ measured_error_posterior <- function(state) {
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    FALSE, FALSE, 1.0, state$q_max
+    FALSE, FALSE, 1.0, state$q_max, .uncertain_vtype(state)
   )
   pa <- res$p_posterior[1L]; pb <- res$p_posterior[2L]
   qa <- res$q_posterior[1L]; qb <- res$q_posterior[2L]
@@ -329,7 +422,7 @@ edge_probabilities <- function(state, edges, log = TRUE, epsilon = 1e-8) {
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    qmat, as.numeric(epsilon), state$q_max
+    qmat, as.numeric(epsilon), state$q_max, .uncertain_vtype(state)
   )
   if (isTRUE(log)) lp else exp(lp)
 }
@@ -337,14 +430,39 @@ edge_probabilities <- function(state, edges, log = TRUE, epsilon = 1e-8) {
 .uncertain_init_sbm_bs <- function(state) {
   N <- state$n_vertices
   if (N <= 1L || nrow(state$latent_edges) == 0L) return(state$bs)
-  # Only auto-initialize if currently a trivial single-block partition
-  if (length(unique(state$bs[[1L]])) > 1L) return(state$bs)
+  vtype <- .uncertain_vtype(state)
+  typed <- length(vtype) > 0L
+  # Only auto-initialize from the trivial partition: a single block, or one
+  # block per type for a bipartite state.
+  b0 <- state$bs[[1L]]
+  trivial <- if (typed) {
+    all(tapply(b0, vtype, function(x) length(unique(x))) == 1L)
+  } else {
+    length(unique(b0)) == 1L
+  }
+  if (!trivial) return(state$bs)
   g_lat <- graph_create(N, directed = state$directed)
   if (nrow(state$latent_edges) > 0L) {
     # Expand multiplicity (cap at 10 for fast initialization)
     w <- pmin(state$latent_weights, 10L)
     idx <- rep.int(seq_len(nrow(state$latent_edges)), w)
     graph_add_edges(g_lat, state$latent_edges[idx, , drop = FALSE])
+  }
+  if (typed) {
+    fit <- if (state$nested) {
+      minimize_nested_bipartite_blockmodel_dl(
+        g_lat, type = as.logical(vtype),
+        degree_corrected = state$degree_corrected,
+        degree_prior = state$degree_prior
+      )
+    } else {
+      minimize_bipartite_blockmodel_dl(
+        g_lat, type = as.logical(vtype),
+        degree_corrected = state$degree_corrected,
+        degree_prior = state$degree_prior
+      )
+    }
+    return(.uncertain_typed_bs(fit, vtype, state$nested))
   }
   if (state$nested) {
     fit <- minimize_nested_blockmodel_dl(
@@ -384,7 +502,8 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     bs_start, state$degree_corrected, state$dist,
     nsamples, burnin, thin, as.numeric(beta),
     as.numeric(pedges), as.numeric(ph), as.numeric(hstep),
-    as.numeric(c), as.numeric(d), isTRUE(collect_partitions), state$q_max
+    as.numeric(c), as.numeric(d), isTRUE(collect_partitions), state$q_max,
+    .uncertain_vtype(state)
   )
 
   edge_df <- data.frame(
@@ -569,7 +688,7 @@ predict_edges <- function(x, candidates, nsamples = 100L, burnin = 50L, thin = 1
       0.5, 0.0, c(1, 1, 1, 1), NaN, NaN,
       obs_e, obs_w, bs_s,
       isTRUE(degree_corrected), dist_flag,
-      cand_mat, as.numeric(epsilon), Inf
+      cand_mat, as.numeric(epsilon), Inf, integer(0)
     )
     lprob_mat[, s] <- lp_s
     prob_sum <- prob_sum + exp(lp_s)
