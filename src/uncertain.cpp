@@ -141,9 +141,14 @@ public:
     }
 
     void sync_mixed_q() {
+        // ra: log P(n, x | edge), per-dyad missed-edge rate ~ Beta(alpha, beta)
+        // rb: log P(n, x | no edge), per-dyad spurious rate ~ Beta(mu, nu),
+        //     or a fixed rate exp(_lq) shared by all dyads
         auto tf = [&](double n, double x) -> std::pair<double, double> {
             double ra = lbeta_d(n - x + _alpha, x + _beta) - lbeta_d(_alpha, _beta);
-            double rb = lbeta_d(x + _mu, n - x + _nu) - lbeta_d(_mu, _nu);
+            double rb = std::isnan(_lq)
+                ? lbeta_d(x + _mu, n - x + _nu) - lbeta_d(_mu, _nu)
+                : x * _lq + (n - x) * log1mexp_d(_lq);
             return {ra, rb};
         };
         _obs_q.clear();
@@ -560,7 +565,8 @@ public:
         if (_model != MODEL_MIXED) return;
         ++nattempts;
         double hs[4] = {_alpha, _beta, _mu, _nu};
-        int j = static_cast<int>(rng.index(4));
+        // With a fixed spurious rate, mu and nu play no role: move alpha, beta only.
+        int j = static_cast<int>(rng.index(std::isnan(_lq) ? 4 : 2));
         double old_h = hs[j];
         double lo_f = std::max(1e-4, old_h - hstep);
         double hi_f = old_h + hstep;
@@ -881,6 +887,7 @@ Rcpp::List cpp_uncertain_reconstruct(
     gt_hash_map<uint64_t, long> edge_weight_sum;
     std::vector<double> entropies;
     std::vector<double> p_means, q_means;
+    std::vector<double> h_samples;   // MIXED: (alpha, beta, mu, nu) per sample
     std::vector<Rcpp::List> part_samples;
     entropies.reserve(nsamples);
     if (model == MODEL_MEASURED) { p_means.reserve(nsamples); q_means.reserve(nsamples); }
@@ -901,6 +908,12 @@ Rcpp::List cpp_uncertain_reconstruct(
             auto qp = eng.q_posterior();
             p_means.push_back(pp.first / (pp.first + pp.second));
             q_means.push_back(qp.first / (qp.first + qp.second));
+        }
+        if (model == MODEL_MIXED) {
+            h_samples.push_back(eng.alpha());
+            h_samples.push_back(eng.beta_hp());
+            h_samples.push_back(eng.mu());
+            h_samples.push_back(eng.nu());
         }
         if (collect_partitions) part_samples.push_back(eng.prior().export_bs());
         if ((s & 15) == 0) Rcpp::checkUserInterrupt();
@@ -947,6 +960,7 @@ Rcpp::List cpp_uncertain_reconstruct(
         Rcpp::Named("q_posterior") = Rcpp::NumericVector::create(qp.first, qp.second),
         Rcpp::Named("p_samples") = p_means,
         Rcpp::Named("q_samples") = q_means,
+        Rcpp::Named("h_samples") = h_samples,
         Rcpp::Named("entropies") = entropies,
         Rcpp::Named("entropy") = eng.total_entropy(),
         Rcpp::Named("dS") = total_dS,

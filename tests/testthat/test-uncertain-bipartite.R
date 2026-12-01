@@ -120,3 +120,39 @@ test_that("bipartite uncertain states validate their inputs", {
   st <- measured_block_state(g, n = "n", x = "x")
   expect_identical(st$vtype, integer(0))
 })
+
+test_that("mixed measured state with a fixed false-positive rate", {
+  g <- make_bip_measured(seed = 7L)
+  type <- graph_vertex_property(g, "type")
+  lq <- log(1e-3); a <- 0.7; b <- 1.8
+  n_def <- 3L
+  st <- mixed_measured_block_state(g, n = "n", x = "x", n_default = n_def, x_default = 0L,
+                                   fn_params = list(alpha = a, beta = b),
+                                   lq = lq, nested = FALSE, type = "type")
+  # latent graph = observed edges: edges use the Beta-integrated missed-edge
+  # term, every other cross-type dyad the fixed spurious-rate term
+  nv <- graph_edge_property(g, "n"); xv <- graph_edge_property(g, "x")
+  n_unobs <- sum(!type) * sum(type) - length(nv)
+  ra <- lbeta(nv - xv + a, xv + b) - lbeta(a, b)
+  rb_unobs <- n_def * log1p(-exp(lq))
+  expect_equal(uncertain_description_length(st, sbm = FALSE),
+               -(sum(ra) + n_unobs * rb_unobs), tolerance = 1e-10)
+
+  set.seed(3)
+  errs <- rgraphtool:::cpp_uncertain_check_moves(
+    st$model_code, st$n_vertices, st$directed, st$self_loops,
+    st$obs_edges, st$obs_v1, st$obs_v2, st$def1, st$def2, st$hparams,
+    st$lp, st$lq, st$latent_edges, st$latent_weights, st$bs,
+    st$degree_corrected, st$dist, 200L, Inf, st$vtype
+  )
+  expect_lt(max(errs), 1e-9)
+
+  set.seed(4)
+  rec <- reconstruct_network(st, nsamples = 50L, burnin = 50L, ph = 0.5)
+  expect_equal(dim(rec$h_samples), c(50L, 4L))
+  expect_true(all(rec$h_samples[, "mu"] == 1) && all(rec$h_samples[, "nu"] == 1))
+  expect_gt(length(unique(rec$h_samples[, "alpha"])), 1L)
+  expect_true(all(type[rec$edges$from] != type[rec$edges$to]))
+
+  expect_error(mixed_measured_block_state(g, lq = 0.5), "lq must be")
+})

@@ -28,6 +28,7 @@ mixed_measured_block_state(graph, n = NULL, x = NULL,
   n_default = 1L, x_default = 0L,
   fn_params = list(alpha = 1, beta = 1),
   fp_params = list(mu = 1, nu = 1),
+  lq = NA_real_,
   nested = TRUE, blocks = NULL,
   latent_edges = NULL, latent_weights = NULL,
   degree_corrected = TRUE,
@@ -74,7 +75,11 @@ latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L)
   for the false-positive error rate \eqn{q}.}
   \item{lp, lq}{Optional fixed log error rates \eqn{\ln p} and \eqn{\ln q}
   (\eqn{\le 0}). Leave as \code{NA_real_} to integrate out unknown error rates
-  under their Beta priors.}
+  under their Beta priors. \code{mixed_measured_block_state()} takes
+  \code{lq} only: every dyad then shares the fixed false-positive rate
+  \eqn{q}, the false-negative rates stay heterogeneous, and the
+  hyperparameter moves of \code{reconstruct_network()} sample \eqn{\alpha}
+  and \eqn{\beta} only.}
   \item{q}{Extraneous edge probability estimates \eqn{q_{ij} \in [0, 1]} for
   observed edges of \code{graph}, given as a numeric vector, edge property
   name, or \code{NULL}.}
@@ -170,7 +175,10 @@ means, and standard deviations for \eqn{p} and \eqn{q}.
 probabilities. \code{reconstruct_network()} returns a
 \code{rgraphtool_reconstruction} containing posterior marginal edge
 probabilities (\code{edges}), a thresholded \code{consensus_graph}, the final
-\code{state}, posterior error-rate traces, and entropy history.
+\code{state}, posterior error-rate traces (\code{p_samples}/\code{q_samples}
+for \code{measured_block_state()}; \code{h_samples}, a matrix of sampled
+\eqn{(\alpha, \beta, \mu, \nu)}, for \code{mixed_measured_block_state()}),
+and entropy history.
 \code{latent_multigraph()} returns a \code{rgraphtool_latent_multigraph} with
 expected edge and self-loop weights (\code{edges}), vertex propensities
 \code{theta_out}/\code{theta_in}, and convergence diagnostics.

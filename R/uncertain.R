@@ -277,6 +277,7 @@ mixed_measured_block_state <- function(graph, n = NULL, x = NULL,
                                        n_default = 1L, x_default = 0L,
                                        fn_params = list(alpha = 1, beta = 1),
                                        fp_params = list(mu = 1, nu = 1),
+                                       lq = NA_real_,
                                        nested = TRUE, blocks = NULL,
                                        latent_edges = NULL, latent_weights = NULL,
                                        degree_corrected = TRUE,
@@ -301,9 +302,12 @@ mixed_measured_block_state <- function(graph, n = NULL, x = NULL,
   if (any(!is.finite(hparams)) || any(hparams <= 0)) {
     stop("Beta hyperparameters (alpha, beta, mu, nu) must be positive finite numbers", call. = FALSE)
   }
+  if (!is.na(lq) && (!is.finite(lq) || lq > 0)) {
+    stop("lq must be NA or a non-positive log-probability (<= 0)", call. = FALSE)
+  }
   .uncertain_build_state(
     .MODEL_MIXED, "mixed_measured", graph, obs_edges, nv, xv,
-    n_default, x_default, hparams, NaN, NaN,
+    n_default, x_default, hparams, NaN, if (is.na(lq)) NaN else lq,
     nested, blocks, latent_edges, latent_weights,
     degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
   )
@@ -546,6 +550,10 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     q_posterior = res$q_posterior,
     p_samples = res$p_samples,
     q_samples = res$q_samples,
+    h_samples = if (length(res$h_samples)) {
+      matrix(res$h_samples, ncol = 4L, byrow = TRUE,
+             dimnames = list(NULL, c("alpha", "beta", "mu", "nu")))
+    } else NULL,
     final_hparams = res$final_hparams,
     entropies = res$entropies,
     entropy = res$entropy,

@@ -1,5 +1,10 @@
 # rgraphtool 0.7.0
 
+* `mixed_measured_block_state()` takes `lq`, a fixed false-positive rate
+  shared by all dyads, as `measured_block_state()` does. False-negative rates
+  stay heterogeneous, and hyperparameter moves then sample only `alpha` and
+  `beta`. `reconstruct_network()` returns `h_samples`, the sampled
+  `(alpha, beta, mu, nu)`, for mixed states.
 * `measured_block_state()`, `mixed_measured_block_state()` and
   `uncertain_block_state()` take a new `type` argument (a vertex property
   name such as `"type"` from `bipartite_graph()`, or a vector) for bipartite
