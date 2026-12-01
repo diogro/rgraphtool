@@ -31,7 +31,8 @@ enum MeasModel {
     MODEL_MEASURED = 0,
     MODEL_MIXED = 1,
     MODEL_UNCERTAIN = 2,
-    MODEL_LATENT_MULTI = 3
+    MODEL_LATENT_MULTI = 3,
+    MODEL_LLR = 4
 };
 
 class UncertainEngine {
@@ -200,6 +201,25 @@ public:
         recompute_q_sum();
     }
 
+    // Per-dyad log-likelihood ratios log P(data | edge) - log P(data | no edge),
+    // supplied by the caller; unlisted dyads take llr_default (-Inf: never an
+    // edge). log_lik_const = sum over all dyads of log P(data | no edge), so
+    // the measurement entropy is -(log_lik_const + sum of llr over edges).
+    void setup_llr(const std::vector<std::tuple<int, int, double>>& obs_llr,
+                   double llr_default, double log_lik_const) {
+        _obs_q.clear();
+        _obs_keys.clear();
+        for (const auto& [u0, v0, l] : obs_llr) {
+            if (!valid_dyad(u0, v0)) continue;
+            uint64_t k = key(u0, v0);
+            if (_obs_q.find(k) == _obs_q.end()) _obs_keys.push_back(k);
+            _obs_q[k] = l;
+        }
+        _q_def = llr_default;
+        _S_const = log_lik_const;
+        recompute_q_sum();
+    }
+
     void setup_latent_multi(const std::vector<std::pair<int, int>>& obs_edges) {
         _obs_q.clear();
         _obs_keys.clear();
@@ -250,7 +270,7 @@ public:
                     _T_pos += _x_def;
                 }
             }
-        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN) {
+        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN || _model == MODEL_LLR) {
             recompute_q_sum();
         }
     }
@@ -287,7 +307,7 @@ public:
         double S = 0.0;
         if (_model == MODEL_MEASURED) {
             S = meas_entropy_from(_M_pos, _T_pos);
-        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN) {
+        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN || _model == MODEL_LLR) {
             if (_n_ninf_q > 0) return INF;
             S = -(_S_const + _q_sum);
         } else if (_model == MODEL_LATENT_MULTI) {
@@ -339,7 +359,7 @@ public:
                 dS_meas = meas_entropy_from(_M_pos + sgn * ni, _T_pos + sgn * xi) -
                           meas_entropy_from(_M_pos, _T_pos);
             }
-        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN) {
+        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN || _model == MODEL_LLR) {
             if ((w0 == 0 && w1 > 0) || (w0 > 0 && w1 == 0)) {
                 double qv = get_q_val(k);
                 if (w1 > 0) {
@@ -378,7 +398,7 @@ public:
                 _T_pos += sgn * xi;
                 dS_meas = meas_entropy_from(_M_pos, _T_pos) - s_old;
             }
-        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN) {
+        } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN || _model == MODEL_LLR) {
             if ((w0 == 0 && w1 > 0) || (w0 > 0 && w1 == 0)) {
                 double qv = get_q_val(k);
                 int sgn = (w1 > 0) ? 1 : -1;
@@ -698,6 +718,13 @@ UncertainEngine build_uncertain_engine(
         }
         eng.setup_measured(obs, static_cast<long>(def1), static_cast<long>(def2),
                            hparams[0], hparams[1], hparams[2], hparams[3], lp, lq);
+    } else if (model == MODEL_LLR) {
+        std::vector<std::tuple<int, int, double>> obs;
+        obs.reserve(obs_edges.nrow());
+        for (int i = 0; i < obs_edges.nrow(); ++i) {
+            obs.emplace_back(obs_edges(i, 0) - 1, obs_edges(i, 1) - 1, obs_v1[i]);
+        }
+        eng.setup_llr(obs, def1, def2);
     } else if (model == MODEL_UNCERTAIN) {
         std::vector<std::tuple<int, int, double>> obs;
         obs.reserve(obs_edges.nrow());

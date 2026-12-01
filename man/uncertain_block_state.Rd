@@ -3,6 +3,8 @@
 \alias{mixed_measured_block_state}
 \alias{uncertain_block_state}
 \alias{latent_multigraph_block_state}
+\alias{llr_block_state}
+\alias{set_dyad_llr}
 \alias{uncertain_description_length}
 \alias{measured_error_posterior}
 \alias{edge_probabilities}
@@ -41,6 +43,15 @@ uncertain_block_state(graph, q = NULL, q_default = 0,
   degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"),
   self_loops = FALSE, q_max = Inf, type = NULL)
+
+llr_block_state(graph, dyads, llr, llr_default = -Inf,
+  log_lik_const = 0, nested = TRUE, blocks = NULL,
+  latent_edges = NULL, latent_weights = NULL,
+  degree_corrected = TRUE,
+  degree_prior = c("distributed", "uniform"),
+  self_loops = FALSE, q_max = Inf, type = NULL)
+
+set_dyad_llr(state, llr, llr_default = state$def1)
 
 latent_multigraph_block_state(graph, nested = TRUE, blocks = NULL,
   latent_weights = NULL, degree_corrected = TRUE,
@@ -84,6 +95,17 @@ latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L)
   observed edges of \code{graph}, given as a numeric vector, edge property
   name, or \code{NULL}.}
   \item{q_default}{Default probability in \eqn{[0, 1]} for unobserved dyads.}
+  \item{dyads, llr}{For \code{llr_block_state()}: a two-column matrix of
+  1-based vertex pairs and, for each, the log-likelihood ratio
+  \eqn{\ln P(\mathrm{data} \mid A_{ij} = 1) - \ln P(\mathrm{data} \mid A_{ij} = 0)}
+  of the caller's own measurement model (for example per-dyad detection
+  probabilities that depend on covariates). Unlike the other constructors,
+  the edges of \code{graph} only set the starting latent network.}
+  \item{llr_default}{Log-likelihood ratio of dyads not listed in
+  \code{dyads}; \code{-Inf} (the default) makes them impossible edges.}
+  \item{log_lik_const}{Optional \eqn{\sum_{ij} \ln P(\mathrm{data} \mid A_{ij} = 0)},
+  added so that \code{uncertain_description_length()} is the full negative
+  log-likelihood; it does not affect sampling.}
   \item{nested}{Whether to place a nested hierarchical SBM prior (\code{TRUE})
   or a flat SBM prior (\code{FALSE}) on the latent multigraph.}
   \item{blocks}{Optional initial partition: \code{NULL}, a length-\eqn{N}
@@ -159,6 +181,11 @@ prior with a measurement likelihood over observed dyads:
   \eqn{(\alpha, \beta, \mu, \nu)}.
   \item \code{uncertain_block_state()}: extraneous per-edge probability
   estimates \eqn{q_{ij}} and default non-edge probability \eqn{q_{\mathrm{default}}}.
+  \item \code{llr_block_state()}: any measurement model whose likelihood
+  factorises over dyads, given as per-dyad log-likelihood ratios.
+  \code{set_dyad_llr()} replaces the ratios of an existing state (for
+  example between Gibbs updates of the measurement model's parameters),
+  keeping its latent network and partition.
   \item \code{latent_multigraph_block_state()}: Bayesian posterior over latent
   edge multiplicities and self-loops conditioned on an erased simple graph.
 }

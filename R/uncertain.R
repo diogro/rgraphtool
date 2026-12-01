@@ -9,6 +9,7 @@
 .MODEL_MIXED <- 1L
 .MODEL_UNCERTAIN <- 2L
 .MODEL_LATENT_MULTI <- 3L
+.MODEL_LLR <- 4L
 
 .uncertain_resolve_edge_vec <- function(graph, val, default_val, name) {
   m <- graph_num_edges(graph)
@@ -342,6 +343,78 @@ uncertain_block_state <- function(graph, q = NULL, q_default = 0,
 
 #' @noRd
 #' @export
+llr_block_state <- function(graph, dyads, llr, llr_default = -Inf,
+                            log_lik_const = 0,
+                            nested = TRUE, blocks = NULL,
+                            latent_edges = NULL, latent_weights = NULL,
+                            degree_corrected = TRUE,
+                            degree_prior = c("distributed", "uniform"),
+                            self_loops = FALSE, q_max = Inf, type = NULL) {
+  graph_pointer(graph)
+  N <- graph_num_vertices(graph)
+  vtype <- .uncertain_resolve_type(graph, type, self_loops)
+  dyads <- .uncertain_validate_edges_mat(dyads, N, "dyads")
+  if (!is.numeric(llr) || length(llr) != nrow(dyads) || anyNA(llr)) {
+    stop("llr must be a numeric vector with one value per row of dyads", call. = FALSE)
+  }
+  if (!is.numeric(llr_default) || length(llr_default) != 1L || is.na(llr_default)) {
+    stop("llr_default must be a single number (-Inf: unlisted dyads are never edges)",
+         call. = FALSE)
+  }
+  if (!is.numeric(log_lik_const) || length(log_lik_const) != 1L ||
+      !is.finite(log_lik_const)) {
+    stop("log_lik_const must be a single finite number", call. = FALSE)
+  }
+  if (!is.null(vtype) && nrow(dyads) > 0L &&
+      any(vtype[dyads[, 1L]] == vtype[dyads[, 2L]])) {
+    stop("dyads must join vertices of different bipartite types", call. = FALSE)
+  }
+  # the graph's edges are the starting latent network, not the dyad list
+  if (is.null(latent_edges)) latent_edges <- graph_edges(graph)
+  st <- .uncertain_build_state(
+    .MODEL_LLR, "llr", graph, dyads, as.numeric(llr), numeric(length(llr)),
+    llr_default, log_lik_const, c(1, 1, 1, 1), NaN, NaN,
+    nested, blocks, latent_edges, latent_weights,
+    degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
+  )
+  .llr_check_latent(st)
+  st
+}
+
+#' @noRd
+#' @export
+set_dyad_llr <- function(state, llr, llr_default = state$def1) {
+  .check_uncertain_state(state)
+  if (!identical(state$model, "llr")) {
+    stop("set_dyad_llr() requires a state from llr_block_state()", call. = FALSE)
+  }
+  if (!is.numeric(llr) || length(llr) != length(state$obs_v1) || anyNA(llr)) {
+    stop("llr must have one value per dyad of the state", call. = FALSE)
+  }
+  state$obs_v1 <- as.numeric(llr)
+  state$def1 <- as.numeric(llr_default)
+  .llr_check_latent(state)
+  state
+}
+
+# Latent edges must be possible under the current log-likelihood ratios.
+.llr_check_latent <- function(state) {
+  le <- state$latent_edges
+  if (!nrow(le)) return(invisible(TRUE))
+  kd <- paste(pmin(state$obs_edges[, 1L], state$obs_edges[, 2L]),
+              pmax(state$obs_edges[, 1L], state$obs_edges[, 2L]))
+  kl <- paste(pmin(le[, 1L], le[, 2L]), pmax(le[, 1L], le[, 2L]))
+  l <- state$obs_v1[match(kl, kd)]
+  l[is.na(l)] <- state$def1
+  if (any(l == -Inf)) {
+    stop("some latent edges have llr = -Inf (impossible under the measurement model)",
+         call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' @noRd
+#' @export
 latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
                                           latent_weights = NULL,
                                           degree_corrected = TRUE,
@@ -365,7 +438,7 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
 
 .check_uncertain_state <- function(state) {
   if (!inherits(state, "rgraphtool_uncertain_block_state")) {
-    stop("state must be created by measured_block_state(), mixed_measured_block_state(), uncertain_block_state(), or latent_multigraph_block_state()",
+    stop("state must be created by measured_block_state(), mixed_measured_block_state(), uncertain_block_state(), llr_block_state(), or latent_multigraph_block_state()",
          call. = FALSE)
   }
 }

@@ -1,3 +1,17 @@
+# rgraphtool 0.7.2
+
+* `llr_block_state()`: network reconstruction for any measurement model
+  whose likelihood factorises over dyads. The caller gives each dyad's
+  log-likelihood ratio log P(data | edge) - log P(data | no edge), for example
+  from per-dyad detection probabilities that depend on covariates; unlisted
+  dyads default to impossible edges. The graph's edges set the starting
+  latent network. With ratios built from fixed error rates, the description
+  length equals `measured_block_state(lp, lq)`. Works with `type` for
+  bipartite networks.
+* `set_dyad_llr()` replaces the ratios of an existing state, keeping its
+  latent network and partition, for Gibbs updates of the measurement model's
+  parameters between `reconstruct_network()` calls.
+
 # rgraphtool 0.7.1
 
 * `mixed_measured_block_state()` takes `lq`, a fixed false-positive rate
