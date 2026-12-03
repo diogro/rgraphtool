@@ -68,7 +68,8 @@ edge_probabilities(state, edges, log = TRUE, epsilon = 1e-8)
 reconstruct_network(state, nsamples = 200L, burnin = 100L, thin = 1L,
   beta = 1, pedges = 0.5, ph = 0.1, hstep = 1,
   c = 1, d = 0.01, init_sbm = TRUE,
-  collect_partitions = FALSE, threshold = 0.5)
+  collect_partitions = FALSE, threshold = 0.5,
+  heat_bath = 0.5, epsilon = 1e-8)
 
 latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L, type = NULL)
 }
@@ -145,7 +146,13 @@ latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L, type = NULL)
   \item{log}{Return log-probabilities (\code{TRUE}) or probabilities
   (\code{FALSE}).}
   \item{epsilon}{Convergence tolerance for latent multiplicity summation or EM
-  iteration.}
+  iteration. In \code{reconstruct_network()} it is the truncation tolerance
+  of the heat-bath updates: the sum over multiplicities stops when a
+  decreasing term adds less than this fraction of the total.}
+  \item{heat_bath}{For \code{\link{latent_poisson_block_state}} only: the
+  fraction of edge steps that draw a dyad's multiplicity from its exact
+  conditional distribution, in place of a step of plus or minus one. Ignored
+  by the other states.}
   \item{nsamples, burnin, thin}{Number of posterior samples collected, burn-in
   sweeps discarded, and sweeps between consecutive samples.}
   \item{beta}{Inverse MCMC temperature (default 1 for posterior sampling).}

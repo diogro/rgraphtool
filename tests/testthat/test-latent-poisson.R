@@ -531,3 +531,113 @@ test_that("15c: count measurements validate their inputs", {
                "latent_poisson_block_state")
   expect_error(multiplicity_marginals(st), "reconstruct_network")
 })
+
+# ---------------------------------------------------------------------------
+# 15d: heat-bath dyad updates
+
+# two dyads with counts that put the multiplicities near 60 and 25
+lp_big_w <- function() {
+  g <- bipartite_graph(matrix(1, 1L, 2L), weight_mode = "binary")
+  dy <- cbind(c(1L, 1L), c(2L, 3L))
+  rows <- c(1L, 1L, 2L, 2L)
+  m <- dyad_measurement("poisson", dy[rows, ], count = c(70, 50, 20, 31), exposure = c(1.1, 0.9, 1, 1),
+                        fp_rate = 0.05)
+  make <- function(w) latent_poisson_block_state(
+    g, m, type = "type", nested = FALSE, blocks = c(1L, 2L, 2L),
+    latent_edges = dy[w > 0L, , drop = FALSE], latent_weights = w[w > 0L])
+  W <- 130L
+  grid <- as.matrix(expand.grid(0:W, 0:W))
+  S <- apply(grid, 1L, function(w) uncertain_description_length(make(as.integer(w))))
+  P <- exp(-(S - min(S))); P <- P / sum(P)
+  mean_w <- colSums(P * grid)
+  list(dy = dy, make = make, mean_w = mean_w, sd_w = sqrt(colSums(P * grid^2) - mean_w^2),
+       edge_mass = max(colSums(P * (grid == W))))
+}
+
+test_that("15d: heat-bath updates match enumeration at large multiplicities", {
+  b <- lp_big_w()
+  expect_lt(b$edge_mass, 1e-8)
+  expect_gt(min(b$mean_w), 20)
+  start <- b$make(c(1L, 1L))
+  # pure heat-bath, from a start far from the mode and with a short burn-in
+  set.seed(80)
+  rec <- reconstruct_network(start, nsamples = 20000L, burnin = 20L, pedges = 1, init_sbm = FALSE, heat_bath = 1)
+  mm <- multiplicity_marginals(rec)
+  expect_equal(mm$p_edge, c(1, 1))
+  expect_lt(max(abs(mm$mean_w - b$mean_w) / b$sd_w), 0.05)
+  expect_lt(max(abs(mm$sd_w / b$sd_w - 1)), 0.05)
+  # the entropy trace stays that of the state
+  expect_equal(rec$entropies[length(rec$entropies)], uncertain_description_length(rec$state), tolerance = 1e-9)
+  # mixed with the +/-1 moves
+  set.seed(81)
+  mm <- multiplicity_marginals(reconstruct_network(start, nsamples = 20000L, burnin = 20L, pedges = 1,
+                                                   init_sbm = FALSE, heat_bath = 0.3))
+  expect_lt(max(abs(mm$mean_w - b$mean_w) / b$sd_w), 0.05)
+  # the +/-1 walk alone has not arrived after the same burn-in
+  set.seed(82)
+  slow <- reconstruct_network(start, nsamples = 1L, burnin = 5L, pedges = 1, init_sbm = FALSE, heat_bath = 0)
+  fast <- reconstruct_network(start, nsamples = 1L, burnin = 5L, pedges = 1, init_sbm = FALSE, heat_bath = 1)
+  expect_lt(sum(slow$state$latent_weights), 0.5 * sum(b$mean_w))
+  expect_gt(sum(fast$state$latent_weights), 0.7 * sum(b$mean_w))
+})
+
+test_that("15d: the truncation tolerance of the heat bath has a small, bounded bias", {
+  b <- lp_big_w()
+  start <- b$make(c(60L, 25L))
+  run <- function(eps, seed) {
+    set.seed(seed)
+    multiplicity_marginals(reconstruct_network(start, nsamples = 20000L, burnin = 20L, pedges = 1,
+                                               init_sbm = FALSE, heat_bath = 1, epsilon = eps))
+  }
+  tight <- run(1e-12, 83L)
+  expect_lt(max(abs(tight$mean_w - b$mean_w) / b$sd_w), 0.05)
+  # a loose tolerance cuts the upper tail: the mean drops, by little
+  loose <- run(1e-2, 84L)
+  expect_true(all(loose$mean_w < b$mean_w))
+  expect_lt(max((b$mean_w - loose$mean_w) / b$sd_w), 0.25)
+  expect_error(reconstruct_network(start, epsilon = 0), "epsilon")
+  expect_error(reconstruct_network(start, heat_bath = 2), "heat_bath")
+})
+
+test_that("15d: heat-bath updates respect forbidden multiplicities and the greedy limit", {
+  g <- bipartite_graph(matrix(1, 2L, 2L), weight_mode = "binary")
+  dy <- cbind(c(1L, 2L, 1L, 2L), c(3L, 3L, 4L, 4L))
+  # only even multiplicities up to 8 are possible, and zero is not for the first dyad
+  ev <- ifelse(0:8 %% 2L == 0L, 0, -Inf)
+  tab <- list(replace(ev, 1L, -Inf), ev, ev + 0.3 * (0:8), ev)
+  m <- dyad_measurement("table", dy, table = tab, default = c(0, -Inf))
+  st <- latent_poisson_block_state(g, m, type = "type", nested = FALSE, blocks = c(1L, 1L, 2L, 2L),
+                                   latent_edges = dy[1L, , drop = FALSE], latent_weights = 2L)
+  seen <- integer(0)
+  set.seed(85)
+  for (r in 1:60) {
+    st <- reconstruct_network(st, nsamples = 1L, burnin = 3L, pedges = 1, init_sbm = FALSE, heat_bath = 1)$state
+    w <- st$latent_weights
+    expect_true(all(w %% 2L == 0L & w <= 8L))
+    expect_true(any(st$latent_edges[, 1L] == 1L & st$latent_edges[, 2L] == 3L))
+    seen <- union(seen, w)
+  }
+  expect_setequal(seen, c(2L, 4L, 6L, 8L))             # jumps that +/-1 moves cannot make
+  # erased: listed dyads keep w > 0 and unlisted ones stay empty
+  se <- latent_poisson_block_state(g, dyad_measurement("erased", dy[c(1L, 4L), ]), type = "type", nested = FALSE)
+  set.seed(86)
+  re <- reconstruct_network(se, nsamples = 200L, burnin = 10L, heat_bath = 1)
+  expect_equal(nrow(re$edges), 2L)
+  expect_equal(re$edges$prob, c(1, 1))
+  # beta = Inf: every update takes the conditional mode, so the entropy cannot rise
+  b <- lp_count_data(seed = 5L)
+  set.seed(87)
+  n <- stats::rpois(length(b$rows), ifelse(b$w[b$rows] > 0, 6 * b$w[b$rows], 0.05) * b$eps)
+  sg <- latent_poisson_block_state(
+    b$g, dyad_measurement("poisson", b$dy[b$rows, ], count = n, exposure = b$eps, fp_rate = 0.05),
+    type = "type", nested = FALSE)
+  S0 <- uncertain_description_length(sg)
+  rg <- reconstruct_network(sg, nsamples = 1L, burnin = 30L, pedges = 1, init_sbm = FALSE, beta = Inf, heat_bath = 1)
+  S1 <- uncertain_description_length(rg$state)
+  expect_lt(S1, S0)
+  pm <- edge_multiplicity_probabilities(rg$state, b$dy, w_max = 60L)
+  wf <- integer(nrow(b$dy))
+  wf[match(paste(rg$state$latent_edges[, 1L], rg$state$latent_edges[, 2L]), paste(b$dy[, 1L], b$dy[, 2L]))] <-
+    rg$state$latent_weights
+  expect_equal(wf, unname(apply(pm, 1L, which.max)) - 1L)   # a fixed point of the mode update
+})

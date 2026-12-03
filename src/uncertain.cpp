@@ -725,6 +725,58 @@ public:
         return out;
     }
 
+    // Heat-bath update of one dyad (latent Poisson model): the multiplicity
+    // is drawn from its full conditional given the rest of the state, with
+    // terms beta * [ll(m) - dS_sbm(0 -> m)] summed over m = 0, 1, ... until a
+    // decreasing term adds less than epsilon to the total. At beta = inf the
+    // largest term is taken. Returns whether the multiplicity changed.
+    bool heat_bath_update(int u, int v, Rng& rng, double beta, double epsilon, double& total_dS) {
+        if (!valid_dyad(u, v)) return false;
+        int i = meas_index(key(u, v));
+        bool loop = (u == v);
+        long cap = std::min(1L << 20, _meas->w_max(i, loop));
+        long w0 = _prior.base().get_w(u, v);
+        if (cap == 0 && w0 == 0) return false;
+        double dS0 = (w0 > 0) ? apply_edge_move(u, v, -w0) : 0.0;
+        bool greedy = std::isinf(beta);
+        _hb_terms.clear();
+        double l0 = _meas->ll(i, loop, 0);
+        _hb_terms.push_back(greedy || l0 == -INF ? l0 : beta * l0);
+        double tot = _hb_terms[0], prev = -INF;
+        for (long m = 1; m <= cap; ++m) {
+            double lm = _meas->ll(i, loop, m);
+            if (lm == -INF) { _hb_terms.push_back(-INF); continue; }
+            double lt = lm - _prior.edge_delta(u, v, m, false);
+            if (!greedy) lt *= beta;
+            _hb_terms.push_back(lt);
+            tot = log_sum_exp(tot, lt);
+            bool conv = (m > 2 && lt < prev && std::exp(lt - tot) < epsilon);
+            prev = lt;
+            if (conv) break;
+        }
+        long w1 = w0;
+        if (tot > -INF) {
+            if (greedy) {
+                w1 = static_cast<long>(std::max_element(_hb_terms.begin(), _hb_terms.end()) - _hb_terms.begin());
+            } else {
+                double r = rng.unif(), acc = 0.0;
+                w1 = -1;
+                long last = 0;
+                for (size_t m = 0; m < _hb_terms.size(); ++m) {
+                    if (_hb_terms[m] == -INF) continue;
+                    last = static_cast<long>(m);
+                    acc += std::exp(_hb_terms[m] - tot);
+                    if (r < acc) { w1 = last; break; }
+                }
+                if (w1 < 0) w1 = last;
+            }
+        }
+        double dS1 = (w1 > 0) ? apply_edge_move(u, v, w1) : 0.0;
+        if (w1 == w0) return false;
+        total_dS += dS0 + dS1;
+        return true;
+    }
+
     // Exact detailed-balance edge MCMC sweep:
     // - LATENT_MULTI: visits observed edges (min_w=1) and self-loops (min_w=0 if enabled).
     // - MEASURED/MIXED/UNCERTAIN: mixture of:
@@ -734,8 +786,11 @@ public:
     //         (reverse picks uniform active edge from A', propose w' -> w' - 1)
     //       - with prob 0.5, pick uniform active edge from A, propose w -> w - 1
     //         (reverse picks uniform dyad from M, propose w' -> w' + 1)
+    // - LATENT_POISSON: the same mixture, with a fraction p_hb of the steps
+    //   replaced by a heat-bath update of a listed or a uniform dyad.
     void edge_mcmc_sweep(Rng& rng, double beta, int n_steps,
-                         double& total_dS, size_t& nattempts, size_t& nmoves) {
+                         double& total_dS, size_t& nattempts, size_t& nmoves,
+                         double p_hb = 0.0, double hb_epsilon = 1e-8) {
         if (_N <= 1 || _M_dyads == 0) return;
 
         if (_model == MODEL_LATENT_MULTI) {
@@ -786,6 +841,15 @@ public:
         int steps = std::max(1, n_steps);
         double log_M = std::log(static_cast<double>(_M_dyads));
         for (int st = 0; st < steps; ++st) {
+            if (_model == MODEL_LATENT_POISSON && p_hb > 0.0 && rng.unif() < p_hb) {
+                // dyad chosen independently of the state, so the Gibbs draw is exact
+                std::pair<int, int> uv = (!_obs_keys.empty() && rng.unif() < 0.5)
+                    ? unpack_key(_obs_keys[rng.index(_obs_keys.size())])
+                    : sample_uniform_dyad(rng);
+                ++nattempts;
+                if (heat_bath_update(uv.first, uv.second, rng, beta, hb_epsilon, total_dS)) ++nmoves;
+                continue;
+            }
             if (!_obs_keys.empty() && rng.unif() < 0.5) {
                 // Move A: observed dyad (state-independent selection)
                 auto [u, v] = unpack_key(_obs_keys[rng.index(_obs_keys.size())]);
@@ -898,6 +962,7 @@ public:
     double nu() const { return _nu; }
 
 private:
+    std::vector<double> _hb_terms;   // scratch of heat_bath_update()
     int _model;
     int _N;
     bool _directed, _self_loops;
@@ -1244,7 +1309,8 @@ Rcpp::List cpp_uncertain_reconstruct(
     int nsamples, int burnin, int thin, double beta,
     double pedges, double ph, double hstep, double c_prop, double d_prop,
     bool collect_partitions, double q_max,
-    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
+    double heat_bath = 0.0, double hb_epsilon = 1e-8) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
         hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
@@ -1257,7 +1323,7 @@ Rcpp::List cpp_uncertain_reconstruct(
         if (model == MODEL_MIXED && rng.unif() < ph) {
             eng.h_mcmc_step(rng, beta, hstep, total_dS, nattempts, nmoves);
         } else if (rng.unif() < pedges) {
-            eng.edge_mcmc_sweep(rng, beta, edge_steps, total_dS, nattempts, nmoves);
+            eng.edge_mcmc_sweep(rng, beta, edge_steps, total_dS, nattempts, nmoves, heat_bath, hb_epsilon);
         } else {
             eng.prior().mcmc_sweep(rng, beta, c_prop, d_prop, total_dS, nattempts, nmoves);
         }

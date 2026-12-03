@@ -473,8 +473,8 @@ cpp_uncertain_check_moves <- function(model, N, directed, self_loops, obs_edges,
     .Call(`_rgraphtool_cpp_uncertain_check_moves`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nmoves, q_max, vtype, meas)
 }
 
-cpp_uncertain_reconstruct <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas = NULL) {
-    .Call(`_rgraphtool_cpp_uncertain_reconstruct`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas)
+cpp_uncertain_reconstruct <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas = NULL, heat_bath = 0.0, hb_epsilon = 1e-8) {
+    .Call(`_rgraphtool_cpp_uncertain_reconstruct`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas, heat_bath, hb_epsilon)
 }
 
 cpp_latent_multigraph_em <- function(pointer, epsilon, max_niter, vtype) {

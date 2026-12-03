@@ -26,6 +26,12 @@
   posterior P(w > 0), mean and standard deviation per dyad.
   The `edges` of `reconstruct_network()` gain `sd_weight`, the posterior
   standard deviation of the multiplicity, for every state.
+* Heat-bath dyad updates for `latent_poisson_block_state()` (milestone 15,
+  step d). `reconstruct_network()` gains `heat_bath`, the fraction of edge
+  steps that draw a dyad's multiplicity from its exact conditional
+  distribution (default 0.5), and `epsilon`, the truncation tolerance of that
+  draw. Multiplicities in the tens or hundreds are reached in one step and
+  not by a walk of plus or minus one. Other states are unchanged.
 * `latent_multigraph_block_state()` and `latent_multigraph()` take `type` for
   bipartite graphs. The Bayesian state then has no self-loops (`self_loops`
   defaults to `is.null(type)`) and type-pure groups. The EM runs over

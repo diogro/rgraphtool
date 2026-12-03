@@ -782,7 +782,8 @@ them as an rgraphtool extension and keep the upstream state names unchanged.
   `edge_multiplicity_probabilities()`. The marginals (probability, mean and
   standard deviation) are always collected by `reconstruct_network()` and
   read with `multiplicity_marginals()`, with no `collect` argument.
-- [ ] 15d. Heat-bath dyad updates with enumeration tests at larger $w$.
+- [x] 15d. Heat-bath dyad updates with enumeration tests at larger $w$
+  (`reconstruct_network(heat_bath = , epsilon = )`).
 - [ ] 15e. Optional C++ moves for $\phi$ and $q$.
 - [ ] 15f. Rd files by hand and `tools::codoc()`, `_pkgdown.yml`, NEWS, and
   `demo("weighted_reconstruction")` (simulated counts, end to end in

@@ -890,8 +890,17 @@ edge_probabilities <- function(state, edges, log = TRUE, epsilon = 1e-8) {
 reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L,
                                 beta = 1, pedges = 0.5, ph = 0.1, hstep = 1,
                                 c = 1, d = 0.01, init_sbm = TRUE,
-                                collect_partitions = FALSE, threshold = 0.5) {
+                                collect_partitions = FALSE, threshold = 0.5,
+                                heat_bath = 0.5, epsilon = 1e-8) {
   .check_uncertain_state(state)
+  heat_bath <- as.numeric(heat_bath)
+  if (length(heat_bath) != 1L || is.na(heat_bath) || heat_bath < 0 || heat_bath > 1) {
+    stop("heat_bath must be a probability", call. = FALSE)
+  }
+  epsilon <- as.numeric(epsilon)
+  if (length(epsilon) != 1L || is.na(epsilon) || epsilon <= 0 || epsilon >= 1) {
+    stop("epsilon must be in (0, 1)", call. = FALSE)
+  }
   nsamples <- as.integer(nsamples)
   burnin <- as.integer(burnin)
   thin <- as.integer(thin)
@@ -909,7 +918,7 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     nsamples, burnin, thin, as.numeric(beta),
     as.numeric(pedges), as.numeric(ph), as.numeric(hstep),
     as.numeric(c), as.numeric(d), isTRUE(collect_partitions), state$q_max,
-    .uncertain_vtype(state), .uncertain_meas(state)
+    .uncertain_vtype(state), .uncertain_meas(state), heat_bath, epsilon
   )
 
   edge_df <- data.frame(

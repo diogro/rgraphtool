@@ -143,6 +143,15 @@ The count families add the terms that do not depend on the multiplicities
 to \code{log_lik_const} themselves, so that the measurement entropy is the
 full negative log-likelihood of the records.
 
+\code{\link{reconstruct_network}} mixes two kinds of edge step for this
+state. A fraction \code{heat_bath} (default 0.5) are heat-bath updates,
+which pick a dyad and draw its multiplicity from the exact conditional
+distribution given the partition and every other multiplicity, so that a
+multiplicity in the hundreds is reached in one step. The rest change one
+multiplicity by one. The conditional is summed over
+\eqn{w = 0, 1, \dots} until a decreasing term adds less than
+\code{epsilon} of the total, which cuts an upper tail of about that mass.
+
 \code{set_dyad_measurement()} replaces parameters or data of the
 measurement (e.g. \code{shape}, \code{fp_rate} or \code{exposure}) and keeps
 the latent network and the partition. An outer loop can therefore alternate

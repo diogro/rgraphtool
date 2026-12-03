@@ -2125,8 +2125,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_uncertain_reconstruct
-Rcpp::List cpp_uncertain_reconstruct(int model, int N, bool directed, bool self_loops, Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2, double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq, Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w, Rcpp::List bs_list, bool dc, bool dist, int nsamples, int burnin, int thin, double beta, double pedges, double ph, double hstep, double c_prop, double d_prop, bool collect_partitions, double q_max, Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas);
-RcppExport SEXP _rgraphtool_cpp_uncertain_reconstruct(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP obs_edgesSEXP, SEXP obs_v1SEXP, SEXP obs_v2SEXP, SEXP def1SEXP, SEXP def2SEXP, SEXP hparamsSEXP, SEXP lpSEXP, SEXP lqSEXP, SEXP latent_edgesSEXP, SEXP latent_wSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP pedgesSEXP, SEXP phSEXP, SEXP hstepSEXP, SEXP c_propSEXP, SEXP d_propSEXP, SEXP collect_partitionsSEXP, SEXP q_maxSEXP, SEXP vtypeSEXP, SEXP measSEXP) {
+Rcpp::List cpp_uncertain_reconstruct(int model, int N, bool directed, bool self_loops, Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2, double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq, Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w, Rcpp::List bs_list, bool dc, bool dist, int nsamples, int burnin, int thin, double beta, double pedges, double ph, double hstep, double c_prop, double d_prop, bool collect_partitions, double q_max, Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas, double heat_bath, double hb_epsilon);
+RcppExport SEXP _rgraphtool_cpp_uncertain_reconstruct(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP obs_edgesSEXP, SEXP obs_v1SEXP, SEXP obs_v2SEXP, SEXP def1SEXP, SEXP def2SEXP, SEXP hparamsSEXP, SEXP lpSEXP, SEXP lqSEXP, SEXP latent_edgesSEXP, SEXP latent_wSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP pedgesSEXP, SEXP phSEXP, SEXP hstepSEXP, SEXP c_propSEXP, SEXP d_propSEXP, SEXP collect_partitionsSEXP, SEXP q_maxSEXP, SEXP vtypeSEXP, SEXP measSEXP, SEXP heat_bathSEXP, SEXP hb_epsilonSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -2160,7 +2160,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
     Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type vtype(vtypeSEXP);
     Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::List> >::type meas(measSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_uncertain_reconstruct(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas));
+    Rcpp::traits::input_parameter< double >::type heat_bath(heat_bathSEXP);
+    Rcpp::traits::input_parameter< double >::type hb_epsilon(hb_epsilonSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_uncertain_reconstruct(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas, heat_bath, hb_epsilon));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2441,7 +2443,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rgraphtool_cpp_uncertain_edge_mult_probs", (DL_FUNC) &_rgraphtool_cpp_uncertain_edge_mult_probs, 23},
     {"_rgraphtool_cpp_uncertain_edge_dS", (DL_FUNC) &_rgraphtool_cpp_uncertain_edge_dS, 22},
     {"_rgraphtool_cpp_uncertain_check_moves", (DL_FUNC) &_rgraphtool_cpp_uncertain_check_moves, 21},
-    {"_rgraphtool_cpp_uncertain_reconstruct", (DL_FUNC) &_rgraphtool_cpp_uncertain_reconstruct, 30},
+    {"_rgraphtool_cpp_uncertain_reconstruct", (DL_FUNC) &_rgraphtool_cpp_uncertain_reconstruct, 32},
     {"_rgraphtool_cpp_latent_multigraph_em", (DL_FUNC) &_rgraphtool_cpp_latent_multigraph_em, 4},
     {"_rgraphtool_cpp_weighted_entropy", (DL_FUNC) &_rgraphtool_cpp_weighted_entropy, 10},
     {"_rgraphtool_cpp_weighted_check_moves", (DL_FUNC) &_rgraphtool_cpp_weighted_check_moves, 9},
