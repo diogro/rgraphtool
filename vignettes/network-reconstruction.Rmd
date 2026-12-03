@@ -18,11 +18,12 @@ knitr::opts_chunk$set(
 library(rgraphtool)
 ```
 
-This article brings together four reconstruction demos
-(`uncertain_reconstruction`, `triadic_closure`, `dynamics_reconstruction`, and
-`empirical_dynamics`), covering Bayesian inference of latent networks from
-noisy measurements, triadic closure mechanisms, and dynamical or behavioral
-time series.
+This article brings together five reconstruction demos
+(`uncertain_reconstruction`, `triadic_closure`, `dynamics_reconstruction`,
+`empirical_dynamics`, and `weighted_reconstruction`), covering Bayesian
+inference of latent networks from noisy measurements, triadic closure
+mechanisms, dynamical or behavioral time series, and weighted networks
+observed through counts.
 
 ## 1. Uncertain network reconstruction & missing-edge prediction
 
@@ -230,4 +231,42 @@ dimnames(pcor_eu) <- list(idx_names, idx_names)
 round(pcor_eu, 3)
 cat(sprintf("Minimum eigenvalue of precision matrix: %.4f (strictly SPD)\n",
             min(eigen(prec_eu$precision, symmetric = TRUE, only.values = TRUE)$values)))
+```
+
+## 5. Weighted reconstruction from counts
+
+`latent_poisson_block_state()` infers a latent multigraph whose integer
+weights are the interaction rates behind counts recorded on repeated sampling
+occasions. The measurement comes from `dyad_measurement()`, here negative
+binomial counts with mean weight times exposure and rare false positives on
+dyads without a link. This state is an rgraphtool extension with no
+counterpart in graph-tool 3.9. `demo("weighted_reconstruction")` runs a longer
+version with an outer loop for the shape.
+
+```{r weighted-reconstruction}
+set.seed(42)
+n1 <- 24L; n2 <- 30L
+g1 <- rep(1:3, each = n1 / 3L); g2 <- rep(1:3, each = n2 / 3L)
+w_true <- matrix(rpois(n1 * n2, outer(g1, g2, function(a, b) ifelse(a == b, 2.5, 0.05))), n1, n2)
+
+# every cross-type dyad is looked for on 4 occasions of unequal exposure
+g <- bipartite_graph(matrix(1, n1, n2), weight_mode = "binary")
+dy <- as.matrix(expand.grid(seq_len(n1), n1 + seq_len(n2))); dimnames(dy) <- NULL
+w <- w_true[cbind(dy[, 1L], dy[, 2L] - n1)]
+rows <- rep(seq_len(nrow(dy)), each = 4L)
+eps <- runif(length(rows), 0.1, 0.6)
+n <- ifelse(w[rows] > 0, rnbinom(length(rows), size = 1.5, mu = w[rows] * eps),
+            rpois(length(rows), 0.03 * eps))
+
+m <- dyad_measurement("negbin", dy[rows, ], count = n, exposure = eps,
+                      shape = 1.5, fp_rate = 0.03)
+st <- latent_poisson_block_state(g, m, type = "type")
+rec <- reconstruct_network(st, nsamples = 150L, burnin = 150L)
+mm <- multiplicity_marginals(rec)   # P(w > 0), mean and sd of the weight per dyad
+
+N <- as.numeric(rowsum(n, rows)); E <- as.numeric(rowsum(eps, rows))
+c(auc_posterior = evaluate_edge_prediction(mm$p_edge, as.integer(w > 0))$roc_auc,
+  auc_recorded = evaluate_edge_prediction(as.numeric(N > 0), as.integer(w > 0))$roc_auc,
+  rmse_posterior = sqrt(mean((mm$mean_w - w)^2)),
+  rmse_raw_rate = sqrt(mean((N / E - w)^2)))
 ```

@@ -69,8 +69,9 @@ never the default path for core cookbook tasks.
   range-based iteration, checked/unchecked property maps, and live
   `Rcpp::sourceCpp()` extension examples.
 
-Milestones 1-14 are **complete**. Milestone 15 (weighted latent networks
-with a measurement hook) is in progress: steps 15a and 15b are done.
+Milestones 1-15 are **complete**. In milestone 15 (weighted latent networks
+with a measurement hook) the optional step 15e, C++ moves for $\phi$ and
+$q$, was left out.
 
 Fixed-partition scores match graph-tool 3.9 to a relative tolerance of 1e-10 for directed
 and undirected multigraphs with loops, both degree priors, and groups whose
@@ -784,8 +785,12 @@ them as an rgraphtool extension and keep the upstream state names unchanged.
   read with `multiplicity_marginals()`, with no `collect` argument.
 - [x] 15d. Heat-bath dyad updates with enumeration tests at larger $w$
   (`reconstruct_network(heat_bath = , epsilon = )`).
-- [ ] 15e. Optional C++ moves for $\phi$ and $q$.
-- [ ] 15f. Rd files by hand and `tools::codoc()`, `_pkgdown.yml`, NEWS, and
+- [ ] 15e. Optional C++ moves for $\phi$ and $q$. Left out. Timed on
+  43,518 dyad-occasions, the cost of an outer iteration was rebuilding the
+  measurement in R (16 ms) and not the parameter update, and models whose
+  exposures change every iteration rebuild it anyway.
+  `set_dyad_measurement()` now caches the grouping of rows by dyad (7-8 ms).
+- [x] 15f. Rd files by hand and `tools::codoc()`, `_pkgdown.yml`, NEWS, and
   `demo("weighted_reconstruction")` (simulated counts, end to end in
   `< 5 s`). Bump to 0.8.0.
 

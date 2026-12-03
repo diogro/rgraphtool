@@ -1,8 +1,8 @@
 Package: rgraphtool
 Type: Package
 Title: Native R/C++ Port of the Python 'graph-tool' Library
-Version: 0.7.2
-Date: 2026-12-01
+Version: 0.8.0
+Date: 2026-12-03
 Authors@R: c(
     person(given = "Diogo",
            family = "Melo",

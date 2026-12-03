@@ -1,4 +1,4 @@
-# rgraphtool (development version)
+# rgraphtool 0.8.0
 
 * `latent_poisson_block_state()` and `dyad_measurement()`: weighted latent
   networks (roadmap milestone 15, steps a and b). A latent multigraph with
@@ -32,6 +32,11 @@
   distribution (default 0.5), and `epsilon`, the truncation tolerance of that
   draw. Multiplicities in the tens or hundreds are reached in one step and
   not by a walk of plus or minus one. Other states are unchanged.
+* `set_dyad_measurement()` reuses the grouping of rows by dyad, so replacing
+  exposures or the shape in an outer loop costs about half of building the
+  measurement again.
+* `demo("weighted_reconstruction")`: a weighted bipartite network recovered
+  from simulated counts, with an outer loop for the negative binomial shape.
 * `latent_multigraph_block_state()` and `latent_multigraph()` take `type` for
   bipartite graphs. The Bayesian state then has no self-loops (`self_loops`
   defaults to `is.null(type)`) and type-pure groups. The EM runs over

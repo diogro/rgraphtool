@@ -20,3 +20,4 @@ plotting_integration   Multi-panel plotting, grid/ggplot2 integration, and vecto
 plotting_map   Geographic network plotting on projected world and regional maps
 cpp_extensions   Writing and compiling native C++ extensions with rgraphtool.h
 bipartite_sbm   Fungus-tree ecological network case study with bipartite and weighted SBMs
+weighted_reconstruction   Weighted network reconstruction from counts with latent Poisson multigraphs

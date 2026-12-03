@@ -186,7 +186,8 @@ less than one when multiplicities above \code{w_max} have mass.
 }
 \seealso{\code{\link{llr_block_state}},
 \code{\link{latent_multigraph_block_state}},
-\code{\link{reconstruct_network}}}
+\code{\link{reconstruct_network}},
+\code{demo("weighted_reconstruction")}}
 \examples{
 # counts on four dyads of a 2 x 2 bipartite network, Poisson with mean
 # w * 1.5 given the latent multiplicity w, tabulated for w = 0..6
