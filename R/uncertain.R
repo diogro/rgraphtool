@@ -463,9 +463,11 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
 # the unique dyads, the records the engine reads (one per dyad, plus a last
 # one for unlisted dyads when default_exposure is given), the terms of the
 # log-likelihood that do not depend on the multiplicities, and the dyads with
-# data, which start as edges.
+# data, which start as edges. `group` is the grouping of the rows by dyad
+# from an earlier call with the same dyads and occasions
+# (set_dyad_measurement()), which saves building it again.
 .meas_counts <- function(family, dyads, count, detected, exposure, occasion,
-                         shape, fp_rate, default_exposure) {
+                         shape, fp_rate, default_exposure, group = NULL) {
   n_row <- nrow(dyads)
   num <- function(x, what, lower = 0) {
     if (!is.numeric(x) || length(x) != n_row || anyNA(x) || any(!is.finite(x)) || any(x < lower)) {
@@ -481,22 +483,25 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
     stop(if (family == "detection") "fp_rate must be a probability in [0, 1)" else
       "fp_rate must be a single non-negative rate", call. = FALSE)
   }
-  key <- paste(dyads[, 1L], dyads[, 2L])
-  first <- !duplicated(key)
-  f <- match(key, key[first])
-  nd <- sum(first)
-  if (!is.null(occasion)) {
-    if (length(occasion) != n_row) stop("occasion must have one value per row of dyads", call. = FALSE)
-    if (anyDuplicated(paste(key, occasion))) {
-      stop("a dyad has two rows for the same occasion", call. = FALSE)
+  if (is.null(group)) {
+    key <- paste(dyads[, 1L], dyads[, 2L])
+    first <- !duplicated(key)
+    if (!is.null(occasion)) {
+      if (length(occasion) != n_row) stop("occasion must have one value per row of dyads", call. = FALSE)
+      if (anyDuplicated(paste(key, occasion))) {
+        stop("a dyad has two rows for the same occasion", call. = FALSE)
+      }
     }
+    group <- list(f = match(key, key[first]), nd = sum(first), dyads = dyads[first, , drop = FALSE])
   }
+  f <- group$f
+  nd <- group$nd
   de <- default_exposure
   has_def <- !is.null(de)
   if (has_def && (!is.numeric(de) || anyNA(de) || any(!is.finite(de)) || any(de < 0))) {
     stop("default_exposure must hold finite non-negative exposures, one per occasion", call. = FALSE)
   }
-  sum_by <- function(x) { out <- numeric(nd); r <- rowsum(x, f); out[as.integer(rownames(r))] <- r[, 1L]; out }
+  sum_by <- function(x) cpp_group_sum(as.numeric(x), f, nd)   # sums per dyad
   lmul <- function(n, l) ifelse(n > 0, n * l, 0)          # n * l with 0 * -Inf = 0
   csr <- function(keep) {                                 # rows kept, grouped by dyad
     o <- order(f[keep])
@@ -552,7 +557,7 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
     }
   }
   rec$has_default <- has_def
-  list(dyads = dyads[first, , drop = FALSE], rec = rec, const = const, start = start)
+  list(dyads = group$dyads, rec = rec, const = const, start = start, group = group)
 }
 
 #' @noRd
@@ -565,6 +570,13 @@ dyad_measurement <- function(family = c("erased", "binary", "table",
                              default = NULL, default_exposure = NULL,
                              log_lik_const = 0) {
   family <- match.arg(family)
+  .dyad_measurement(family, dyads, llr, table, count, detected, exposure, occasion, shape,
+                    fp_rate, default, default_exposure, log_lik_const)
+}
+
+.dyad_measurement <- function(family, dyads, llr, table, count, detected, exposure, occasion,
+                              shape, fp_rate, default, default_exposure, log_lik_const,
+                              group = NULL) {
   dyads <- .meas_dyads(dyads)
   n <- nrow(dyads)
   if (!is.numeric(log_lik_const) || length(log_lik_const) != 1L || !is.finite(log_lik_const)) {
@@ -619,7 +631,8 @@ dyad_measurement <- function(family = c("erased", "binary", "table",
     }
   } else {
     cm <- .meas_counts(family, dyads, count, detected, exposure, occasion, shape, fp_rate,
-                       default_exposure)
+                       default_exposure, group)
+    out$group <- cm$group
     out$dyads <- cm$dyads
     out$llr <- numeric(nrow(cm$dyads))
     out$cpp <- c(out$cpp, cm$rec)
@@ -697,7 +710,8 @@ set_dyad_measurement <- function(state, ...) {
     stop(sprintf("set_dyad_measurement() replaces: %s", paste(ok, collapse = ", ")), call. = FALSE)
   }
   args[names(new)] <- new
-  m <- do.call(dyad_measurement, args)
+  # dyads and occasions stay, so the grouping of the rows by dyad is reused
+  m <- do.call(.dyad_measurement, c(args, list(group = state$measurement$group)))
   state$obs_v1 <- m$llr
   state$def1 <- m$llr_default
   state$def2 <- m$log_lik_const

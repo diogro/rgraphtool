@@ -1299,6 +1299,19 @@ Rcpp::NumericVector cpp_uncertain_check_moves(
     return err;
 }
 
+// Sums of x within the groups g (1-based, 1..n_groups).
+// [[Rcpp::export]]
+Rcpp::NumericVector cpp_group_sum(Rcpp::NumericVector x, Rcpp::IntegerVector g, int n_groups) {
+    if (x.size() != g.size()) Rcpp::stop("x and g differ in length");
+    Rcpp::NumericVector out(n_groups);
+    for (R_xlen_t i = 0; i < x.size(); ++i) {
+        int k = g[i];
+        if (k < 1 || k > n_groups) Rcpp::stop("group out of range");
+        out[k - 1] += x[i];
+    }
+    return out;
+}
+
 // [[Rcpp::export]]
 Rcpp::List cpp_uncertain_reconstruct(
     int model, int N, bool directed, bool self_loops,
