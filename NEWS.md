@@ -35,8 +35,10 @@
 * `set_dyad_measurement()` reuses the grouping of rows by dyad, so replacing
   exposures or the shape in an outer loop costs about half of building the
   measurement again.
-* `demo("weighted_reconstruction")`: a weighted bipartite network recovered
-  from simulated counts, with an outer loop for the negative binomial shape.
+* `demo("weighted_reconstruction")` and the article
+  `vignette("weighted-reconstruction")`: a weighted bipartite network
+  recovered from simulated counts, with an outer loop for the negative
+  binomial shape.
 * `latent_multigraph_block_state()` and `latent_multigraph()` take `type` for
   bipartite graphs. The Bayesian state then has no self-loops (`self_loops`
   defaults to `is.null(type)`) and type-pure groups. The EM runs over

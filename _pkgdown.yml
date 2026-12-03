@@ -44,6 +44,7 @@ articles:
   navbar: Network reconstruction
   contents:
   - network-reconstruction
+  - weighted-reconstruction
 - title: Visualization, scaling & C++ extensions
   navbar: Visualization, scaling & C++
   contents:
