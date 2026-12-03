@@ -70,7 +70,7 @@ never the default path for core cookbook tasks.
   `Rcpp::sourceCpp()` extension examples.
 
 Milestones 1-14 are **complete**. Milestone 15 (weighted latent networks
-with a measurement hook) is planned.
+with a measurement hook) is in progress: steps 15a and 15b are done.
 
 Fixed-partition scores match graph-tool 3.9 to a relative tolerance of 1e-10 for directed
 and undirected multigraphs with loops, both degree priors, and groups whose
@@ -773,9 +773,9 @@ them as an rgraphtool extension and keep the upstream state names unchanged.
 
 **Steps.**
 
-- [ ] 15a. Bipartite latent multigraph: `type` for
+- [x] 15a. Bipartite latent multigraph: `type` for
   `latent_multigraph_block_state()` and `latent_multigraph()`, with tests.
-- [ ] 15b. Measurement interface, and the `erased`, `binary` and `table`
+- [x] 15b. Measurement interface, and the `erased`, `binary` and `table`
   families with the parity and enumeration tests.
 - [ ] 15c. The `poisson`, `detection` and `negbin` families,
   `set_dyad_measurement()`, multiplicity marginals and

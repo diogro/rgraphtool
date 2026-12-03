@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <tuple>
 #include <utility>
@@ -32,7 +33,80 @@ enum MeasModel {
     MODEL_MIXED = 1,
     MODEL_UNCERTAIN = 2,
     MODEL_LATENT_MULTI = 3,
-    MODEL_LLR = 4
+    MODEL_LLR = 4,
+    MODEL_LATENT_POISSON = 5
+};
+
+// Measurement hook of the latent Poisson state: the log-likelihood of a dyad's
+// data given its latent multiplicity w, up to a constant that does not depend
+// on w. `i` is the dyad's row in the listed dyads, or -1 for an unlisted one.
+// (rgraphtool extension; not in graph-tool 3.9.)
+class DyadMeasurement {
+public:
+    virtual ~DyadMeasurement() = default;
+    virtual double ll(int i, bool loop, long w) const = 0;
+    // ll(w) = -inf for every w above this
+    virtual long w_max(int, bool) const { return std::numeric_limits<long>::max(); }
+};
+
+// Deterministic erasure: a listed (observed) dyad has w > 0 and an unlisted
+// one w = 0. Unobserved self-loops are free when the state allows them.
+class ErasedMeasurement : public DyadMeasurement {
+public:
+    explicit ErasedMeasurement(bool free_loops) : _free_loops(free_loops) {}
+    double ll(int i, bool loop, long w) const override {
+        if (i >= 0) return w > 0 ? 0.0 : -INF;
+        if (loop && _free_loops) return 0.0;
+        return w == 0 ? 0.0 : -INF;
+    }
+    long w_max(int i, bool loop) const override {
+        if (i >= 0 || (loop && _free_loops)) return std::numeric_limits<long>::max();
+        return 0;
+    }
+private:
+    bool _free_loops;
+};
+
+// Edge / no edge: ll(w > 0) = r, ll(0) = 0, r the dyad's log-likelihood ratio.
+// r = +inf: the dyad must be an edge.
+class BinaryMeasurement : public DyadMeasurement {
+public:
+    BinaryMeasurement(std::vector<double> r, double def) : _r(std::move(r)), _def(def) {}
+    double ll(int i, bool, long w) const override {
+        double r = i >= 0 ? _r[i] : _def;
+        if (r == INF) return w > 0 ? 0.0 : -INF;
+        return w > 0 ? r : 0.0;
+    }
+    long w_max(int i, bool) const override {
+        double r = i >= 0 ? _r[i] : _def;
+        return r == -INF ? 0 : std::numeric_limits<long>::max();
+    }
+private:
+    std::vector<double> _r;
+    double _def;
+};
+
+// ll(0..W) given per dyad (CSR), -inf above W. Unlisted dyads use the default
+// table, or carry no data (ll = 0 for every w) when it is empty.
+class TableMeasurement : public DyadMeasurement {
+public:
+    TableMeasurement(std::vector<int> off, std::vector<double> val, std::vector<double> def)
+        : _off(std::move(off)), _val(std::move(val)), _def(std::move(def)) {}
+    double ll(int i, bool, long w) const override {
+        if (i >= 0) {
+            long len = _off[i + 1] - _off[i];
+            return w < len ? _val[_off[i] + w] : -INF;
+        }
+        if (_def.empty()) return 0.0;
+        return w < static_cast<long>(_def.size()) ? _def[w] : -INF;
+    }
+    long w_max(int i, bool) const override {
+        if (i >= 0) return static_cast<long>(_off[i + 1] - _off[i]) - 1;
+        return _def.empty() ? std::numeric_limits<long>::max() : static_cast<long>(_def.size()) - 1;
+    }
+private:
+    std::vector<int> _off;
+    std::vector<double> _val, _def;
 };
 
 class UncertainEngine {
@@ -220,6 +294,60 @@ public:
         recompute_q_sum();
     }
 
+    // Latent Poisson state: listed dyads (row i of the caller's list) and the
+    // measurement that scores their data given the latent multiplicity.
+    void setup_latent_poisson(const std::vector<std::pair<int, int>>& dyads,
+                              std::shared_ptr<DyadMeasurement> meas, double log_lik_const) {
+        _meas = std::move(meas);
+        _obs_keys.clear();
+        _obs_idx.clear();
+        for (size_t i = 0; i < dyads.size(); ++i) {
+            auto [u0, v0] = dyads[i];
+            if (!valid_dyad(u0, v0)) continue;
+            uint64_t k = key(u0, v0);
+            if (_obs_idx.find(k) == _obs_idx.end()) {
+                _obs_idx[k] = static_cast<int>(i);
+                _obs_keys.push_back(k);
+            }
+        }
+        _S_const = log_lik_const;
+    }
+
+    int meas_index(uint64_t k) const {
+        auto it = _obs_idx.find(k);
+        return it == _obs_idx.end() ? -1 : it->second;
+    }
+
+    double meas_ll(uint64_t k, long w) const {
+        auto [u, v] = unpack_key(k);
+        return _meas->ll(meas_index(k), u == v, w);
+    }
+
+    // Sum over every dyad of ll(w): listed dyads, unlisted latent edges, and
+    // the unlisted dyads at w = 0, which all share one value.
+    void recompute_ll_sum() {
+        _ll_sum = 0.0;
+        _n_ninf_ll = 0;
+        int64_t n_seen = 0;
+        auto add = [&](double l) {
+            if (l == -INF) ++_n_ninf_ll;
+            else _ll_sum += l;
+        };
+        for (uint64_t k : _obs_keys) {
+            auto [u, v] = unpack_key(k);
+            add(meas_ll(k, _prior.base().get_w(u, v)));
+            ++n_seen;
+        }
+        for (const auto& [k, w] : _prior.base().edge_weights()) {
+            if (w <= 0 || _obs_idx.find(k) != _obs_idx.end()) continue;
+            auto [u, v] = unpack_key(k);
+            if (!valid_dyad(u, v)) continue;
+            add(meas_ll(k, w));
+            ++n_seen;
+        }
+        _ll_sum += static_cast<double>(_M_dyads - n_seen) * _meas->ll(-1, false, 0);
+    }
+
     void setup_latent_multi(const std::vector<std::pair<int, int>>& obs_edges) {
         _obs_q.clear();
         _obs_keys.clear();
@@ -272,6 +400,8 @@ public:
             }
         } else if (_model == MODEL_MIXED || _model == MODEL_UNCERTAIN || _model == MODEL_LLR) {
             recompute_q_sum();
+        } else if (_model == MODEL_LATENT_POISSON) {
+            recompute_ll_sum();
         }
     }
 
@@ -312,6 +442,9 @@ public:
             S = -(_S_const + _q_sum);
         } else if (_model == MODEL_LATENT_MULTI) {
             S = 0.0;
+        } else if (_model == MODEL_LATENT_POISSON) {
+            if (_n_ninf_ll > 0) return INF;
+            S = -(_S_const + _ll_sum);
         }
         if (density) {
             long E = _prior.base().E();
@@ -352,6 +485,12 @@ public:
                 if (is_obs && w1 == 0) return INF;
                 if (!is_obs && w1 > 0) return INF;
             }
+        } else if (_model == MODEL_LATENT_POISSON) {
+            // every change of multiplicity is scored, not only zero crossings
+            double l0 = meas_ll(k, w0), l1 = meas_ll(k, w1);
+            if (l1 == -INF) return INF;
+            if (l0 == -INF) return -INF;
+            dS_meas = -(l1 - l0);
         } else if (_model == MODEL_MEASURED) {
             if ((w0 == 0 && w1 > 0) || (w0 > 0 && w1 == 0)) {
                 auto [ni, xi] = get_nx_val(k);
@@ -389,7 +528,11 @@ public:
         long w1 = w0 + dm;
         uint64_t k = key(u, v);
         double dS_meas = 0.0;
-        if (_model == MODEL_MEASURED) {
+        if (_model == MODEL_LATENT_POISSON) {
+            double l0 = meas_ll(k, w0), l1 = meas_ll(k, w1);
+            if (l0 == -INF) --_n_ninf_ll; else { _ll_sum -= l0; dS_meas += l0; }
+            if (l1 == -INF) ++_n_ninf_ll; else { _ll_sum += l1; dS_meas -= l1; }
+        } else if (_model == MODEL_MEASURED) {
             if ((w0 == 0 && w1 > 0) || (w0 > 0 && w1 == 0)) {
                 auto [ni, xi] = get_nx_val(k);
                 int sgn = (w1 > 0) ? 1 : -1;
@@ -427,6 +570,28 @@ public:
         if (!valid_dyad(u, v)) return -INF;
         long w0 = _prior.base().get_w(u, v);
         if (w0 > 0) apply_edge_move(u, v, -w0);
+
+        if (_model == MODEL_LATENT_POISSON) {
+            // P(w > 0 | rest): terms ll(m) - dS_sbm(0 -> m), with ll(0) for m = 0
+            int i = meas_index(key(u, v));
+            bool loop = (u == v);
+            long wmax = std::min(1024L, _meas->w_max(i, loop));
+            double pos = -INF, prev = -INF;
+            for (long m = 1; m <= wmax; ++m) {
+                double lm = _meas->ll(i, loop, m);
+                if (lm == -INF) continue;
+                double lt = lm - _prior.edge_delta(u, v, m, false);
+                double new_pos = log_sum_exp(pos, lt);
+                bool conv = (m > 2 && lt < prev && std::exp(lt - new_pos) < epsilon);
+                pos = new_pos;
+                prev = lt;
+                if (conv) break;
+            }
+            double l0 = _meas->ll(i, loop, 0);
+            if (w0 > 0) apply_edge_move(u, v, w0);
+            if (pos == -INF) return -INF;
+            return pos - log_sum_exp(l0, pos);
+        }
 
         double lse_pos = -INF;
         double lse_all = 0.0;
@@ -643,6 +808,11 @@ private:
     double _lp = std::numeric_limits<double>::quiet_NaN();
     double _lq = std::numeric_limits<double>::quiet_NaN();
 
+    std::shared_ptr<DyadMeasurement> _meas;
+    gt_hash_map<uint64_t, int> _obs_idx;
+    double _ll_sum = 0.0;
+    int64_t _n_ninf_ll = 0;
+
     gt_hash_map<uint64_t, double> _obs_q;
     double _q_def = -INF;
     double _S_const = 0.0;
@@ -700,7 +870,7 @@ UncertainEngine build_uncertain_engine(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist, double q_max,
-    Rcpp::IntegerVector vtype) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
     int L = static_cast<int>(bs_list.size());
     size_t qm = std::isinf(q_max) ? 5000 : static_cast<size_t>(q_max);
     UncertainEngine eng(model, N, directed, self_loops, dc, dist, qm, L);
@@ -725,6 +895,34 @@ UncertainEngine build_uncertain_engine(
             obs.emplace_back(obs_edges(i, 0) - 1, obs_edges(i, 1) - 1, obs_v1[i]);
         }
         eng.setup_llr(obs, def1, def2);
+    } else if (model == MODEL_LATENT_POISSON) {
+        if (meas.isNull()) Rcpp::stop("the latent Poisson state needs a measurement");
+        Rcpp::List ml(meas);
+        int family = Rcpp::as<int>(ml["family"]);
+        std::vector<std::pair<int, int>> obs;
+        obs.reserve(obs_edges.nrow());
+        for (int i = 0; i < obs_edges.nrow(); ++i) {
+            obs.emplace_back(obs_edges(i, 0) - 1, obs_edges(i, 1) - 1);
+        }
+        std::shared_ptr<DyadMeasurement> m;
+        if (family == 0) {
+            m = std::make_shared<ErasedMeasurement>(self_loops);
+        } else if (family == 1) {
+            m = std::make_shared<BinaryMeasurement>(Rcpp::as<std::vector<double>>(obs_v1), def1);
+        } else if (family == 2) {
+            std::vector<int> off = Rcpp::as<std::vector<int>>(ml["offsets"]);
+            std::vector<double> val = Rcpp::as<std::vector<double>>(ml["values"]);
+            if (static_cast<int>(off.size()) != obs_edges.nrow() + 1 ||
+                (off.empty() ? 0 : off.back()) != static_cast<int>(val.size())) {
+                Rcpp::stop("malformed measurement table");
+            }
+            m = std::make_shared<TableMeasurement>(
+                std::move(off), std::move(val),
+                Rcpp::as<std::vector<double>>(ml["default"]));
+        } else {
+            Rcpp::stop("unknown measurement family");
+        }
+        eng.setup_latent_poisson(obs, std::move(m), def2);
     } else if (model == MODEL_UNCERTAIN) {
         std::vector<std::tuple<int, int, double>> obs;
         obs.reserve(obs_edges.nrow());
@@ -768,10 +966,10 @@ Rcpp::List cpp_uncertain_entropy(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist, bool sbm, bool density, double aE, double q_max,
-    Rcpp::IntegerVector vtype) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
     double mS = eng.meas_entropy(density, aE);
     double sS = sbm ? eng.prior().entropy() : 0.0;
     auto pp = eng.p_posterior();
@@ -792,10 +990,10 @@ Rcpp::NumericVector cpp_uncertain_edge_probs(
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist,
     Rcpp::IntegerMatrix query_edges, double epsilon, double q_max,
-    Rcpp::IntegerVector vtype) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
     int m = query_edges.nrow();
     Rcpp::NumericVector lprobs(m);
     for (int i = 0; i < m; ++i) {
@@ -812,10 +1010,10 @@ Rcpp::NumericVector cpp_uncertain_edge_dS(
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist,
     Rcpp::IntegerMatrix query_edges, Rcpp::IntegerVector dm_vec, double q_max,
-    Rcpp::IntegerVector vtype) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
     int m = query_edges.nrow();
     Rcpp::NumericVector out(m);
     for (int i = 0; i < m; ++i) {
@@ -832,10 +1030,10 @@ Rcpp::NumericVector cpp_uncertain_check_moves(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist, int nmoves, double q_max,
-    Rcpp::IntegerVector vtype) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
     Rng rng;
     Rcpp::NumericVector err(nmoves);
     double S = eng.total_entropy();
@@ -886,10 +1084,10 @@ Rcpp::List cpp_uncertain_reconstruct(
     int nsamples, int burnin, int thin, double beta,
     double pedges, double ph, double hstep, double c_prop, double d_prop,
     bool collect_partitions, double q_max,
-    Rcpp::IntegerVector vtype) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
     Rng rng;
     double total_dS = 0.0;
     size_t nattempts = 0, nmoves = 0;
@@ -1004,7 +1202,8 @@ Rcpp::List cpp_uncertain_reconstruct(
 // Fast O(V + E) Expectation-Maximization algorithm for latent Poisson multigraph
 // inference from an erased simple graph (Peixoto 2020 PRE).
 // [[Rcpp::export]]
-Rcpp::List cpp_latent_multigraph_em(SEXP pointer, double epsilon, int max_niter) {
+Rcpp::List cpp_latent_multigraph_em(SEXP pointer, double epsilon, int max_niter,
+                                    Rcpp::IntegerVector vtype) {
     Graph& graph = get_graph(pointer);
     const Adjacency& g = graph.adjacency;
     int N = static_cast<int>(boost::num_vertices(g));
@@ -1028,10 +1227,29 @@ Rcpp::List cpp_latent_multigraph_em(SEXP pointer, double epsilon, int max_niter)
         }
     }
 
+    // Bipartite: only cross-type dyads exist, so there is no self-loop term,
+    // and theta is normalised within each type (the out- and in-sums of a type
+    // are the edge totals leaving and entering it).
+    bool typed = vtype.size() > 0;
+    if (typed && vtype.size() != N) Rcpp::stop("vtype must have one entry per vertex");
+    auto type_scale = [&](const std::vector<double>& d, double inv[2]) {
+        double tot[2] = {0.0, 0.0};
+        for (int u = 0; u < N; ++u) tot[vtype[u]] += d[u];
+        for (int t = 0; t < 2; ++t) inv[t] = tot[t] > 0.0 ? 1.0 / std::sqrt(tot[t]) : 0.0;
+    };
+
     double sum_ko = 0.0, sum_ki = 0.0;
     for (int i = 0; i < N; ++i) { sum_ko += k_out[i]; sum_ki += k_in[i]; }
     std::vector<double> th_o(N, 0.0), th_i(N, 0.0);
-    if (sum_ko > 0.0) {
+    if (typed && sum_ko > 0.0) {
+        double io[2], ii[2];
+        type_scale(k_out, io);
+        type_scale(directed ? k_in : k_out, ii);
+        for (int i = 0; i < N; ++i) {
+            th_o[i] = k_out[i] * io[vtype[i]];
+            th_i[i] = directed ? k_in[i] * ii[vtype[i]] : th_o[i];
+        }
+    } else if (sum_ko > 0.0) {
         double inv_so = 1.0 / std::sqrt(sum_ko);
         double inv_si = (directed && sum_ki > 0.0) ? (1.0 / std::sqrt(sum_ki)) : inv_so;
         for (int i = 0; i < N; ++i) {
@@ -1056,6 +1274,23 @@ Rcpp::List cpp_latent_multigraph_em(SEXP pointer, double epsilon, int max_niter)
                 d_o[u] += w;
                 if (directed) d_i[v] += w;
                 else d_o[v] += w;
+            }
+            if (typed) {
+                double io[2], ii[2];
+                type_scale(d_o, io);
+                type_scale(directed ? d_i : d_o, ii);
+                max_diff = 0.0;
+                for (int u = 0; u < N; ++u) {
+                    double no = d_o[u] * io[vtype[u]];
+                    double ni = directed ? d_i[u] * ii[vtype[u]] : no;
+                    max_diff = std::max(max_diff, std::abs(no - th_o[u]));
+                    if (directed) max_diff = std::max(max_diff, std::abs(ni - th_i[u]));
+                    th_o[u] = no;
+                    th_i[u] = ni;
+                }
+                if (max_diff < epsilon) break;
+                if ((iter & 255) == 0) Rcpp::checkUserInterrupt();
+                continue;
             }
             for (int u = 0; u < N; ++u) {
                 double lam = th_o[u] * th_i[u];
@@ -1083,7 +1318,7 @@ Rcpp::List cpp_latent_multigraph_em(SEXP pointer, double epsilon, int max_niter)
         }
     }
 
-    size_t total_out = edges.size() + static_cast<size_t>(N);
+    size_t total_out = edges.size() + (typed ? 0 : static_cast<size_t>(N));
     Rcpp::IntegerMatrix out_edges(total_out, 2);
     Rcpp::NumericVector out_w(total_out);
     size_t pos = 0;
@@ -1094,7 +1329,7 @@ Rcpp::List cpp_latent_multigraph_em(SEXP pointer, double epsilon, int max_niter)
         out_w[pos] = (lam > 1e-12) ? (lam / (-std::expm1(-lam))) : 1.0;
         ++pos;
     }
-    for (int u = 0; u < N; ++u) {
+    for (int u = 0; u < N && !typed; ++u) {
         out_edges(pos, 0) = u + 1;
         out_edges(pos, 1) = u + 1;
         out_w[pos] = th_o[u] * th_i[u] * (directed ? 1.0 : 0.5);

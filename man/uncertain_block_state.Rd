@@ -56,7 +56,7 @@ set_dyad_llr(state, llr, llr_default = state$def1)
 latent_multigraph_block_state(graph, nested = TRUE, blocks = NULL,
   latent_weights = NULL, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"),
-  self_loops = TRUE, q_max = Inf)
+  self_loops = is.null(type), q_max = Inf, type = NULL)
 
 uncertain_description_length(state, sbm = TRUE, density = FALSE,
   aE = 1, breakdown = FALSE)
@@ -70,7 +70,7 @@ reconstruct_network(state, nsamples = 200L, burnin = 100L, thin = 1L,
   c = 1, d = 0.01, init_sbm = TRUE,
   collect_partitions = FALSE, threshold = 0.5)
 
-latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L)
+latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L, type = NULL)
 }
 \arguments{
   \item{graph}{A graph created by \code{\link{graph_create}}.}
@@ -116,7 +116,9 @@ latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L)
   \item{degree_corrected}{Whether the SBM prior is degree-corrected.}
   \item{degree_prior}{Degree sequence hyperprior (\code{"distributed"} or
   \code{"uniform"}).}
-  \item{self_loops}{Whether self-loops are valid dyads in the latent graph.}
+  \item{self_loops}{Whether self-loops are valid dyads in the latent graph.
+  For \code{latent_multigraph_block_state()} they are on by default, and off
+  when \code{type} is given.}
   \item{q_max}{Maximum degree cached in the partition-count table.}
   \item{type}{Optional bipartite vertex types: \code{NULL} (no constraint,
   the default), the name of a vertex property such as \code{"type"} from
@@ -192,6 +194,17 @@ prior with a measurement likelihood over observed dyads:
 \code{latent_multigraph()} implements the fast \eqn{O(V + E)}
 Expectation-Maximization algorithm of Peixoto (2020) for maximum-likelihood
 expected edge and self-loop multiplicities.
+
+With \code{type}, \code{latent_multigraph_block_state()} and
+\code{latent_multigraph()} treat the graph as bipartite (an rgraphtool
+extension). The Bayesian state samples multiplicities on the observed
+cross-type edges under the bipartite SBM prior, with no self-loops. The EM
+fits \eqn{\lambda_{ij} = \theta_i \theta_j} over cross-type dyads only: there
+is no self-loop term, no self-loop rows are returned, and \eqn{\theta} is
+normalised within each type.
+
+\code{\link{latent_poisson_block_state}} generalises these states to latent
+multiplicities scored by a per-dyad measurement.
 }
 \value{
 Constructors return a \code{rgraphtool_uncertain_block_state}.

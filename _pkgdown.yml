@@ -68,6 +68,7 @@ reference:
   - pp_block_state
   - ranked_block_state
   - uncertain_block_state
+  - latent_poisson_block_state
   - dynamics_block_state
   - latent_closure_block_state
   - sample_block_factor

@@ -10,6 +10,7 @@
 .MODEL_UNCERTAIN <- 2L
 .MODEL_LATENT_MULTI <- 3L
 .MODEL_LLR <- 4L
+.MODEL_LATENT_POISSON <- 5L
 
 .uncertain_resolve_edge_vec <- function(graph, val, default_val, name) {
   m <- graph_num_edges(graph)
@@ -419,17 +420,137 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
                                           latent_weights = NULL,
                                           degree_corrected = TRUE,
                                           degree_prior = c("distributed", "uniform"),
-                                          self_loops = TRUE, q_max = Inf) {
+                                          self_loops = is.null(type), q_max = Inf,
+                                          type = NULL) {
   graph_pointer(graph)
+  vtype <- .uncertain_resolve_type(graph, type, self_loops)
   obs_edges <- graph_edges(graph)
   m <- nrow(obs_edges)
   .uncertain_build_state(
     .MODEL_LATENT_MULTI, "latent_multigraph", graph, obs_edges,
     numeric(m), numeric(m), 0, 0, c(1, 1, 1, 1), NaN, NaN,
     nested, blocks, obs_edges, latent_weights,
-    degree_corrected, match.arg(degree_prior), self_loops, q_max
+    degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
   )
 }
+
+# ---------------------------------------------------------------------------
+# Latent Poisson state with a measurement hook (rgraphtool extension)
+
+.MEAS_FAMILIES <- c(erased = 0L, binary = 1L, table = 2L)
+
+#' @noRd
+#' @export
+dyad_measurement <- function(family = c("erased", "binary", "table"), dyads,
+                             llr = NULL, table = NULL, default = NULL,
+                             log_lik_const = 0) {
+  family <- match.arg(family)
+  if (is.data.frame(dyads)) dyads <- as.matrix(dyads[, 1:2, drop = FALSE])
+  if (!is.matrix(dyads) || ncol(dyads) != 2L || !is.numeric(dyads) || anyNA(dyads)) {
+    stop("dyads must be a two-column numeric matrix or data.frame", call. = FALSE)
+  }
+  n <- nrow(dyads)
+  if (!is.numeric(log_lik_const) || length(log_lik_const) != 1L || !is.finite(log_lik_const)) {
+    stop("log_lik_const must be a single finite number", call. = FALSE)
+  }
+  out <- list(family = family, dyads = dyads, llr = numeric(n), default = numeric(0),
+              llr_default = 0, offsets = integer(n + 1L), values = numeric(0),
+              log_lik_const = as.numeric(log_lik_const))
+  check_table <- function(x, what) {
+    if (!is.numeric(x) || length(x) < 1L || any(is.nan(x)) || any(x == Inf)) {
+      stop(sprintf("%s must hold log-likelihoods for w = 0, 1, ...: finite or -Inf", what),
+           call. = FALSE)
+    }
+    if (all(x == -Inf)) stop(sprintf("%s has no possible multiplicity", what), call. = FALSE)
+    as.numeric(x)
+  }
+  if (family == "erased") {
+    if (!is.null(llr) || !is.null(table) || !is.null(default)) {
+      stop("the erased family takes only dyads (the observed edges)", call. = FALSE)
+    }
+  } else if (family == "binary") {
+    if (!is.numeric(llr) || length(llr) != n || any(is.nan(llr))) {
+      stop("llr must be a numeric vector with one value per row of dyads", call. = FALSE)
+    }
+    if (is.null(default)) default <- -Inf
+    if (!is.numeric(default) || length(default) != 1L || is.nan(default) || default == Inf) {
+      stop("default must be a single log-likelihood ratio below Inf (-Inf: unlisted dyads are never edges)",
+           call. = FALSE)
+    }
+    out$llr <- as.numeric(llr)
+    out$llr_default <- as.numeric(default)
+  } else {
+    if (is.matrix(table)) table <- lapply(seq_len(nrow(table)), function(i) table[i, ])
+    if (!is.list(table) || length(table) != n) {
+      stop("table must be a list with one vector per row of dyads, or a matrix with one row per dyad",
+           call. = FALSE)
+    }
+    table <- lapply(table, check_table, what = "every element of table")
+    out$offsets <- as.integer(c(0L, cumsum(lengths(table))))
+    out$values <- as.numeric(unlist(table, use.names = FALSE))
+    if (!is.null(default)) {
+      out$default <- check_table(default, "default")
+      if (out$default[1L] == -Inf) {
+        stop("default must allow w = 0 (unlisted dyads start without an edge)", call. = FALSE)
+      }
+    }
+  }
+  structure(out, class = "rgraphtool_dyad_measurement")
+}
+
+#' @noRd
+#' @export
+latent_poisson_block_state <- function(graph, measurement, nested = TRUE, blocks = NULL,
+                                       latent_edges = NULL, latent_weights = NULL,
+                                       degree_corrected = TRUE,
+                                       degree_prior = c("distributed", "uniform"),
+                                       self_loops = FALSE, q_max = Inf, type = NULL) {
+  graph_pointer(graph)
+  if (!inherits(measurement, "rgraphtool_dyad_measurement")) {
+    stop("measurement must come from dyad_measurement()", call. = FALSE)
+  }
+  N <- graph_num_vertices(graph)
+  vtype <- .uncertain_resolve_type(graph, type, self_loops)
+  dyads <- .uncertain_validate_edges_mat(measurement$dyads, N, "the measurement's dyads")
+  directed <- isTRUE(graph$directed)
+  dk <- if (directed) paste(dyads[, 1L], dyads[, 2L]) else
+    paste(pmin(dyads[, 1L], dyads[, 2L]), pmax(dyads[, 1L], dyads[, 2L]))
+  if (anyDuplicated(dk)) stop("the measurement lists a dyad more than once", call. = FALSE)
+  if (!isTRUE(self_loops) && any(dyads[, 1L] == dyads[, 2L])) {
+    stop("the measurement lists self-loops, but self_loops = FALSE", call. = FALSE)
+  }
+  if (!is.null(vtype) && nrow(dyads) > 0L && any(vtype[dyads[, 1L]] == vtype[dyads[, 2L]])) {
+    stop("the measurement's dyads must join vertices of different bipartite types", call. = FALSE)
+  }
+  # the starting latent network: the listed dyads for erased data, else the graph
+  if (is.null(latent_edges)) {
+    latent_edges <- if (measurement$family == "erased") dyads else graph_edges(graph)
+  }
+  st <- .uncertain_build_state(
+    .MODEL_LATENT_POISSON, "latent_poisson", graph, dyads,
+    measurement$llr, numeric(nrow(dyads)), measurement$llr_default, measurement$log_lik_const,
+    c(1, 1, 1, 1), NaN, NaN, nested, blocks, latent_edges, latent_weights,
+    degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
+  )
+  st$meas <- list(family = unname(.MEAS_FAMILIES[[measurement$family]]),
+                  offsets = measurement$offsets, values = measurement$values,
+                  default = measurement$default)
+  st$family <- measurement$family
+  if (!is.finite(uncertain_description_length(st, sbm = FALSE))) {
+    stop("the starting latent network is impossible under the measurement: set latent_edges and latent_weights",
+         call. = FALSE)
+  }
+  st
+}
+
+#' @export
+print.rgraphtool_dyad_measurement <- function(x, ...) {
+  cat(sprintf("<rgraphtool_dyad_measurement> family \"%s\", %d dyads\n", x$family, nrow(x$dyads)))
+  invisible(x)
+}
+
+# The measurement of a latent Poisson state, NULL for every other model.
+.uncertain_meas <- function(state) state$meas
 
 # States built before bipartite support have no vtype field.
 .uncertain_vtype <- function(state) {
@@ -438,7 +559,7 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
 
 .check_uncertain_state <- function(state) {
   if (!inherits(state, "rgraphtool_uncertain_block_state")) {
-    stop("state must be created by measured_block_state(), mixed_measured_block_state(), uncertain_block_state(), llr_block_state(), or latent_multigraph_block_state()",
+    stop("state must be created by measured_block_state(), mixed_measured_block_state(), uncertain_block_state(), llr_block_state(), latent_multigraph_block_state(), or latent_poisson_block_state()",
          call. = FALSE)
   }
 }
@@ -455,7 +576,7 @@ uncertain_description_length <- function(state, sbm = TRUE, density = FALSE,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
     isTRUE(sbm), isTRUE(density), as.numeric(aE), state$q_max,
-    .uncertain_vtype(state)
+    .uncertain_vtype(state), .uncertain_meas(state)
   )
   if (isTRUE(breakdown)) return(res)
   as.numeric(res$total)
@@ -474,7 +595,7 @@ measured_error_posterior <- function(state) {
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    FALSE, FALSE, 1.0, state$q_max, .uncertain_vtype(state)
+    FALSE, FALSE, 1.0, state$q_max, .uncertain_vtype(state), .uncertain_meas(state)
   )
   pa <- res$p_posterior[1L]; pb <- res$p_posterior[2L]
   qa <- res$q_posterior[1L]; qb <- res$q_posterior[2L]
@@ -499,7 +620,7 @@ edge_probabilities <- function(state, edges, log = TRUE, epsilon = 1e-8) {
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    qmat, as.numeric(epsilon), state$q_max, .uncertain_vtype(state)
+    qmat, as.numeric(epsilon), state$q_max, .uncertain_vtype(state), .uncertain_meas(state)
   )
   if (isTRUE(log)) lp else exp(lp)
 }
@@ -580,7 +701,7 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     nsamples, burnin, thin, as.numeric(beta),
     as.numeric(pedges), as.numeric(ph), as.numeric(hstep),
     as.numeric(c), as.numeric(d), isTRUE(collect_partitions), state$q_max,
-    .uncertain_vtype(state)
+    .uncertain_vtype(state), .uncertain_meas(state)
   )
 
   edge_df <- data.frame(
@@ -640,14 +761,16 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
 
 #' @noRd
 #' @export
-latent_multigraph <- function(graph, epsilon = 1e-8, max_niter = 0L) {
+latent_multigraph <- function(graph, epsilon = 1e-8, max_niter = 0L, type = NULL) {
   ptr <- graph_pointer(graph)
+  vtype <- .uncertain_resolve_type(graph, type, FALSE)
   if (!is.numeric(epsilon) || length(epsilon) != 1L || is.na(epsilon) || epsilon <= 0) {
     stop("epsilon must be a positive number", call. = FALSE)
   }
   max_niter <- as.integer(max_niter)
   if (is.na(max_niter) || max_niter < 0L) stop("max_niter must be >= 0", call. = FALSE)
-  res <- cpp_latent_multigraph_em(ptr, as.numeric(epsilon), max_niter)
+  res <- cpp_latent_multigraph_em(ptr, as.numeric(epsilon), max_niter,
+                                 if (is.null(vtype)) integer(0) else vtype)
   edf <- data.frame(
     from = res$edges[, 1L],
     to = res$edges[, 2L],

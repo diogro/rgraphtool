@@ -1,3 +1,23 @@
+# rgraphtool (development version)
+
+* `latent_poisson_block_state()` and `dyad_measurement()`: weighted latent
+  networks (roadmap milestone 15, steps a and b). A latent multigraph with
+  integer multiplicities under the exact multigraph SBM prior is observed
+  through a per-dyad log-likelihood of the data given the multiplicity, so
+  every change of multiplicity is scored and not only whether an edge exists.
+  Three measurement families so far: `"erased"` (reproduces
+  `latent_multigraph_block_state()`), `"binary"` (reproduces
+  `llr_block_state()`) and `"table"` (the log-likelihood given directly for
+  each multiplicity). Flat or nested, directed or undirected, and bipartite
+  with `type`. This state is an rgraphtool extension with no graph-tool 3.9
+  counterpart. `edge_probabilities()` gives its exact conditional
+  P(w > 0), and `reconstruct_network()` its mean multiplicities.
+* `latent_multigraph_block_state()` and `latent_multigraph()` take `type` for
+  bipartite graphs. The Bayesian state then has no self-loops (`self_loops`
+  defaults to `is.null(type)`) and type-pure groups. The EM runs over
+  cross-type dyads only, with no self-loop term or rows and one normalisation
+  per type.
+
 # rgraphtool 0.7.2
 
 * `llr_block_state()`: network reconstruction for any measurement model
