@@ -461,6 +461,10 @@ cpp_uncertain_edge_probs <- function(model, N, directed, self_loops, obs_edges, 
     .Call(`_rgraphtool_cpp_uncertain_edge_probs`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, query_edges, epsilon, q_max, vtype, meas)
 }
 
+cpp_uncertain_edge_mult_probs <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, query_edges, w_max, epsilon, q_max, vtype, meas = NULL) {
+    .Call(`_rgraphtool_cpp_uncertain_edge_mult_probs`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, query_edges, w_max, epsilon, q_max, vtype, meas)
+}
+
 cpp_uncertain_edge_dS <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, query_edges, dm_vec, q_max, vtype, meas = NULL) {
     .Call(`_rgraphtool_cpp_uncertain_edge_dS`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, query_edges, dm_vec, q_max, vtype, meas)
 }

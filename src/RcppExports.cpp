@@ -2028,6 +2028,39 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_uncertain_edge_mult_probs
+Rcpp::NumericMatrix cpp_uncertain_edge_mult_probs(int model, int N, bool directed, bool self_loops, Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2, double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq, Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w, Rcpp::List bs_list, bool dc, bool dist, Rcpp::IntegerMatrix query_edges, int w_max, double epsilon, double q_max, Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas);
+RcppExport SEXP _rgraphtool_cpp_uncertain_edge_mult_probs(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP obs_edgesSEXP, SEXP obs_v1SEXP, SEXP obs_v2SEXP, SEXP def1SEXP, SEXP def2SEXP, SEXP hparamsSEXP, SEXP lpSEXP, SEXP lqSEXP, SEXP latent_edgesSEXP, SEXP latent_wSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP query_edgesSEXP, SEXP w_maxSEXP, SEXP epsilonSEXP, SEXP q_maxSEXP, SEXP vtypeSEXP, SEXP measSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type model(modelSEXP);
+    Rcpp::traits::input_parameter< int >::type N(NSEXP);
+    Rcpp::traits::input_parameter< bool >::type directed(directedSEXP);
+    Rcpp::traits::input_parameter< bool >::type self_loops(self_loopsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerMatrix >::type obs_edges(obs_edgesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type obs_v1(obs_v1SEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type obs_v2(obs_v2SEXP);
+    Rcpp::traits::input_parameter< double >::type def1(def1SEXP);
+    Rcpp::traits::input_parameter< double >::type def2(def2SEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type hparams(hparamsSEXP);
+    Rcpp::traits::input_parameter< double >::type lp(lpSEXP);
+    Rcpp::traits::input_parameter< double >::type lq(lqSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerMatrix >::type latent_edges(latent_edgesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type latent_w(latent_wSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type bs_list(bs_listSEXP);
+    Rcpp::traits::input_parameter< bool >::type dc(dcSEXP);
+    Rcpp::traits::input_parameter< bool >::type dist(distSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerMatrix >::type query_edges(query_edgesSEXP);
+    Rcpp::traits::input_parameter< int >::type w_max(w_maxSEXP);
+    Rcpp::traits::input_parameter< double >::type epsilon(epsilonSEXP);
+    Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type vtype(vtypeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::List> >::type meas(measSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_uncertain_edge_mult_probs(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, query_edges, w_max, epsilon, q_max, vtype, meas));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_uncertain_edge_dS
 Rcpp::NumericVector cpp_uncertain_edge_dS(int model, int N, bool directed, bool self_loops, Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2, double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq, Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w, Rcpp::List bs_list, bool dc, bool dist, Rcpp::IntegerMatrix query_edges, Rcpp::IntegerVector dm_vec, double q_max, Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas);
 RcppExport SEXP _rgraphtool_cpp_uncertain_edge_dS(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP obs_edgesSEXP, SEXP obs_v1SEXP, SEXP obs_v2SEXP, SEXP def1SEXP, SEXP def2SEXP, SEXP hparamsSEXP, SEXP lpSEXP, SEXP lqSEXP, SEXP latent_edgesSEXP, SEXP latent_wSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP query_edgesSEXP, SEXP dm_vecSEXP, SEXP q_maxSEXP, SEXP vtypeSEXP, SEXP measSEXP) {
@@ -2405,6 +2438,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rgraphtool_cpp_watts_strogatz", (DL_FUNC) &_rgraphtool_cpp_watts_strogatz, 4},
     {"_rgraphtool_cpp_uncertain_entropy", (DL_FUNC) &_rgraphtool_cpp_uncertain_entropy, 23},
     {"_rgraphtool_cpp_uncertain_edge_probs", (DL_FUNC) &_rgraphtool_cpp_uncertain_edge_probs, 22},
+    {"_rgraphtool_cpp_uncertain_edge_mult_probs", (DL_FUNC) &_rgraphtool_cpp_uncertain_edge_mult_probs, 23},
     {"_rgraphtool_cpp_uncertain_edge_dS", (DL_FUNC) &_rgraphtool_cpp_uncertain_edge_dS, 22},
     {"_rgraphtool_cpp_uncertain_check_moves", (DL_FUNC) &_rgraphtool_cpp_uncertain_check_moves, 21},
     {"_rgraphtool_cpp_uncertain_reconstruct", (DL_FUNC) &_rgraphtool_cpp_uncertain_reconstruct, 30},

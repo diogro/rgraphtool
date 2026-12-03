@@ -290,3 +290,244 @@ test_that("15b: measurements and the latent Poisson state validate their inputs"
   set.seed(13)
   expect_lt(max(lp_check_moves(std)), 1e-10)
 })
+
+# ---------------------------------------------------------------------------
+# 15c: count families, set_dyad_measurement(), multiplicity outputs
+
+# occasions for every cross-type dyad of a bipartite graph, with a latent w
+lp_count_data <- function(seed = 1L, n1 = 4L, n2 = 5L, n_occ = 3L) {
+  set.seed(seed)
+  g <- bipartite_graph(matrix(1, n1, n2), weight_mode = "binary")
+  tv <- graph_vertex_property(g, "type")
+  dy <- as.matrix(expand.grid(which(!tv), which(tv))); dimnames(dy) <- NULL
+  nd <- nrow(dy)
+  w <- stats::rpois(nd, 0.8)
+  rows <- rep(seq_len(nd), each = n_occ)
+  eps <- stats::runif(length(rows), 0.3, 2)
+  eps[c(2L, 7L)] <- 0                                # occasions without exposure
+  list(g = g, tv = tv, dy = dy, w = w, rows = rows, eps = eps,
+       occ = rep(seq_len(n_occ), nd))
+}
+
+test_that("15c: count families give the full log-likelihood of the data", {
+  d <- lp_count_data()
+  q <- 0.05; phi <- 0.7
+  mu <- ifelse(d$w[d$rows] > 0, d$w[d$rows], q) * d$eps
+  set.seed(40)
+  n <- stats::rpois(length(mu), mu)
+  det <- n > 0
+  pair <- d$dy[d$rows, ]
+  le <- d$dy[d$w > 0, , drop = FALSE]; lw <- d$w[d$w > 0]
+  b0 <- d$tv + 1L
+  make <- function(m, ...) latent_poisson_block_state(d$g, m, type = "type", nested = FALSE, blocks = b0,
+                                                      latent_edges = le, latent_weights = lw, ...)
+  edge <- d$w[d$rows] > 0
+
+  st <- make(dyad_measurement("poisson", pair, count = n, exposure = d$eps, occasion = d$occ, fp_rate = q))
+  expect_equal(uncertain_description_length(st, sbm = FALSE), -sum(stats::dpois(n, mu, log = TRUE)),
+               tolerance = 1e-10)
+  set.seed(41); expect_lt(max(lp_check_moves(st, 400L)), 1e-9)
+
+  st <- make(dyad_measurement("negbin", pair, count = n, exposure = d$eps, shape = phi, fp_rate = q))
+  ll <- ifelse(edge, stats::dnbinom(n, size = phi, mu = mu, log = TRUE), stats::dpois(n, mu, log = TRUE))
+  expect_equal(uncertain_description_length(st, sbm = FALSE), -sum(ll), tolerance = 1e-10)
+  set.seed(42); expect_lt(max(lp_check_moves(st, 400L)), 1e-9)
+
+  # detection: a link is detected with 1 - exp(-w eps), a non-link with q per occasion
+  pd <- ifelse(edge, 1 - exp(-mu), q)
+  ok <- !(det & pd == 0)                             # detected at zero exposure: not under this w
+  det2 <- det & ok
+  st <- make(dyad_measurement("detection", pair, detected = det2, exposure = d$eps, fp_rate = q))
+  expect_equal(uncertain_description_length(st, sbm = FALSE),
+               -sum(ifelse(det2, log(pd), log1p(-pd))), tolerance = 1e-10)
+  set.seed(43); expect_lt(max(lp_check_moves(st, 400L)), 1e-9)
+  # counts can stand in for detections
+  st_c <- make(dyad_measurement("detection", pair, count = as.numeric(det2), exposure = d$eps, fp_rate = q))
+  expect_equal(uncertain_description_length(st_c), uncertain_description_length(st), tolerance = 1e-12)
+})
+
+test_that("15c: the poisson family equals its own table, and unlisted dyads take the default exposure", {
+  d <- lp_count_data(seed = 2L)
+  q <- 0.1
+  set.seed(44)
+  n <- stats::rpois(length(d$rows), ifelse(d$w[d$rows] > 0, d$w[d$rows], q) * d$eps)
+  keep_dy <- seq_len(nrow(d$dy)) %% 3L != 0L          # a third of the dyads are not listed
+  rk <- keep_dy[d$rows]
+  n[!rk] <- 0
+  N <- as.numeric(rowsum(n, d$rows)); E <- as.numeric(rowsum(d$eps, d$rows))
+  de <- c(0.5, 1.5)
+  W <- 30L
+  ll_tab <- function(N, E) c(ifelse(N > 0, N * log(q), 0) - q * E, N * log(seq_len(W)) - seq_len(W) * E)
+  le <- d$dy[N > 0, , drop = FALSE]; lw <- pmax(d$w[N > 0], 1L)
+  mp <- dyad_measurement("poisson", d$dy[d$rows[rk], ], count = n[rk], exposure = d$eps[rk],
+                         fp_rate = q, default_exposure = de)
+  mt <- dyad_measurement("table", d$dy[keep_dy, ], table = lapply(which(keep_dy), function(i) ll_tab(N[i], E[i])),
+                         default = ll_tab(0, sum(de)), log_lik_const = mp$log_lik_const)
+  for (nest in c(FALSE, TRUE)) {
+    sp <- latent_poisson_block_state(d$g, mp, type = "type", nested = nest, latent_edges = le, latent_weights = lw)
+    stt <- latent_poisson_block_state(d$g, mt, type = "type", nested = nest, latent_edges = le, latent_weights = lw)
+    expect_equal(uncertain_description_length(sp), uncertain_description_length(stt), tolerance = 1e-10)
+    qd <- rbind(d$dy, le); dm <- c(rep(1L, nrow(d$dy)), rep(-1L, nrow(le)))
+    expect_equal(lp_edge_dS(sp, qd, dm), lp_edge_dS(stt, qd, dm), tolerance = 1e-10)
+    expect_equal(edge_probabilities(sp, d$dy), edge_probabilities(stt, d$dy), tolerance = 1e-8)
+    expect_equal(edge_multiplicity_probabilities(sp, d$dy, w_max = 6L),
+                 edge_multiplicity_probabilities(stt, d$dy, w_max = 6L), tolerance = 1e-8)
+  }
+  # the default: dyads with data start as edges with weight one
+  sp <- latent_poisson_block_state(d$g, mp, type = "type")
+  expect_equal(nrow(sp$latent_edges), sum(N[keep_dy] > 0))
+  # no default exposure: unlisted dyads carry no data
+  m0 <- dyad_measurement("poisson", d$dy[d$rows[rk], ], count = n[rk], exposure = d$eps[rk], fp_rate = q)
+  s0 <- latent_poisson_block_state(d$g, m0, type = "type", nested = FALSE)
+  un <- d$dy[!keep_dy, , drop = FALSE]
+  flat <- latent_poisson_block_state(d$g, dyad_measurement("table", d$dy[0L, , drop = FALSE], table = list()),
+                                     type = "type", nested = FALSE, latent_edges = s0$latent_edges,
+                                     latent_weights = s0$latent_weights)
+  expect_equal(lp_edge_dS(s0, un, rep(1L, nrow(un))), lp_edge_dS(flat, un, rep(1L, nrow(un))),
+               tolerance = 1e-10)
+})
+
+test_that("15c: multiplicity marginals and conditionals match exact enumeration", {
+  g <- bipartite_graph(matrix(1, 2L, 2L), weight_mode = "binary")
+  dy <- cbind(c(1L, 2L, 1L, 2L), c(3L, 3L, 4L, 4L))
+  rows <- rep(1:4, each = 2L)
+  eps <- 2.5 * c(1, 0.5, 0.8, 0.8, 1.2, 0.4, 0.6, 1)   # enough exposure for light tails
+  n <- c(2, 1, 0, 0, 4, 1, 0, 1)
+  W <- 14L
+  for (fam in c("poisson", "negbin")) {
+    m <- if (fam == "poisson") dyad_measurement(fam, dy[rows, ], count = n, exposure = eps, fp_rate = 0.05) else
+      dyad_measurement(fam, dy[rows, ], count = n, exposure = eps, shape = 6, fp_rate = 0.05)
+    make <- function(w) latent_poisson_block_state(
+      g, m, type = "type", nested = FALSE, blocks = c(1L, 1L, 2L, 2L),
+      latent_edges = dy[w > 0L, , drop = FALSE], latent_weights = w[w > 0L])
+    grid <- as.matrix(expand.grid(rep(list(0:W), 4L)))
+    S <- apply(grid, 1L, function(w) uncertain_description_length(make(as.integer(w))))
+    P <- exp(-(S - min(S))); P <- P / sum(P)
+    ex_p <- colSums(P * (grid > 0L)); ex_w <- colSums(P * grid)
+    ex_sd <- sqrt(colSums(P * grid^2) - ex_w^2)
+    expect_lt(max(colSums(P * (grid == W))), 1e-4)       # the truncation carries no mass
+
+    set.seed(50)
+    rec <- reconstruct_network(make(c(1L, 0L, 1L, 1L)), nsamples = 60000L, burnin = 3000L, thin = 2L,
+                               pedges = 1, init_sbm = FALSE)
+    mm <- multiplicity_marginals(rec)
+    expect_identical(names(mm), c("from", "to", "p_edge", "mean_w", "sd_w"))
+    expect_equal(unname(as.matrix(mm[, 1:2])), unname(dy))
+    expect_lt(max(abs(mm$p_edge - ex_p)), 0.02)
+    expect_lt(max(abs(mm$mean_w - ex_w)), 0.06)
+    expect_lt(max(abs(mm$sd_w - ex_sd)), 0.06)
+
+    st <- make(c(2L, 0L, 3L, 1L))
+    pm <- edge_multiplicity_probabilities(st, dy, w_max = 8L)
+    expect_equal(dim(pm), c(4L, 9L))
+    for (j in 1:4) {
+      Sj <- vapply(0:W, function(k) { w <- c(2L, 0L, 3L, 1L); w[j] <- k; uncertain_description_length(make(w)) }, 0)
+      # compared over the first nine weights, so that neither truncation matters
+      pj <- exp(-(Sj - min(Sj)))[1:9]
+      expect_equal(unname(pm[j, ]) / sum(pm[j, ]), pj / sum(pj), tolerance = 1e-8)
+      expect_gt(sum(pm[j, ]), 0.99)
+      expect_lte(sum(pm[j, ]), 1 + 1e-12)
+    }
+    expect_equal(1 - pm[, 1L], unname(edge_probabilities(st, dy, log = FALSE)), tolerance = 1e-6, ignore_attr = TRUE)
+    expect_equal(exp(edge_multiplicity_probabilities(st, dy, w_max = 3L, log = TRUE)), pm[, 1:4], tolerance = 1e-6)   # the normaliser is summed to epsilon
+  }
+})
+
+test_that("15c: set_dyad_measurement replaces parameters and keeps the latent state", {
+  d <- lp_count_data(seed = 3L)
+  set.seed(60)
+  n <- stats::rpois(length(d$rows), ifelse(d$w[d$rows] > 0, d$w[d$rows], 0.05) * d$eps)
+  pair <- d$dy[d$rows, ]
+  st <- latent_poisson_block_state(
+    d$g, dyad_measurement("negbin", pair, count = n, exposure = d$eps, shape = 1, fp_rate = 0.05),
+    type = "type", nested = FALSE)
+  set.seed(61)
+  st <- reconstruct_network(st, nsamples = 20L, burnin = 50L)$state
+  eps2 <- d$eps * 1.7
+  st2 <- set_dyad_measurement(st, exposure = eps2, shape = 0.4, fp_rate = 0.01)
+  fresh <- latent_poisson_block_state(
+    d$g, dyad_measurement("negbin", pair, count = n, exposure = eps2, shape = 0.4, fp_rate = 0.01),
+    type = "type", nested = FALSE, blocks = st$bs, latent_edges = st$latent_edges,
+    latent_weights = st$latent_weights)
+  expect_equal(uncertain_description_length(st2), uncertain_description_length(fresh), tolerance = 1e-12)
+  expect_identical(st2$latent_edges, st$latent_edges)
+  expect_identical(st2$bs, st$bs)
+  expect_false(isTRUE(all.equal(uncertain_description_length(st2), uncertain_description_length(st))))
+  # a Gibbs-style loop keeps running
+  set.seed(62)
+  expect_s3_class(reconstruct_network(st2, nsamples = 5L, burnin = 5L, init_sbm = FALSE), "rgraphtool_reconstruction")
+  expect_error(set_dyad_measurement(st, dyads = pair), "replaces")
+  expect_error(set_dyad_measurement(st), "replaces")
+  expect_error(set_dyad_measurement(st, shape = -1), "positive")
+  expect_error(set_dyad_measurement(llr_block_state(d$g, d$dy, numeric(nrow(d$dy)), type = "type"), llr = 1),
+               "latent_poisson_block_state")
+  # binary and table measurements can be replaced too
+  sb <- latent_poisson_block_state(d$g, dyad_measurement("binary", d$dy, llr = rep(0.5, nrow(d$dy))), type = "type")
+  sb2 <- set_dyad_measurement(sb, llr = rep(-0.5, nrow(d$dy)))
+  expect_equal(uncertain_description_length(sb2, sbm = FALSE) - uncertain_description_length(sb, sbm = FALSE),
+               nrow(sb$latent_edges))
+  # a replacement that forbids the current network is refused
+  sp <- latent_poisson_block_state(
+    d$g, dyad_measurement("poisson", pair, count = n, exposure = d$eps, fp_rate = 0.05),
+    type = "type", nested = FALSE, latent_edges = d$dy[0L, , drop = FALSE])
+  expect_error(set_dyad_measurement(sp, fp_rate = 0), "impossible under the measurement")
+})
+
+test_that("15c: counts recover a simulated weighted bipartite network", {
+  set.seed(70)
+  n1 <- 10L; n2 <- 12L
+  gp <- rep(1:2, each = n1 / 2L); gq <- rep(1:2, each = n2 / 2L)
+  rate <- outer(gp, gq, function(a, b) ifelse(a == b, 1.6, 0.08))
+  w <- matrix(stats::rpois(n1 * n2, rate), n1, n2)
+  g <- bipartite_graph(matrix(1, n1, n2), weight_mode = "binary")
+  tv <- graph_vertex_property(g, "type")
+  dy <- as.matrix(expand.grid(which(!tv), which(tv))); dimnames(dy) <- NULL
+  wv <- w[cbind(dy[, 1L], dy[, 2L] - n1)]
+  rows <- rep(seq_len(nrow(dy)), each = 4L)
+  eps <- stats::runif(length(rows), 0.5, 1.5)
+  n <- stats::rpois(length(rows), ifelse(wv[rows] > 0, wv[rows], 0.02) * eps)
+  st <- latent_poisson_block_state(
+    g, dyad_measurement("poisson", dy[rows, ], count = n, exposure = eps, fp_rate = 0.02), type = "type")
+  rec <- reconstruct_network(st, nsamples = 300L, burnin = 300L, thin = 2L)
+  mm <- multiplicity_marginals(rec)
+  expect_gt(stats::cor(mm$mean_w, wv), 0.9)
+  expect_lt(abs(sum(mm$mean_w) - sum(wv)) / sum(wv), 0.15)
+  auc <- mean(outer(mm$p_edge[wv > 0], mm$p_edge[wv == 0], ">") + 0.5 * outer(mm$p_edge[wv > 0], mm$p_edge[wv == 0], "=="))
+  expect_gt(auc, 0.9)
+  # central 90% intervals from the exact conditionals of the final state cover about nominally
+  pm <- edge_multiplicity_probabilities(rec$state, dy, w_max = 25L)
+  cdf <- t(apply(pm, 1L, cumsum))
+  lo <- apply(cdf, 1L, function(x) which(x >= 0.05)[1L] - 1L); hi <- apply(cdf, 1L, function(x) which(x >= 0.95)[1L] - 1L)
+  expect_gt(mean(wv >= lo & wv <= hi), 0.85)
+})
+
+test_that("15c: count measurements validate their inputs", {
+  dy <- cbind(c(1, 1, 2), c(3, 3, 3))
+  expect_error(dyad_measurement("poisson", dy, exposure = c(1, 1, 1)), "count is needed")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0, 2), exposure = c(0, 1, 1)), "zero exposure")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0.5, 2)), "whole numbers")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0, -2)), ">= 0")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0, 2), exposure = c(1, NA, 1)), "exposure")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0, 2), fp_rate = -1), "fp_rate")
+  expect_error(dyad_measurement("detection", dy, detected = c(TRUE, FALSE, TRUE), fp_rate = 1), "probability")
+  expect_error(dyad_measurement("detection", dy), "detected")
+  expect_error(dyad_measurement("negbin", dy, count = c(1, 0, 2)), "shape")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0, 2), occasion = c(1, 1, 1)), "same occasion")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0, 2), default_exposure = -1), "default_exposure")
+  expect_error(dyad_measurement("poisson", dy, count = c(1, 0, 2), llr = 1), "does not take llr")
+  expect_error(dyad_measurement("binary", dy[c(1, 3), ], llr = c(0, 0), exposure = 1), "does not take exposure")
+  m <- dyad_measurement("poisson", dy, count = c(1, 0, 2))      # exposure 1, no false positives
+  expect_equal(nrow(m$dyads), 2L)
+  g <- bipartite_graph(matrix(1, 2L, 1L), weight_mode = "binary")
+  st <- latent_poisson_block_state(g, m, type = "type", nested = FALSE)
+  # without false positives a recorded dyad must stay an edge
+  expect_equal(unname(edge_probabilities(st, m$dyads, log = FALSE)), c(1, 1))
+  expect_error(latent_poisson_block_state(g, m, type = "type", latent_edges = m$dyads[1L, , drop = FALSE]),
+               "impossible under the measurement")
+  # an undirected dyad given in both orientations
+  expect_error(latent_poisson_block_state(g, dyad_measurement("poisson", rbind(c(1, 3), c(3, 1)), count = c(1, 1)),
+                                          type = "type"), "one orientation")
+  expect_error(edge_multiplicity_probabilities(llr_block_state(g, m$dyads, c(0, 0), type = "type"), m$dyads),
+               "latent_poisson_block_state")
+  expect_error(multiplicity_marginals(st), "reconstruct_network")
+})

@@ -682,9 +682,9 @@ exist, but no state combines them:
 m <- dyad_measurement("negbin", dyads, occasion = occ, count = n,
                       exposure = eps, shape = phi, fp_rate = q)
 st <- latent_poisson_block_state(g, m, type = "type", nested = TRUE)
-st <- reconstruct_network(st, nsamples = 500, collect = "multiplicity")
-multiplicity_marginals(st)   # from, to, p_edge, mean_w, sd_w
-st <- set_dyad_measurement(st, exposure = eps_new, shape = phi_new)
+rec <- reconstruct_network(st, nsamples = 500)
+multiplicity_marginals(rec)  # from, to, p_edge, mean_w, sd_w
+st <- set_dyad_measurement(rec$state, exposure = eps_new, shape = phi_new)
 ```
 
 The measurement is a per-dyad log-likelihood $\ell_{ij}(w)$ of the data given
@@ -732,8 +732,8 @@ default: no data, so $\ell \equiv 0$, or zero counts at a default exposure.
    level splits by type, as in `llr_block_state()`. `latent_multigraph(graph,
    type = )` runs the EM fixed point with cross-type dyads only: no self-loop
    term, and one normalisation per type.
-5. *Outputs.* `collect = "multiplicity"` accumulates $P(w > 0)$, $E[w]$ and
-   $E[w^2]$ per listed dyad. `edge_multiplicity_probabilities(state, edges,
+5. *Outputs.* `reconstruct_network()` accumulates $P(w > 0)$, $E[w]$ and
+   $E[w^2]$ per dyad, read with `multiplicity_marginals()`. `edge_multiplicity_probabilities(state, edges,
    w_max)` returns the exact conditional distribution of $w$ (the
    `get_edge_lprob()` loop, returning the vector). `uncertain_description_length()`
    splits into measurement and SBM parts for the new model.
@@ -777,9 +777,11 @@ them as an rgraphtool extension and keep the upstream state names unchanged.
   `latent_multigraph_block_state()` and `latent_multigraph()`, with tests.
 - [x] 15b. Measurement interface, and the `erased`, `binary` and `table`
   families with the parity and enumeration tests.
-- [ ] 15c. The `poisson`, `detection` and `negbin` families,
+- [x] 15c. The `poisson`, `detection` and `negbin` families,
   `set_dyad_measurement()`, multiplicity marginals and
-  `edge_multiplicity_probabilities()`.
+  `edge_multiplicity_probabilities()`. The marginals (probability, mean and
+  standard deviation) are always collected by `reconstruct_network()` and
+  read with `multiplicity_marginals()`, with no `collect` argument.
 - [ ] 15d. Heat-bath dyad updates with enumeration tests at larger $w$.
 - [ ] 15e. Optional C++ moves for $\phi$ and $q$.
 - [ ] 15f. Rd files by hand and `tools::codoc()`, `_pkgdown.yml`, NEWS, and

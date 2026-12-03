@@ -437,37 +437,159 @@ latent_multigraph_block_state <- function(graph, nested = TRUE, blocks = NULL,
 # ---------------------------------------------------------------------------
 # Latent Poisson state with a measurement hook (rgraphtool extension)
 
-.MEAS_FAMILIES <- c(erased = 0L, binary = 1L, table = 2L)
+.MEAS_FAMILIES <- c(erased = 0L, binary = 1L, table = 2L,
+                    poisson = 3L, detection = 4L, negbin = 5L)
+.MEAS_COUNT_FAMILIES <- c("poisson", "detection", "negbin")
 
-#' @noRd
-#' @export
-dyad_measurement <- function(family = c("erased", "binary", "table"), dyads,
-                             llr = NULL, table = NULL, default = NULL,
-                             log_lik_const = 0) {
-  family <- match.arg(family)
+.meas_dyads <- function(dyads) {
   if (is.data.frame(dyads)) dyads <- as.matrix(dyads[, 1:2, drop = FALSE])
   if (!is.matrix(dyads) || ncol(dyads) != 2L || !is.numeric(dyads) || anyNA(dyads)) {
     stop("dyads must be a two-column numeric matrix or data.frame", call. = FALSE)
   }
+  dimnames(dyads) <- NULL
+  dyads
+}
+
+.meas_table <- function(x, what) {
+  if (!is.numeric(x) || length(x) < 1L || any(is.nan(x)) || any(x == Inf)) {
+    stop(sprintf("%s must hold log-likelihoods for w = 0, 1, ...: finite or -Inf", what),
+         call. = FALSE)
+  }
+  if (all(x == -Inf)) stop(sprintf("%s has no possible multiplicity", what), call. = FALSE)
+  as.numeric(x)
+}
+
+# Count families: one row of `dyads` per dyad and sampling occasion. Returns
+# the unique dyads, the records the engine reads (one per dyad, plus a last
+# one for unlisted dyads when default_exposure is given), the terms of the
+# log-likelihood that do not depend on the multiplicities, and the dyads with
+# data, which start as edges.
+.meas_counts <- function(family, dyads, count, detected, exposure, occasion,
+                         shape, fp_rate, default_exposure) {
+  n_row <- nrow(dyads)
+  num <- function(x, what, lower = 0) {
+    if (!is.numeric(x) || length(x) != n_row || anyNA(x) || any(!is.finite(x)) || any(x < lower)) {
+      stop(sprintf("%s must be a finite numeric vector >= %g with one value per row of dyads",
+                   what, lower), call. = FALSE)
+    }
+    as.numeric(x)
+  }
+  eps <- if (is.null(exposure)) rep(1, n_row) else num(exposure, "exposure")
+  q <- if (is.null(fp_rate)) 0 else fp_rate
+  q_max <- if (family == "detection") 1 else Inf
+  if (!is.numeric(q) || length(q) != 1L || is.na(q) || q < 0 || q >= q_max) {
+    stop(if (family == "detection") "fp_rate must be a probability in [0, 1)" else
+      "fp_rate must be a single non-negative rate", call. = FALSE)
+  }
+  key <- paste(dyads[, 1L], dyads[, 2L])
+  first <- !duplicated(key)
+  f <- match(key, key[first])
+  nd <- sum(first)
+  if (!is.null(occasion)) {
+    if (length(occasion) != n_row) stop("occasion must have one value per row of dyads", call. = FALSE)
+    if (anyDuplicated(paste(key, occasion))) {
+      stop("a dyad has two rows for the same occasion", call. = FALSE)
+    }
+  }
+  de <- default_exposure
+  has_def <- !is.null(de)
+  if (has_def && (!is.numeric(de) || anyNA(de) || any(!is.finite(de)) || any(de < 0))) {
+    stop("default_exposure must hold finite non-negative exposures, one per occasion", call. = FALSE)
+  }
+  sum_by <- function(x) { out <- numeric(nd); r <- rowsum(x, f); out[as.integer(rownames(r))] <- r[, 1L]; out }
+  lmul <- function(n, l) ifelse(n > 0, n * l, 0)          # n * l with 0 * -Inf = 0
+  csr <- function(keep) {                                 # rows kept, grouped by dyad
+    o <- order(f[keep])
+    list(rows = which(keep)[o],
+         offsets = as.integer(c(0L, cumsum(tabulate(f[keep], nd)))))
+  }
+  if (family == "detection") {
+    if (is.null(detected) && !is.null(count)) detected <- count > 0
+    if (is.null(detected) || length(detected) != n_row || anyNA(detected)) {
+      stop("detected must be a logical vector with one value per row of dyads", call. = FALSE)
+    }
+    det <- as.logical(detected)
+    D <- sum_by(as.numeric(det)); n_occ <- tabulate(f, nd)
+    cs <- csr(det)
+    rec <- list(offsets = cs$offsets, eps = eps[cs$rows], U = sum_by(eps * !det),
+                l0 = lmul(D, log(q)) + lmul(n_occ - D, log1p(-q)))
+    if (has_def) {
+      rec$offsets <- c(rec$offsets, rec$offsets[nd + 1L])
+      rec$U <- c(rec$U, sum(de)); rec$l0 <- c(rec$l0, length(de) * log1p(-q))
+    }
+    const <- 0
+    start <- D > 0
+  } else {
+    if (is.null(count)) stop("count is needed: the number of events per row of dyads", call. = FALSE)
+    n <- num(count, "count")
+    if (any(n != floor(n))) stop("count must hold whole numbers", call. = FALSE)
+    if (any(n > 0 & eps == 0)) stop("counts above zero on occasions with zero exposure", call. = FALSE)
+    N <- sum_by(n)
+    l0 <- sum_by(lmul(n, log(q) + log(pmax(eps, .Machine$double.xmin))) - q * eps)
+    const <- -sum(lgamma(n + 1))
+    start <- N > 0
+    if (family == "poisson") {
+      # log w and log q terms only: n log(eps) is a constant here
+      l0 <- lmul(N, log(q)) - q * sum_by(eps)
+      const <- const + sum(lmul(n, log(pmax(eps, .Machine$double.xmin))))
+      rec <- list(N = N, E = sum_by(eps), l0 = l0)
+      if (has_def) rec <- list(N = c(N, 0), E = c(rec$E, sum(de)), l0 = c(l0, -q * sum(de)))
+    } else {
+      if (!is.numeric(shape) || length(shape) != 1L || is.na(shape) || !is.finite(shape) || shape <= 0) {
+        stop("shape must be a single positive number (the negative binomial shape)", call. = FALSE)
+      }
+      cs <- csr(eps > 0)
+      cpos <- sum_by((lgamma(n + shape) - lgamma(shape) + shape * log(shape)) * (eps > 0))
+      rec <- list(offsets = cs$offsets, eps = eps[cs$rows], n = n[cs$rows], cpos = cpos,
+                  phi = as.numeric(shape), l0 = l0)
+      if (has_def) {
+        dp <- de[de > 0]
+        rec$offsets <- c(rec$offsets, rec$offsets[nd + 1L] + length(dp))
+        rec$eps <- c(rec$eps, dp); rec$n <- c(rec$n, numeric(length(dp)))
+        rec$cpos <- c(rec$cpos, length(dp) * shape * log(shape))
+        rec$l0 <- c(rec$l0, -q * sum(de))
+      }
+    }
+  }
+  rec$has_default <- has_def
+  list(dyads = dyads[first, , drop = FALSE], rec = rec, const = const, start = start)
+}
+
+#' @noRd
+#' @export
+dyad_measurement <- function(family = c("erased", "binary", "table",
+                                        "poisson", "detection", "negbin"),
+                             dyads, llr = NULL, table = NULL,
+                             count = NULL, detected = NULL, exposure = NULL,
+                             occasion = NULL, shape = NULL, fp_rate = NULL,
+                             default = NULL, default_exposure = NULL,
+                             log_lik_const = 0) {
+  family <- match.arg(family)
+  dyads <- .meas_dyads(dyads)
   n <- nrow(dyads)
   if (!is.numeric(log_lik_const) || length(log_lik_const) != 1L || !is.finite(log_lik_const)) {
     stop("log_lik_const must be a single finite number", call. = FALSE)
   }
-  out <- list(family = family, dyads = dyads, llr = numeric(n), default = numeric(0),
-              llr_default = 0, offsets = integer(n + 1L), values = numeric(0),
-              log_lik_const = as.numeric(log_lik_const))
-  check_table <- function(x, what) {
-    if (!is.numeric(x) || length(x) < 1L || any(is.nan(x)) || any(x == Inf)) {
-      stop(sprintf("%s must hold log-likelihoods for w = 0, 1, ...: finite or -Inf", what),
-           call. = FALSE)
-    }
-    if (all(x == -Inf)) stop(sprintf("%s has no possible multiplicity", what), call. = FALSE)
-    as.numeric(x)
+  args <- list(family = family, dyads = dyads, llr = llr, table = table, count = count,
+               detected = detected, exposure = exposure, occasion = occasion, shape = shape,
+               fp_rate = fp_rate, default = default, default_exposure = default_exposure,
+               log_lik_const = log_lik_const)
+  counts <- family %in% .MEAS_COUNT_FAMILIES
+  unused <- if (counts) c("llr", "table", "default") else
+    c("count", "detected", "exposure", "occasion", "shape", "fp_rate", "default_exposure")
+  given <- unused[!vapply(args[unused], is.null, TRUE)]
+  if (length(given)) {
+    stop(sprintf("the %s family does not take %s", family, paste(given, collapse = ", ")),
+         call. = FALSE)
   }
+  out <- list(family = family, dyads = dyads, llr = numeric(n), llr_default = 0,
+              log_lik_const = as.numeric(log_lik_const), start = NULL,
+              cpp = list(family = unname(.MEAS_FAMILIES[[family]])), args = args)
   if (family == "erased") {
     if (!is.null(llr) || !is.null(table) || !is.null(default)) {
       stop("the erased family takes only dyads (the observed edges)", call. = FALSE)
     }
+    out$start <- rep(TRUE, n)
   } else if (family == "binary") {
     if (!is.numeric(llr) || length(llr) != n || any(is.nan(llr))) {
       stop("llr must be a numeric vector with one value per row of dyads", call. = FALSE)
@@ -479,21 +601,30 @@ dyad_measurement <- function(family = c("erased", "binary", "table"), dyads,
     }
     out$llr <- as.numeric(llr)
     out$llr_default <- as.numeric(default)
-  } else {
+  } else if (family == "table") {
     if (is.matrix(table)) table <- lapply(seq_len(nrow(table)), function(i) table[i, ])
     if (!is.list(table) || length(table) != n) {
       stop("table must be a list with one vector per row of dyads, or a matrix with one row per dyad",
            call. = FALSE)
     }
-    table <- lapply(table, check_table, what = "every element of table")
-    out$offsets <- as.integer(c(0L, cumsum(lengths(table))))
-    out$values <- as.numeric(unlist(table, use.names = FALSE))
+    table <- lapply(table, .meas_table, what = "every element of table")
+    out$cpp$offsets <- as.integer(c(0L, cumsum(lengths(table))))
+    out$cpp$values <- as.numeric(unlist(table, use.names = FALSE))
+    out$cpp$default <- numeric(0)
     if (!is.null(default)) {
-      out$default <- check_table(default, "default")
-      if (out$default[1L] == -Inf) {
+      out$cpp$default <- .meas_table(default, "default")
+      if (out$cpp$default[1L] == -Inf) {
         stop("default must allow w = 0 (unlisted dyads start without an edge)", call. = FALSE)
       }
     }
+  } else {
+    cm <- .meas_counts(family, dyads, count, detected, exposure, occasion, shape, fp_rate,
+                       default_exposure)
+    out$dyads <- cm$dyads
+    out$llr <- numeric(nrow(cm$dyads))
+    out$cpp <- c(out$cpp, cm$rec)
+    out$log_lik_const <- out$log_lik_const + cm$const
+    out$start <- cm$start
   }
   structure(out, class = "rgraphtool_dyad_measurement")
 }
@@ -515,16 +646,21 @@ latent_poisson_block_state <- function(graph, measurement, nested = TRUE, blocks
   directed <- isTRUE(graph$directed)
   dk <- if (directed) paste(dyads[, 1L], dyads[, 2L]) else
     paste(pmin(dyads[, 1L], dyads[, 2L]), pmax(dyads[, 1L], dyads[, 2L]))
-  if (anyDuplicated(dk)) stop("the measurement lists a dyad more than once", call. = FALSE)
+  if (anyDuplicated(dk)) {
+    stop("the measurement lists a dyad more than once (for an undirected graph, give each dyad in one orientation)",
+         call. = FALSE)
+  }
   if (!isTRUE(self_loops) && any(dyads[, 1L] == dyads[, 2L])) {
     stop("the measurement lists self-loops, but self_loops = FALSE", call. = FALSE)
   }
   if (!is.null(vtype) && nrow(dyads) > 0L && any(vtype[dyads[, 1L]] == vtype[dyads[, 2L]])) {
     stop("the measurement's dyads must join vertices of different bipartite types", call. = FALSE)
   }
-  # the starting latent network: the listed dyads for erased data, else the graph
+  # the starting latent network: the dyads with data for erased and count
+  # measurements, else the graph's edges
   if (is.null(latent_edges)) {
-    latent_edges <- if (measurement$family == "erased") dyads else graph_edges(graph)
+    latent_edges <- if (is.null(measurement$start)) graph_edges(graph) else
+      dyads[measurement$start, , drop = FALSE]
   }
   st <- .uncertain_build_state(
     .MODEL_LATENT_POISSON, "latent_poisson", graph, dyads,
@@ -532,15 +668,87 @@ latent_poisson_block_state <- function(graph, measurement, nested = TRUE, blocks
     c(1, 1, 1, 1), NaN, NaN, nested, blocks, latent_edges, latent_weights,
     degree_corrected, match.arg(degree_prior), self_loops, q_max, vtype
   )
-  st$meas <- list(family = unname(.MEAS_FAMILIES[[measurement$family]]),
-                  offsets = measurement$offsets, values = measurement$values,
-                  default = measurement$default)
+  st$meas <- measurement$cpp
   st$family <- measurement$family
+  st$measurement <- measurement
+  .latent_poisson_check(st)
+  st
+}
+
+.latent_poisson_check <- function(st) {
   if (!is.finite(uncertain_description_length(st, sbm = FALSE))) {
-    stop("the starting latent network is impossible under the measurement: set latent_edges and latent_weights",
+    stop("the latent network is impossible under the measurement: set latent_edges and latent_weights",
          call. = FALSE)
   }
-  st
+  invisible(TRUE)
+}
+
+#' @noRd
+#' @export
+set_dyad_measurement <- function(state, ...) {
+  .check_uncertain_state(state)
+  if (!identical(state$model, "latent_poisson")) {
+    stop("set_dyad_measurement() requires a state from latent_poisson_block_state()", call. = FALSE)
+  }
+  new <- list(...)
+  args <- state$measurement$args
+  ok <- setdiff(names(args), c("family", "dyads", "occasion"))
+  if (!length(new) || is.null(names(new)) || !all(names(new) %in% ok)) {
+    stop(sprintf("set_dyad_measurement() replaces: %s", paste(ok, collapse = ", ")), call. = FALSE)
+  }
+  args[names(new)] <- new
+  m <- do.call(dyad_measurement, args)
+  state$obs_v1 <- m$llr
+  state$def1 <- m$llr_default
+  state$def2 <- m$log_lik_const
+  state$meas <- m$cpp
+  state$measurement <- m
+  .latent_poisson_check(state)
+  state
+}
+
+#' @noRd
+#' @export
+edge_multiplicity_probabilities <- function(state, edges, w_max = 10L, log = FALSE,
+                                            epsilon = 1e-8) {
+  .check_uncertain_state(state)
+  if (!identical(state$model, "latent_poisson")) {
+    stop("edge_multiplicity_probabilities() requires a state from latent_poisson_block_state()",
+         call. = FALSE)
+  }
+  w_max <- as.integer(w_max)
+  if (length(w_max) != 1L || is.na(w_max) || w_max < 0L) stop("w_max must be >= 0", call. = FALSE)
+  qmat <- .uncertain_validate_edges_mat(edges, state$n_vertices, "edges")
+  lp <- cpp_uncertain_edge_mult_probs(
+    state$model_code, state$n_vertices, state$directed, state$self_loops,
+    state$obs_edges, state$obs_v1, state$obs_v2,
+    state$def1, state$def2, state$hparams, state$lp, state$lq,
+    state$latent_edges, state$latent_weights,
+    state$bs, state$degree_corrected, state$dist,
+    qmat, w_max, as.numeric(epsilon), state$q_max, .uncertain_vtype(state), .uncertain_meas(state)
+  )
+  colnames(lp) <- paste0("w", 0:w_max)
+  if (isTRUE(log)) lp else exp(lp)
+}
+
+#' @noRd
+#' @export
+multiplicity_marginals <- function(x) {
+  if (!inherits(x, "rgraphtool_reconstruction")) {
+    stop("x must come from reconstruct_network()", call. = FALSE)
+  }
+  st <- x$state
+  e <- x$edges
+  key <- function(a, b) if (isTRUE(st$directed)) paste(a, b) else paste(pmin(a, b), pmax(a, b))
+  d <- st$obs_edges
+  extra <- !key(e$from, e$to) %in% key(d[, 1L], d[, 2L])
+  out <- data.frame(from = c(d[, 1L], e$from[extra]), to = c(d[, 2L], e$to[extra]))
+  i <- match(key(out$from, out$to), key(e$from, e$to))
+  val <- function(v) ifelse(is.na(i), 0, v[i])
+  out$p_edge <- val(e$prob)
+  out$mean_w <- val(e$mean_weight)
+  out$sd_w <- val(e$sd_weight)
+  out
 }
 
 #' @export
@@ -709,6 +917,7 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     to = res$to,
     prob = res$prob,
     mean_weight = res$mean_weight,
+    sd_weight = sqrt(pmax(0, res$mean_weight_sq - res$mean_weight^2)),
     stringsAsFactors = FALSE
   )
   if (nrow(edge_df) > 0L) {

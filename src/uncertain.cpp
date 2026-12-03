@@ -109,6 +109,85 @@ private:
     std::vector<double> _val, _def;
 };
 
+// The count families keep one record per listed dyad. Unlisted dyads use a
+// default record (zero counts at default exposures), stored last, or carry no
+// data. ll(0) is precomputed by the caller.
+class RecordMeasurement : public DyadMeasurement {
+public:
+    RecordMeasurement(std::vector<double> l0, bool has_def)
+        : _l0(std::move(l0)), _has_def(has_def) {}
+    double ll(int i, bool, long w) const override {
+        int r = i;
+        if (i < 0) {
+            if (!_has_def) return 0.0;
+            r = static_cast<int>(_l0.size()) - 1;
+        }
+        return w == 0 ? _l0[r] : ll_pos(r, static_cast<double>(w));
+    }
+protected:
+    virtual double ll_pos(int r, double w) const = 0;
+    std::vector<double> _l0;
+    bool _has_def;
+};
+
+// Poisson counts: total count N and total exposure E, ll(w) = N log w - w E.
+class PoissonMeasurement : public RecordMeasurement {
+public:
+    PoissonMeasurement(std::vector<double> N, std::vector<double> E,
+                       std::vector<double> l0, bool has_def)
+        : RecordMeasurement(std::move(l0), has_def), _N(std::move(N)), _E(std::move(E)) {}
+protected:
+    double ll_pos(int r, double w) const override {
+        return (_N[r] > 0.0 ? _N[r] * std::log(w) : 0.0) - w * _E[r];
+    }
+private:
+    std::vector<double> _N, _E;
+};
+
+// Detected / not detected per occasion: the exposures of the detected
+// occasions (CSR) and the summed exposure U of the others,
+// ll(w) = sum_detected log(1 - exp(-w eps)) - w U.
+class DetectionMeasurement : public RecordMeasurement {
+public:
+    DetectionMeasurement(std::vector<int> off, std::vector<double> eps, std::vector<double> U,
+                         std::vector<double> l0, bool has_def)
+        : RecordMeasurement(std::move(l0), has_def), _off(std::move(off)),
+          _eps(std::move(eps)), _U(std::move(U)) {}
+protected:
+    double ll_pos(int r, double w) const override {
+        double s = -w * _U[r];
+        for (int j = _off[r]; j < _off[r + 1]; ++j) s += std::log(-std::expm1(-w * _eps[j]));
+        return s;
+    }
+private:
+    std::vector<int> _off;
+    std::vector<double> _eps, _U;
+};
+
+// Negative binomial counts per occasion (CSR), mean w eps and shape phi:
+// ll(w) = c + sum [n log(w eps) - (n + phi) log(phi + w eps)], c the terms
+// of the negative binomial that the Poisson likelihood at w = 0 lacks.
+class NegBinMeasurement : public RecordMeasurement {
+public:
+    NegBinMeasurement(std::vector<int> off, std::vector<double> eps, std::vector<double> n,
+                      std::vector<double> cpos, double phi, std::vector<double> l0, bool has_def)
+        : RecordMeasurement(std::move(l0), has_def), _off(std::move(off)), _eps(std::move(eps)),
+          _n(std::move(n)), _cpos(std::move(cpos)), _phi(phi) {}
+protected:
+    double ll_pos(int r, double w) const override {
+        double s = _cpos[r];
+        for (int j = _off[r]; j < _off[r + 1]; ++j) {
+            double mu = w * _eps[j];
+            s += (_n[j] > 0.0 ? _n[j] * std::log(mu) : 0.0) - (_n[j] + _phi) * std::log(_phi + mu);
+        }
+        return s;
+    }
+private:
+    std::vector<int> _off;
+    std::vector<double> _eps, _n, _cpos;
+    double _phi;
+};
+
 class UncertainEngine {
 public:
     UncertainEngine(int model, int N, bool directed, bool self_loops,
@@ -617,6 +696,35 @@ public:
         return lse_pos - lse_all;
     }
 
+    // Exact conditional distribution of the multiplicity of (u, v) given the
+    // rest of the state (latent Poisson model): log P(w = 0..w_max). Terms
+    // are summed past w_max until they fall below epsilon, so the returned
+    // probabilities are not renormalised over 0..w_max.
+    std::vector<double> edge_mult_lprobs(int u, int v, long w_max, double epsilon) {
+        std::vector<double> out(static_cast<size_t>(w_max) + 1, -INF);
+        if (!valid_dyad(u, v)) return out;
+        long w0 = _prior.base().get_w(u, v);
+        if (w0 > 0) apply_edge_move(u, v, -w0);
+        int i = meas_index(key(u, v));
+        bool loop = (u == v);
+        long cap = std::min(std::max(w_max, 4096L), _meas->w_max(i, loop));
+        double tot = _meas->ll(i, loop, 0), prev = -INF;
+        if (w_max >= 0) out[0] = tot;
+        for (long m = 1; m <= cap; ++m) {
+            double lm = _meas->ll(i, loop, m);
+            if (lm == -INF) continue;
+            double lt = lm - _prior.edge_delta(u, v, m, false);
+            if (m <= w_max) out[static_cast<size_t>(m)] = lt;
+            tot = log_sum_exp(tot, lt);
+            bool conv = (m > w_max && m > 2 && lt < prev && std::exp(lt - tot) < epsilon);
+            prev = lt;
+            if (conv) break;
+        }
+        if (w0 > 0) apply_edge_move(u, v, w0);
+        if (tot > -INF) for (double& x : out) x -= tot;
+        return out;
+    }
+
     // Exact detailed-balance edge MCMC sweep:
     // - LATENT_MULTI: visits observed edges (min_w=1) and self-loops (min_w=0 if enabled).
     // - MEASURED/MIXED/UNCERTAIN: mixture of:
@@ -919,6 +1027,35 @@ UncertainEngine build_uncertain_engine(
             m = std::make_shared<TableMeasurement>(
                 std::move(off), std::move(val),
                 Rcpp::as<std::vector<double>>(ml["default"]));
+        } else if (family >= 3 && family <= 5) {
+            auto vec = [&](const char* nm) { return Rcpp::as<std::vector<double>>(ml[nm]); };
+            bool has_def = Rcpp::as<bool>(ml["has_default"]);
+            std::vector<double> l0 = vec("l0");
+            size_t nrec = static_cast<size_t>(obs_edges.nrow()) + (has_def ? 1 : 0);
+            if (l0.size() != nrec) Rcpp::stop("malformed measurement records");
+            if (family == 3) {
+                std::vector<double> Nv = vec("N"), Ev = vec("E");
+                if (Nv.size() != nrec || Ev.size() != nrec) Rcpp::stop("malformed measurement records");
+                m = std::make_shared<PoissonMeasurement>(std::move(Nv), std::move(Ev), std::move(l0), has_def);
+            } else {
+                std::vector<int> off = Rcpp::as<std::vector<int>>(ml["offsets"]);
+                std::vector<double> eps = vec("eps");
+                if (off.size() != nrec + 1 || off.back() != static_cast<int>(eps.size())) {
+                    Rcpp::stop("malformed measurement records");
+                }
+                if (family == 4) {
+                    std::vector<double> U = vec("U");
+                    if (U.size() != nrec) Rcpp::stop("malformed measurement records");
+                    m = std::make_shared<DetectionMeasurement>(std::move(off), std::move(eps),
+                                                               std::move(U), std::move(l0), has_def);
+                } else {
+                    std::vector<double> nv = vec("n"), cpos = vec("cpos");
+                    if (nv.size() != eps.size() || cpos.size() != nrec) Rcpp::stop("malformed measurement records");
+                    m = std::make_shared<NegBinMeasurement>(std::move(off), std::move(eps), std::move(nv),
+                                                            std::move(cpos), Rcpp::as<double>(ml["phi"]),
+                                                            std::move(l0), has_def);
+                }
+            }
         } else {
             Rcpp::stop("unknown measurement family");
         }
@@ -1000,6 +1137,29 @@ Rcpp::NumericVector cpp_uncertain_edge_probs(
         lprobs[i] = eng.get_edge_lprob(query_edges(i, 0) - 1, query_edges(i, 1) - 1, epsilon);
     }
     return lprobs;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix cpp_uncertain_edge_mult_probs(
+    int model, int N, bool directed, bool self_loops,
+    Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2,
+    double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
+    Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
+    Rcpp::List bs_list, bool dc, bool dist,
+    Rcpp::IntegerMatrix query_edges, int w_max, double epsilon, double q_max,
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    if (model != MODEL_LATENT_POISSON) Rcpp::stop("multiplicity probabilities need a latent Poisson state");
+    UncertainEngine eng = build_uncertain_engine(
+        model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
+    int m = query_edges.nrow();
+    Rcpp::NumericMatrix out(m, w_max + 1);
+    for (int i = 0; i < m; ++i) {
+        std::vector<double> lp_w = eng.edge_mult_lprobs(query_edges(i, 0) - 1, query_edges(i, 1) - 1,
+                                                        static_cast<long>(w_max), epsilon);
+        for (int w = 0; w <= w_max; ++w) out(i, w) = lp_w[static_cast<size_t>(w)];
+    }
+    return out;
 }
 
 // [[Rcpp::export]]
@@ -1110,6 +1270,7 @@ Rcpp::List cpp_uncertain_reconstruct(
 
     gt_hash_map<uint64_t, long> edge_present_cnt;
     gt_hash_map<uint64_t, long> edge_weight_sum;
+    gt_hash_map<uint64_t, double> edge_weight_sq;
     std::vector<double> entropies;
     std::vector<double> p_means, q_means;
     std::vector<double> h_samples;   // MIXED: (alpha, beta, mu, nu) per sample
@@ -1125,6 +1286,7 @@ Rcpp::List cpp_uncertain_reconstruct(
             if (w > 0) {
                 edge_present_cnt[k] += 1;
                 edge_weight_sum[k] += w;
+                edge_weight_sq[k] += static_cast<double>(w) * static_cast<double>(w);
             }
         }
         entropies.push_back(eng.total_entropy());
@@ -1146,7 +1308,7 @@ Rcpp::List cpp_uncertain_reconstruct(
 
     size_t nm = edge_present_cnt.size();
     Rcpp::IntegerVector m_u(nm), m_v(nm);
-    Rcpp::NumericVector m_prob(nm), m_mw(nm);
+    Rcpp::NumericVector m_prob(nm), m_mw(nm), m_mw2(nm);
     size_t idx = 0;
     for (const auto& [k, cnt] : edge_present_cnt) {
         auto [u, v] = unpack_key(k);
@@ -1154,6 +1316,7 @@ Rcpp::List cpp_uncertain_reconstruct(
         m_v[idx] = v + 1;
         m_prob[idx] = static_cast<double>(cnt) / static_cast<double>(nsamples);
         m_mw[idx] = static_cast<double>(edge_weight_sum[k]) / static_cast<double>(nsamples);
+        m_mw2[idx] = edge_weight_sq[k] / static_cast<double>(nsamples);
         ++idx;
     }
 
@@ -1191,6 +1354,7 @@ Rcpp::List cpp_uncertain_reconstruct(
         Rcpp::Named("dS") = total_dS,
         Rcpp::Named("nattempts") = static_cast<double>(nattempts),
         Rcpp::Named("nmoves") = static_cast<double>(nmoves));
+    out["mean_weight_sq"] = m_mw2;
     if (collect_partitions) {
         Rcpp::List pl(part_samples.size());
         for (size_t i = 0; i < part_samples.size(); ++i) pl[i] = part_samples[i];

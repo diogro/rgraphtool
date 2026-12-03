@@ -12,6 +12,20 @@
   with `type`. This state is an rgraphtool extension with no graph-tool 3.9
   counterpart. `edge_probabilities()` gives its exact conditional
   P(w > 0), and `reconstruct_network()` its mean multiplicities.
+* Count measurements for `latent_poisson_block_state()` (milestone 15, step
+  c). `dyad_measurement()` gains the families `"poisson"` (counts with mean
+  w times exposure), `"negbin"` (the same mean with a negative binomial
+  shape) and `"detection"` (presence or absence, detected with probability
+  1 - exp(-w exposure)). Each takes one row per dyad and sampling occasion, a
+  false-positive rate `fp_rate` for dyads without an edge, and
+  `default_exposure` for dyads that were looked for and never recorded.
+  `set_dyad_measurement()` replaces measurement parameters or data and keeps
+  the latent network, for outer loops over those parameters.
+  `edge_multiplicity_probabilities()` gives the exact conditional
+  distribution of a dyad's multiplicity, and `multiplicity_marginals()` the
+  posterior P(w > 0), mean and standard deviation per dyad.
+  The `edges` of `reconstruct_network()` gain `sd_weight`, the posterior
+  standard deviation of the multiplicity, for every state.
 * `latent_multigraph_block_state()` and `latent_multigraph()` take `type` for
   bipartite graphs. The Bayesian state then has no self-loops (`self_loops`
   defaults to `is.null(type)`) and type-pure groups. The EM runs over
