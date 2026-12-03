@@ -20,7 +20,8 @@ rgraphtool_set_num_threads(nthreads)
 - nthreads:
 
   Positive integer number of worker threads (capped at 256), or `"auto"`
-  to use `rgraphtool_max_threads()`.
+  to use every hardware thread, up to the cap of 256
+  (`min(rgraphtool_max_threads(), 256)`).
 
 ## Details
 

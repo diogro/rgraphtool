@@ -1,5 +1,145 @@
 # Changelog
 
+## rgraphtool 0.8.0
+
+- [`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  and
+  [`dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md):
+  weighted latent networks (roadmap milestone 15, steps a and b). A
+  latent multigraph with integer multiplicities under the exact
+  multigraph SBM prior is observed through a per-dyad log-likelihood of
+  the data given the multiplicity, so every change of multiplicity is
+  scored and not only whether an edge exists. Three measurement families
+  so far: `"erased"` (reproduces
+  [`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)),
+  `"binary"` (reproduces
+  [`llr_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md))
+  and `"table"` (the log-likelihood given directly for each
+  multiplicity). Flat or nested, directed or undirected, and bipartite
+  with `type`. This state is an rgraphtool extension with no graph-tool
+  3.9 counterpart.
+  [`edge_probabilities()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  gives its exact conditional P(w \> 0), and
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  its mean multiplicities.
+- Count measurements for
+  [`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  (milestone 15, step c).
+  [`dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  gains the families `"poisson"` (counts with mean w times exposure),
+  `"negbin"` (the same mean with a negative binomial shape) and
+  `"detection"` (presence or absence, detected with probability 1 -
+  exp(-w exposure)). Each takes one row per dyad and sampling occasion,
+  a false-positive rate `fp_rate` for dyads without an edge, and
+  `default_exposure` for dyads that were looked for and never recorded.
+  [`set_dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  replaces measurement parameters or data and keeps the latent network,
+  for outer loops over those parameters.
+  [`edge_multiplicity_probabilities()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  gives the exact conditional distribution of a dyad’s multiplicity, and
+  [`multiplicity_marginals()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  the posterior P(w \> 0), mean and standard deviation per dyad. The
+  `edges` of
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  gain `sd_weight`, the posterior standard deviation of the
+  multiplicity, for every state.
+- Heat-bath dyad updates for
+  [`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  (milestone 15, step d).
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  gains `heat_bath`, the fraction of edge steps that draw a dyad’s
+  multiplicity from its exact conditional distribution (default 0.5),
+  and `epsilon`, the truncation tolerance of that draw. Multiplicities
+  in the tens or hundreds are reached in one step and not by a walk of
+  plus or minus one. Other states are unchanged.
+- [`set_dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  reuses the grouping of rows by dyad, so replacing exposures or the
+  shape in an outer loop costs about half of building the measurement
+  again.
+- `demo("weighted_reconstruction")` and the article
+  [`vignette("weighted-reconstruction")`](https://diogro.github.io/rgraphtool/articles/weighted-reconstruction.md):
+  a weighted bipartite network recovered from simulated counts, with an
+  outer loop for the negative binomial shape.
+- [`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  and
+  [`latent_multigraph()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  take `type` for bipartite graphs. The Bayesian state then has no
+  self-loops (`self_loops` defaults to `is.null(type)`) and type-pure
+  groups. The EM runs over cross-type dyads only, with no self-loop term
+  or rows and one normalisation per type.
+
+## rgraphtool 0.7.2
+
+- [`llr_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md):
+  network reconstruction for any measurement model whose likelihood
+  factorises over dyads. The caller gives each dyad’s log-likelihood
+  ratio log P(data \| edge) - log P(data \| no edge), for example from
+  per-dyad detection probabilities that depend on covariates; unlisted
+  dyads default to impossible edges. The graph’s edges set the starting
+  latent network. With ratios built from fixed error rates, the
+  description length equals `measured_block_state(lp, lq)`. Works with
+  `type` for bipartite networks.
+- [`set_dyad_llr()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  replaces the ratios of an existing state, keeping its latent network
+  and partition, for Gibbs updates of the measurement model’s parameters
+  between
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  calls.
+
+## rgraphtool 0.7.1
+
+- [`mixed_measured_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  takes `lq`, a fixed false-positive rate shared by all dyads, as
+  [`measured_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  does. False-negative rates stay heterogeneous, and hyperparameter
+  moves then sample only `alpha` and `beta`.
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  returns `h_samples`, the sampled `(alpha, beta, mu, nu)`, for mixed
+  states.
+- [`measured_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md),
+  [`mixed_measured_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  and
+  [`uncertain_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  take a new `type` argument (a vertex property name such as `"type"`
+  from
+  [`bipartite_graph()`](https://diogro.github.io/rgraphtool/reference/bipartite_block_state.md),
+  or a vector) for bipartite network reconstruction. Before, every
+  vertex pair was a dyad, so in a bipartite network the same-type pairs
+  received the default measurements, the sampler could add same-type
+  latent edges, and SBM groups could mix types.
+  - Only cross-type pairs are dyads: the measurement likelihood and the
+    edge proposals cover the n0 x n1 pairs only.
+  - SBM groups hold a single type at every level, the partition prior is
+    a product over types and the edge-count prior counts only cross-type
+    group pairs. The SBM description length equals
+    [`bipartite_description_length()`](https://diogro.github.io/rgraphtool/reference/bipartite_block_state.md)
+    /
+    [`nested_bipartite_description_length()`](https://diogro.github.io/rgraphtool/reference/bipartite_block_state.md)
+    for the same partition.
+  - `reconstruct_network(init_sbm = TRUE)` starts from
+    `minimize_(nested_)bipartite_blockmodel_dl()`.
+  - Without `type`, results are unchanged.
+- `cpp_uncertain_*()` internals take a trailing `vtype` argument
+  (`integer(0)` for no constraint).
+- [`minimize_overlap_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/overlap_block_state.md)
+  and
+  [`minimize_nested_overlap_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/overlap_block_state.md)
+  find overlapping communities joined by bridge vertices. Before, the
+  search kept the non-overlapping seed: on four planted communities with
+  six bridges it returned 730.9 nats and no overlapping vertex, while
+  the planted partition has 682.2. Dissolving the bridge groups one at a
+  time passes through states up to 160 nats worse, which greedy steps
+  never cross. A new start gives every edge the larger of its endpoints’
+  seed groups and then moves edges greedily; it reaches 675.2 nats on
+  that network. The new start runs after the others, so the flat search
+  never returns a higher description length than before, but fitted
+  partitions can change.
+- Thread count `"auto"` (in
+  [`rgraphtool_set_num_threads()`](https://diogro.github.io/rgraphtool/reference/rgraphtool_threads.md)
+  and `options(rgraphtool.nthreads)`) means every hardware thread up to
+  the cap of 256. Before, the option reported the uncapped hardware
+  count (448 on a 448-thread machine) while the setter applied 256.
+
 ## rgraphtool 0.7.0
 
 - [`sample_block_factor()`](https://diogro.github.io/rgraphtool/reference/sample_block_factor.md):

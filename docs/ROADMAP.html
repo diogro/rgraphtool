@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -36,6 +36,7 @@
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Network reconstruction</h6></li>
     <li><a class="dropdown-item" href="articles/network-reconstruction.html">Network Reconstruction: Uncertain Edges, Triadic Closure &amp; Dynamics</a></li>
+    <li><a class="dropdown-item" href="articles/weighted-reconstruction.html">Weighted Network Reconstruction from Counts</a></li>
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Visualization, scaling &amp; C++</h6></li>
     <li><a class="dropdown-item" href="articles/visualization-and-animation.html">Layouts, Animations, Plotting Integration &amp; Geographic Maps</a></li>
@@ -88,7 +89,7 @@
 <li><label><input type="checkbox" checked>Uncertain network reconstruction (measured, mixed-measured, uncertain, latent Poisson multigraph, and latent triadic closure) and indirect network reconstruction from all 10 Ising, epidemic, Gaussian, and Potts dynamical models with L1 and quantized MDL priors.</label></li>
 <li><label><input type="checkbox" checked>Native SFDP force-directed layouts, BFS traversal, standalone HTML5 animations and interactive views, base-R/<code>grid</code>/<code>ggplot2</code> vector/raster plotting, and offline geographic map projections.</label></li>
 <li><label><input type="checkbox" checked>Public C++ extension header interface (<code>inst/include/rgraphtool.h</code>), range-based iteration, checked/unchecked property maps, and live <code><a href="https://rdrr.io/pkg/Rcpp/man/sourceCpp.html" class="external-link">Rcpp::sourceCpp()</a></code> extension examples.</label></li>
-</ul><p>All 14 roadmap milestones are <strong>complete</strong>.</p>
+</ul><p>Milestones 1-15 are <strong>complete</strong>. In milestone 15 (weighted latent networks with a measurement hook) the optional step 15e, C++ moves for <span class="math inline">\(\phi\)</span> and <span class="math inline">\(q\)</span>, was left out.</p>
 <p>Fixed-partition scores match graph-tool 3.9 to a relative tolerance of 1e-10 for directed and undirected multigraphs with loops, both degree priors, and groups whose degree sums exceed the exact integer-partition table (the Szekeres approximation is ported). Over 20 seeds on the football network, graph-tool 3.9 finds 1738.87-1747.64 nats (mean 1740.71) without degree correction and 1787.36-1794.09 (mean 1789.18) with it. The R port finds 1738.87-1746.92 (mean 1740.08) and 1787.36-1803.30 (mean 1789.89), in 0.004-0.03 s per fit. On a 3000-vertex, 15000-edge planted partition both reach the same optimum; the R port takes about 0.8 s against 0.8-1.7 s for graph-tool 3.9 on one thread (0.4-0.7 s with 10 OpenMP threads).</p>
 <p>Nested scores match graph-tool 3.9 to within 2e-11 nats on 40 fitted football and 20 fitted C. elegans hierarchies, and on a 500-vertex multigraph with loops, directed and undirected. Over 20 football seeds graph-tool finds 1733.53-1738.32 nats (mean 1734.23) without degree correction and 1782.02-1787.55 (mean 1782.68) with it. The port finds 1733.53-1735.20 (mean 1733.94) and 1782.02-1782.37 (mean 1782.12), in 0.01-0.02 s per fit. Over 10 C. elegans seeds (directed), graph-tool finds 8459.65-8615.34 (mean 8506.34) and 8539.59-8662.94 (mean 8605.02). The port finds 8439.07-8578.20 (mean 8484.94) and 8515.98-8632.54 (mean 8573.18), in 0.16-0.22 s per fit (versus 0.22-0.33 s for single-threaded graph-tool 3.9). The sequential, lazily re-evaluated merges are a plausible reason for the port’s slightly better optima.</p>
 </div>
@@ -244,6 +245,111 @@
 </ul></li>
 </ul><p>All 34 C++ extension tests (<code>tests/testthat/test-extensions.R</code>) pass (<code>0</code> failures, <code>0</code> warnings), including live compilation and execution of both bundled <code>.cpp</code> files and inline C++ code via <code><a href="reference/cpp_extensions.html">compile_cpp_extension()</a></code>, exact parity against pinned graph-tool 3.9 fixtures, and explicit verification of <code>std::out_of_range</code> bounds checks on checked views and upfront capacity checks on <code>.get_unchecked()</code>. <code>demo("cpp_extensions")</code> compiles and executes all three extensions offline in <code>~6.9 s</code>, measuring <code>0.005 s</code> unchecked vs. <code>0.013 s</code> checked (<code>2.6x</code> faster) across 50 <span class="math inline">\(k\)</span>-core passes on a 2,000-vertex, 9,996-edge weighted network.</p>
 <p><strong>Done when:</strong> the public <code>inst/include/rgraphtool.h</code> interface is documented and tested for graph iteration, property map access, and checked vs. unchecked access, and standalone C++ extension examples compile and run end to end. <strong>Complete.</strong></p>
+</div>
+<div class="section level3">
+<h3 id="id_15-weighted-latent-networks-latent-poisson-multigraphs-with-a-measurement-hook">15. Weighted latent networks: latent Poisson multigraphs with a measurement hook<a class="anchor" aria-label="anchor" href="#id_15-weighted-latent-networks-latent-poisson-multigraphs-with-a-measurement-hook"></a></h3>
+<p><strong>Why.</strong> Many reconstruction problems observe interaction <em>counts</em> on repeated sampling occasions, each with its own exposure (effort, duration, activity of the two vertices), and the quantity of interest is a weighted network: how strongly each pair interacts, not only whether it does. Typical examples are contact counts, message counts and ecological visitation counts. The pieces exist, but no state combines them:</p>
+<ul><li>
+<code><a href="reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code> samples latent multiplicities <span class="math inline">\(w_{ij} \ge 0\)</span> under the exact multigraph SBM prior (the <span class="math inline">\(\log w_{ij}!\)</span> term is already in <code>DynBlockPrior::edge_delta()</code>). Its only measurement is deterministic erasure (observed edge iff <span class="math inline">\(w_{ij} &gt; 0\)</span>), and its sweep visits only observed dyads. It cannot add edges or use counts.</li>
+<li>
+<code><a href="reference/uncertain_block_state.html">llr_block_state()</a></code> and the measured, mixed and uncertain states accept arbitrary measurements, but they see only <span class="math inline">\(1[w_{ij} &gt; 0]\)</span>. <code>dS_meas</code> is non-zero only when <span class="math inline">\(w\)</span> crosses zero, so multiplicities above one are driven by the prior alone.</li>
+<li>
+<code><a href="reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code> takes no <code>type</code> and defaults to <code>self_loops = TRUE</code>. <code><a href="reference/uncertain_block_state.html">latent_multigraph()</a></code> (EM) assumes a unipartite graph with a self-loop term.</li>
+<li>
+<code><a href="reference/uncertain_block_state.html">edge_probabilities()</a></code> and <code><a href="reference/uncertain_block_state.html">reconstruct_network()</a></code> report <span class="math inline">\(P(w &gt; 0)\)</span> only, with no multiplicity marginals.</li>
+</ul><p><strong>Target API.</strong> One new state, <code><a href="reference/latent_poisson_block_state.html">latent_poisson_block_state()</a></code>, built on <code>MODEL_LATENT_POISSON</code> in <code>src/uncertain.cpp</code>:</p>
+<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">m</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/latent_poisson_block_state.html">dyad_measurement</a></span><span class="op">(</span><span class="st">"negbin"</span>, <span class="va">dyads</span>, occasion <span class="op">=</span> <span class="va">occ</span>, count <span class="op">=</span> <span class="va">n</span>,</span>
+<span>                      exposure <span class="op">=</span> <span class="va">eps</span>, shape <span class="op">=</span> <span class="va">phi</span>, fp_rate <span class="op">=</span> <span class="va">q</span><span class="op">)</span></span>
+<span><span class="va">st</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/latent_poisson_block_state.html">latent_poisson_block_state</a></span><span class="op">(</span><span class="va">g</span>, <span class="va">m</span>, type <span class="op">=</span> <span class="st">"type"</span>, nested <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="va">rec</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/uncertain_block_state.html">reconstruct_network</a></span><span class="op">(</span><span class="va">st</span>, nsamples <span class="op">=</span> <span class="fl">500</span><span class="op">)</span></span>
+<span><span class="fu"><a href="reference/latent_poisson_block_state.html">multiplicity_marginals</a></span><span class="op">(</span><span class="va">rec</span><span class="op">)</span>  <span class="co"># from, to, p_edge, mean_w, sd_w</span></span>
+<span><span class="va">st</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/latent_poisson_block_state.html">set_dyad_measurement</a></span><span class="op">(</span><span class="va">rec</span><span class="op">$</span><span class="va">state</span>, exposure <span class="op">=</span> <span class="va">eps_new</span>, shape <span class="op">=</span> <span class="va">phi_new</span><span class="op">)</span></span></code></pre></div>
+<p>The measurement is a per-dyad log-likelihood <span class="math inline">\(\ell_{ij}(w)\)</span> of the data given the latent multiplicity. Constants that do not depend on <span class="math inline">\(w\)</span> are dropped and reported separately in <code>log_lik_const</code>. Families:</p>
+<table class="table"><colgroup><col width="20%"><col width="20%"><col width="20%"><col width="20%"><col width="20%"></colgroup><thead><tr><th>family</th>
+<th>data per dyad</th>
+<th>
+<span class="math inline">\(\ell_{ij}(w)\)</span>, <span class="math inline">\(w &gt; 0\)</span>
+</th>
+<th><span class="math inline">\(\ell_{ij}(0)\)</span></th>
+<th>cost</th>
+</tr></thead><tbody><tr><td><code>erased</code></td>
+<td>observed edge <span class="math inline">\(A_{ij}\)</span>
+</td>
+<td>
+<span class="math inline">\(0\)</span> if <span class="math inline">\(A_{ij} = 1\)</span>, else <span class="math inline">\(-\infty\)</span>
+</td>
+<td>
+<span class="math inline">\(0\)</span> if <span class="math inline">\(A_{ij} = 0\)</span>, else <span class="math inline">\(-\infty\)</span>
+</td>
+<td><span class="math inline">\(O(1)\)</span></td>
+</tr><tr><td><code>binary</code></td>
+<td>log-likelihood ratio <span class="math inline">\(r_{ij}\)</span>
+</td>
+<td><span class="math inline">\(r_{ij}\)</span></td>
+<td><span class="math inline">\(0\)</span></td>
+<td><span class="math inline">\(O(1)\)</span></td>
+</tr><tr><td><code>poisson</code></td>
+<td>total count <span class="math inline">\(N\)</span>, total exposure <span class="math inline">\(E\)</span>
+</td>
+<td><span class="math inline">\(N \log w - wE\)</span></td>
+<td><span class="math inline">\(N \log q - qE\)</span></td>
+<td><span class="math inline">\(O(1)\)</span></td>
+</tr><tr><td><code>detection</code></td>
+<td>exposures <span class="math inline">\(\varepsilon_t\)</span>, detected set <span class="math inline">\(D\)</span>
+</td>
+<td><span class="math inline">\(\sum_{t \in D} \log(1 - e^{-w\varepsilon_t}) - w\sum_{t \notin D}\varepsilon_t\)</span></td>
+<td><span class="math inline">\(\lvert D\rvert \log q + (n - \lvert D\rvert)\log(1-q)\)</span></td>
+<td><span class="math inline">\(O(\lvert D\rvert)\)</span></td>
+</tr><tr><td><code>negbin</code></td>
+<td>counts <span class="math inline">\(n_t\)</span>, exposures <span class="math inline">\(\varepsilon_t\)</span>, shape <span class="math inline">\(\phi\)</span>
+</td>
+<td><span class="math inline">\(\sum_t [n_t \log(w\varepsilon_t) - (n_t + \phi)\log(\phi + w\varepsilon_t)] + \text{const}\)</span></td>
+<td>Poisson<span class="math inline">\((q\varepsilon_t)\)</span>
+</td>
+<td><span class="math inline">\(O(n)\)</span></td>
+</tr><tr><td><code>table</code></td>
+<td>
+<span class="math inline">\(\ell_{ij}(0..W_{ij})\)</span> given</td>
+<td>table value; <span class="math inline">\(-\infty\)</span> above <span class="math inline">\(W_{ij}\)</span>
+</td>
+<td>table value</td>
+<td><span class="math inline">\(O(1)\)</span></td>
+</tr></tbody></table><p><code>erased</code> reproduces <code><a href="reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code> and <code>binary</code> reproduces <code><a href="reference/uncertain_block_state.html">llr_block_state()</a></code>, so both serve as regression anchors. <code>table</code> is the escape hatch and the test vehicle. Dyads not listed take a family default: no data, so <span class="math inline">\(\ell \equiv 0\)</span>, or zero counts at a default exposure.</p>
+<p><strong>Engine work</strong> (<code>src/uncertain.cpp</code>, <code>src/dyn_sbm.h</code> unchanged):</p>
+<ol style="list-style-type: decimal"><li>
+<em>Measurement interface.</em> A <code>DyadMeasurement</code> with <code>double ll(uint64_t key, long w) const</code>, one implementation per family, stored in CSR arrays for the per-occasion families. The engine keeps <span class="math inline">\(S_\text{meas} = -\sum_{ij} \ell_{ij}(w_{ij})\)</span> incrementally, and <code>edge_move_dS()</code> returns <span class="math inline">\(-[\ell(w_1) - \ell(w_0)]\)</span> for every <code>dm</code>, not only at zero crossings. Unlisted dyads at <span class="math inline">\(w = 0\)</span> are a constant.</li>
+<li>
+<em>Moves.</em> Reuse the Move A / Move B mixture of the measured states (listed dyads <span class="math inline">\(\pm 1\)</span> reflected at zero, plus the exact reversible add/delete over all dyads). Add a <em>heat-bath dyad update</em> that draws <span class="math inline">\(w_{ij}\)</span> exactly from its full conditional, evaluated over <span class="math inline">\(w = 0, 1,
+\dots\)</span> until the terms fall below <code>epsilon</code>. This is the loop <code>get_edge_lprob()</code> already runs, so counts in the hundreds mix without a <span class="math inline">\(\pm 1\)</span> random walk. Make the truncation tolerance an argument and test its bias.</li>
+<li>
+<em>Hyperparameters.</em> Optional C++ moves for <span class="math inline">\(\phi\)</span> and <span class="math inline">\(q\)</span>, following <code>h_mcmc_step()</code> for the mixed state. For outer Gibbs loops where exposures come from covariates fitted elsewhere, add <code><a href="reference/latent_poisson_block_state.html">set_dyad_measurement()</a></code>. It replaces exposures or shape without rebuilding the partition, as <code><a href="reference/uncertain_block_state.html">set_dyad_llr()</a></code> does.</li>
+<li>
+<em>Bipartite support.</em> Add a <code>type</code> argument, through <code>.uncertain_resolve_type()</code>, to <code><a href="reference/latent_poisson_block_state.html">latent_poisson_block_state()</a></code> and <code><a href="reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code>. Self-loops are off and the nested top level splits by type, as in <code><a href="reference/uncertain_block_state.html">llr_block_state()</a></code>. <code>latent_multigraph(graph, type = )</code> runs the EM fixed point with cross-type dyads only: no self-loop term, and one normalisation per type.</li>
+<li>
+<em>Outputs.</em> <code><a href="reference/uncertain_block_state.html">reconstruct_network()</a></code> accumulates <span class="math inline">\(P(w &gt; 0)\)</span>, <span class="math inline">\(E[w]\)</span> and <span class="math inline">\(E[w^2]\)</span> per dyad, read with <code><a href="reference/latent_poisson_block_state.html">multiplicity_marginals()</a></code>. <code>edge_multiplicity_probabilities(state, edges, w_max)</code> returns the exact conditional distribution of <span class="math inline">\(w\)</span> (the <code>get_edge_lprob()</code> loop, returning the vector). <code><a href="reference/uncertain_block_state.html">uncertain_description_length()</a></code> splits into measurement and SBM parts for the new model.</li>
+</ol><p><strong>Validation.</strong> None of the count families exists in graph-tool 3.9. Record them as an rgraphtool extension and keep the upstream state names unchanged.</p>
+<ul><li>
+<code>erased</code> equals <code><a href="reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code> (and so graph-tool 3.9 <code>LatentMultigraphBlockState</code>), and <code>binary</code> equals <code><a href="reference/uncertain_block_state.html">llr_block_state()</a></code>, in entropy and incremental <code>dS</code> to <code>&lt; 1e-12</code>, flat and nested, uni- and bipartite.</li>
+<li>Incremental <code>dS</code> matches full recomputation to <code>&lt; 1e-12</code> over random move sequences for every family, including heat-bath updates.</li>
+<li>On tiny graphs (bipartite 2x2 and 2x3, <code>table</code> capped at <span class="math inline">\(w \le 4\)</span>), the MCMC stationary distribution matches exact enumeration within Monte Carlo error. This is the same test as milestone 10, extended to multiplicities.</li>
+<li>Simulation recovery: draw a nested bipartite SBM multigraph, occasions with exposures, then Poisson or negative binomial counts with false positives. Check 90% interval coverage of <span class="math inline">\(w_{ij}\)</span>, ROC-AUC of <span class="math inline">\(P(w &gt; 0)\)</span>, and recovery of <span class="math inline">\(\phi\)</span> and <span class="math inline">\(q\)</span> when they are sampled.</li>
+<li>Inputs: zero exposure, empty dyad lists, a cap reached, directed bipartite graphs, counts on same-type dyads (an error), non-finite values.</li>
+</ul><p><strong>Open questions.</strong></p>
+<ul><li>
+<em>Resolution.</em> Only <span class="math inline">\(w\varepsilon\)</span> is identified, so the exposure scale sets what one unit of multiplicity means, and it changes how much structure the multigraph prior can see. Recommend normalising exposures to mean 1, so <span class="math inline">\(w\)</span> is the expected count on an average occasion, and test how sensitive the results are to that scale.</li>
+<li>
+<em>Integer vs real rates.</em> The multigraph prior needs integer <span class="math inline">\(w\)</span>. Real-valued latent rates would instead need latent edge covariates under the weighted SBM (milestone 6), which is a larger change and out of scope here.</li>
+<li>
+<em>Hierarchical sharing across networks.</em> Several local networks sharing one weighted metaweb (multiplicities scaled per network) is left to callers for now. That way stays an outer Gibbs loop with <code><a href="reference/latent_poisson_block_state.html">set_dyad_measurement()</a></code>.</li>
+</ul><p><strong>Steps.</strong></p>
+<ul class="task-list"><li><label><input type="checkbox" checked>15a. Bipartite latent multigraph: <code>type</code> for <code><a href="reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code> and <code><a href="reference/uncertain_block_state.html">latent_multigraph()</a></code>, with tests.</label></li>
+<li><label><input type="checkbox" checked>15b. Measurement interface, and the <code>erased</code>, <code>binary</code> and <code>table</code> families with the parity and enumeration tests.</label></li>
+<li><label><input type="checkbox" checked>15c. The <code>poisson</code>, <code>detection</code> and <code>negbin</code> families, <code><a href="reference/latent_poisson_block_state.html">set_dyad_measurement()</a></code>, multiplicity marginals and <code><a href="reference/latent_poisson_block_state.html">edge_multiplicity_probabilities()</a></code>. The marginals (probability, mean and standard deviation) are always collected by <code><a href="reference/uncertain_block_state.html">reconstruct_network()</a></code> and read with <code><a href="reference/latent_poisson_block_state.html">multiplicity_marginals()</a></code>, with no <code>collect</code> argument.</label></li>
+<li><label><input type="checkbox" checked>15d. Heat-bath dyad updates with enumeration tests at larger <span class="math inline">\(w\)</span> (<code>reconstruct_network(heat_bath = , epsilon = )</code>).</label></li>
+<li><label><input type="checkbox">15e. Optional C++ moves for <span class="math inline">\(\phi\)</span> and <span class="math inline">\(q\)</span>. Left out. Timed on 43,518 dyad-occasions, the cost of an outer iteration was rebuilding the measurement in R (16 ms) and not the parameter update, and models whose exposures change every iteration rebuild it anyway. <code><a href="reference/latent_poisson_block_state.html">set_dyad_measurement()</a></code> now caches the grouping of rows by dyad (7-8 ms).</label></li>
+<li><label><input type="checkbox" checked>15f. Rd files by hand and <code><a href="https://rdrr.io/r/tools/codoc.html" class="external-link">tools::codoc()</a></code>, <code>_pkgdown.yml</code>, NEWS, and <code>demo("weighted_reconstruction")</code> (simulated counts, end to end in <code>&lt; 5 s</code>). Bump to 0.8.0.</label></li>
+</ul><p><strong>Done when:</strong> <code>erased</code> and <code>binary</code> match their existing states to machine precision, every family passes incremental-<code>dS</code> and small-graph enumeration tests, the simulation demo recovers multiplicities with nominal coverage, and bipartite latent multigraphs run through both the EM and the Bayesian state.</p>
 </div>
 </div>
 <div class="section level2">

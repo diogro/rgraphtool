@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -51,6 +51,7 @@
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Network reconstruction</h6></li>
     <li><a class="dropdown-item" href="../articles/network-reconstruction.html">Network Reconstruction: Uncertain Edges, Triadic Closure &amp; Dynamics</a></li>
+    <li><a class="dropdown-item" href="../articles/weighted-reconstruction.html">Weighted Network Reconstruction from Counts</a></li>
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Visualization, scaling &amp; C++</h6></li>
     <li><a class="dropdown-item" href="../articles/visualization-and-animation.html">Layouts, Animations, Plotting Integration &amp; Geographic Maps</a></li>
@@ -94,12 +95,13 @@
 
     
     
-<p>This article brings together four reconstruction demos
+<p>This article brings together five reconstruction demos
 (<code>uncertain_reconstruction</code>, <code>triadic_closure</code>,
-<code>dynamics_reconstruction</code>, and
-<code>empirical_dynamics</code>), covering Bayesian inference of latent
-networks from noisy measurements, triadic closure mechanisms, and
-dynamical or behavioral time series.</p>
+<code>dynamics_reconstruction</code>, <code>empirical_dynamics</code>,
+and <code>weighted_reconstruction</code>), covering Bayesian inference
+of latent networks from noisy measurements, triadic closure mechanisms,
+dynamical or behavioral time series, and weighted networks observed
+through counts.</p>
 <div class="section level2">
 <h2 id="uncertain-network-reconstruction-missing-edge-prediction">1. Uncertain network reconstruction &amp; missing-edge
 prediction<a class="anchor" aria-label="anchor" href="#uncertain-network-reconstruction-missing-edge-prediction"></a>
@@ -340,6 +342,13 @@ standardize each series to zero mean and unit variance, and set
 <span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"Minimum eigenvalue of precision matrix: %.4f (strictly SPD)\n"</span>,</span>
 <span>            <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">min</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/eigen.html" class="external-link">eigen</a></span><span class="op">(</span><span class="va">prec_eu</span><span class="op">$</span><span class="va">precision</span>, symmetric <span class="op">=</span> <span class="cn">TRUE</span>, only.values <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">$</span><span class="va">values</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Minimum eigenvalue of precision matrix: 0.3091 (strictly SPD)</span></span></code></pre></div>
+</div>
+<div class="section level2">
+<h2 id="weighted-reconstruction-from-counts">5. Weighted reconstruction from counts<a class="anchor" aria-label="anchor" href="#weighted-reconstruction-from-counts"></a>
+</h2>
+<p>Networks observed through counts on repeated sampling occasions, with
+integer weights for the interaction rates, have their own article:
+<code><a href="../articles/weighted-reconstruction.html">vignette("weighted-reconstruction")</a></code>.</p>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

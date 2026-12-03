@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -53,6 +53,7 @@
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Network reconstruction</h6></li>
     <li><a class="dropdown-item" href="articles/network-reconstruction.html">Network Reconstruction: Uncertain Edges, Triadic Closure &amp; Dynamics</a></li>
+    <li><a class="dropdown-item" href="articles/weighted-reconstruction.html">Weighted Network Reconstruction from Counts</a></li>
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Visualization, scaling &amp; C++</h6></li>
     <li><a class="dropdown-item" href="articles/visualization-and-animation.html">Layouts, Animations, Plotting Integration &amp; Geographic Maps</a></li>
@@ -197,7 +198,7 @@
 <div class="section level2">
 <h2 id="capabilities--articles">Capabilities &amp; articles<a class="anchor" aria-label="anchor" href="#capabilities--articles"></a>
 </h2>
-<p>The package website (<a href="https://diogro.github.io/rgraphtool/">diogro.github.io/rgraphtool</a>) has nine articles, which cover the 22 demos shipped with the package:</p>
+<p>The package website (<a href="https://diogro.github.io/rgraphtool/">diogro.github.io/rgraphtool</a>) has ten articles, which cover the 23 demos shipped with the package:</p>
 <table class="table">
 <colgroup>
 <col width="33%">
@@ -258,6 +259,13 @@
 <code><a href="reference/uncertain_block_state.html">measured_block_state()</a></code>, <code><a href="reference/uncertain_block_state.html">mixed_measured_block_state()</a></code>, <code><a href="reference/uncertain_block_state.html">uncertain_block_state()</a></code>, <code><a href="reference/uncertain_block_state.html">latent_multigraph()</a></code>, <code><a href="reference/uncertain_block_state.html">reconstruct_network()</a></code>, <code><a href="reference/predict_edges.html">predict_edges()</a></code>, <code><a href="reference/latent_closure_block_state.html">latent_closure_block_state()</a></code>, <code><a href="reference/latent_closure_block_state.html">infer_triadic_closure()</a></code>, all 10 dynamical models (<code>pseudo_ising</code>, <code>ising_glauber</code>, <code>pseudo_cising</code>, <code>cising_glauber</code>, <code>epidemics</code>, <code>pseudo_normal</code>, <code>normal_glauber</code>, <code>linear_normal</code>, <code>pseudo_potts</code>, <code>potts_glauber</code>), <code><a href="reference/dynamics_block_state.html">reconstruct_dynamics()</a></code>, <code><a href="reference/dynamics_block_state.html">reconstruct_l1_path()</a></code>, <code><a href="reference/simulate_dynamics.html">simulate_ising()</a></code>, <code><a href="reference/simulate_dynamics.html">simulate_epidemics()</a></code>, <code><a href="reference/simulate_dynamics.html">simulate_normal_dynamics()</a></code>, <code><a href="reference/simulate_dynamics.html">simulate_potts()</a></code>
 </td>
 <td><a href="https://diogro.github.io/rgraphtool/articles/network-reconstruction.html">Network reconstruction</a></td>
+</tr>
+<tr>
+<td><strong>Weighted networks from counts</strong></td>
+<td>
+<code><a href="reference/latent_poisson_block_state.html">dyad_measurement()</a></code>, <code><a href="reference/latent_poisson_block_state.html">latent_poisson_block_state()</a></code>, <code><a href="reference/latent_poisson_block_state.html">set_dyad_measurement()</a></code>, <code><a href="reference/latent_poisson_block_state.html">multiplicity_marginals()</a></code>, <code><a href="reference/latent_poisson_block_state.html">edge_multiplicity_probabilities()</a></code>, <code><a href="reference/uncertain_block_state.html">reconstruct_network()</a></code>
+</td>
+<td><a href="https://diogro.github.io/rgraphtool/articles/weighted-reconstruction.html">Weighted reconstruction</a></td>
 </tr>
 <tr>
 <td><strong>Layouts, animations, plotting &amp; maps</strong></td>

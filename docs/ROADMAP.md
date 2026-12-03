@@ -93,7 +93,9 @@ range-based iteration, checked/unchecked property maps, and live
 [`Rcpp::sourceCpp()`](https://rdrr.io/pkg/Rcpp/man/sourceCpp.html)
 extension examples.
 
-All 14 roadmap milestones are **complete**.
+Milestones 1-15 are **complete**. In milestone 15 (weighted latent
+networks with a measurement hook) the optional step 15e, C++ moves for
+\\\phi\\ and \\q\\, was left out.
 
 Fixed-partition scores match graph-tool 3.9 to a relative tolerance of
 1e-10 for directed and undirected multigraphs with loops, both degree
@@ -874,6 +876,201 @@ network.
 documented and tested for graph iteration, property map access, and
 checked vs. unchecked access, and standalone C++ extension examples
 compile and run end to end. **Complete.**
+
+### 15. Weighted latent networks: latent Poisson multigraphs with a measurement hook
+
+**Why.** Many reconstruction problems observe interaction *counts* on
+repeated sampling occasions, each with its own exposure (effort,
+duration, activity of the two vertices), and the quantity of interest is
+a weighted network: how strongly each pair interacts, not only whether
+it does. Typical examples are contact counts, message counts and
+ecological visitation counts. The pieces exist, but no state combines
+them:
+
+- [`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  samples latent multiplicities \\w\_{ij} \ge 0\\ under the exact
+  multigraph SBM prior (the \\\log w\_{ij}!\\ term is already in
+  `DynBlockPrior::edge_delta()`). Its only measurement is deterministic
+  erasure (observed edge iff \\w\_{ij} \> 0\\), and its sweep visits
+  only observed dyads. It cannot add edges or use counts.
+- [`llr_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  and the measured, mixed and uncertain states accept arbitrary
+  measurements, but they see only \\1\[w\_{ij} \> 0\]\\. `dS_meas` is
+  non-zero only when \\w\\ crosses zero, so multiplicities above one are
+  driven by the prior alone.
+- [`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  takes no `type` and defaults to `self_loops = TRUE`.
+  [`latent_multigraph()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  (EM) assumes a unipartite graph with a self-loop term.
+- [`edge_probabilities()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  and
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  report \\P(w \> 0)\\ only, with no multiplicity marginals.
+
+**Target API.** One new state,
+[`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md),
+built on `MODEL_LATENT_POISSON` in `src/uncertain.cpp`:
+
+``` r
+
+m <- dyad_measurement("negbin", dyads, occasion = occ, count = n,
+                      exposure = eps, shape = phi, fp_rate = q)
+st <- latent_poisson_block_state(g, m, type = "type", nested = TRUE)
+rec <- reconstruct_network(st, nsamples = 500)
+multiplicity_marginals(rec)  # from, to, p_edge, mean_w, sd_w
+st <- set_dyad_measurement(rec$state, exposure = eps_new, shape = phi_new)
+```
+
+The measurement is a per-dyad log-likelihood \\\ell\_{ij}(w)\\ of the
+data given the latent multiplicity. Constants that do not depend on
+\\w\\ are dropped and reported separately in `log_lik_const`. Families:
+
+| family | data per dyad | \\\ell\_{ij}(w)\\, \\w \> 0\\ | \\\ell\_{ij}(0)\\ | cost |
+|----|----|----|----|----|
+| `erased` | observed edge \\A\_{ij}\\ | \\0\\ if \\A\_{ij} = 1\\, else \\-\infty\\ | \\0\\ if \\A\_{ij} = 0\\, else \\-\infty\\ | \\O(1)\\ |
+| `binary` | log-likelihood ratio \\r\_{ij}\\ | \\r\_{ij}\\ | \\0\\ | \\O(1)\\ |
+| `poisson` | total count \\N\\, total exposure \\E\\ | \\N \log w - wE\\ | \\N \log q - qE\\ | \\O(1)\\ |
+| `detection` | exposures \\\varepsilon_t\\, detected set \\D\\ | \\\sum\_{t \in D} \log(1 - e^{-w\varepsilon_t}) - w\sum\_{t \notin D}\varepsilon_t\\ | \\\lvert D\rvert \log q + (n - \lvert D\rvert)\log(1-q)\\ | \\O(\lvert D\rvert)\\ |
+| `negbin` | counts \\n_t\\, exposures \\\varepsilon_t\\, shape \\\phi\\ | \\\sum_t \[n_t \log(w\varepsilon_t) - (n_t + \phi)\log(\phi + w\varepsilon_t)\] + \text{const}\\ | Poisson\\(q\varepsilon_t)\\ | \\O(n)\\ |
+| `table` | \\\ell\_{ij}(0..W\_{ij})\\ given | table value; \\-\infty\\ above \\W\_{ij}\\ | table value | \\O(1)\\ |
+
+`erased` reproduces
+[`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+and `binary` reproduces
+[`llr_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md),
+so both serve as regression anchors. `table` is the escape hatch and the
+test vehicle. Dyads not listed take a family default: no data, so \\\ell
+\equiv 0\\, or zero counts at a default exposure.
+
+**Engine work** (`src/uncertain.cpp`, `src/dyn_sbm.h` unchanged):
+
+1.  *Measurement interface.* A `DyadMeasurement` with
+    `double ll(uint64_t key, long w) const`, one implementation per
+    family, stored in CSR arrays for the per-occasion families. The
+    engine keeps \\S\_\text{meas} = -\sum\_{ij} \ell\_{ij}(w\_{ij})\\
+    incrementally, and `edge_move_dS()` returns \\-\[\ell(w_1) -
+    \ell(w_0)\]\\ for every `dm`, not only at zero crossings. Unlisted
+    dyads at \\w = 0\\ are a constant.
+2.  *Moves.* Reuse the Move A / Move B mixture of the measured states
+    (listed dyads \\\pm 1\\ reflected at zero, plus the exact reversible
+    add/delete over all dyads). Add a *heat-bath dyad update* that draws
+    \\w\_{ij}\\ exactly from its full conditional, evaluated over \\w =
+    0, 1, \dots\\ until the terms fall below `epsilon`. This is the loop
+    `get_edge_lprob()` already runs, so counts in the hundreds mix
+    without a \\\pm 1\\ random walk. Make the truncation tolerance an
+    argument and test its bias.
+3.  *Hyperparameters.* Optional C++ moves for \\\phi\\ and \\q\\,
+    following `h_mcmc_step()` for the mixed state. For outer Gibbs loops
+    where exposures come from covariates fitted elsewhere, add
+    [`set_dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md).
+    It replaces exposures or shape without rebuilding the partition, as
+    [`set_dyad_llr()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+    does.
+4.  *Bipartite support.* Add a `type` argument, through
+    `.uncertain_resolve_type()`, to
+    [`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+    and
+    [`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md).
+    Self-loops are off and the nested top level splits by type, as in
+    [`llr_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md).
+    `latent_multigraph(graph, type = )` runs the EM fixed point with
+    cross-type dyads only: no self-loop term, and one normalisation per
+    type.
+5.  *Outputs.*
+    [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+    accumulates \\P(w \> 0)\\, \\E\[w\]\\ and \\E\[w^2\]\\ per dyad,
+    read with
+    [`multiplicity_marginals()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md).
+    `edge_multiplicity_probabilities(state, edges, w_max)` returns the
+    exact conditional distribution of \\w\\ (the `get_edge_lprob()`
+    loop, returning the vector).
+    [`uncertain_description_length()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+    splits into measurement and SBM parts for the new model.
+
+**Validation.** None of the count families exists in graph-tool 3.9.
+Record them as an rgraphtool extension and keep the upstream state names
+unchanged.
+
+- `erased` equals
+  [`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  (and so graph-tool 3.9 `LatentMultigraphBlockState`), and `binary`
+  equals
+  [`llr_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md),
+  in entropy and incremental `dS` to `< 1e-12`, flat and nested, uni-
+  and bipartite.
+- Incremental `dS` matches full recomputation to `< 1e-12` over random
+  move sequences for every family, including heat-bath updates.
+- On tiny graphs (bipartite 2x2 and 2x3, `table` capped at \\w \le 4\\),
+  the MCMC stationary distribution matches exact enumeration within
+  Monte Carlo error. This is the same test as milestone 10, extended to
+  multiplicities.
+- Simulation recovery: draw a nested bipartite SBM multigraph, occasions
+  with exposures, then Poisson or negative binomial counts with false
+  positives. Check 90% interval coverage of \\w\_{ij}\\, ROC-AUC of
+  \\P(w \> 0)\\, and recovery of \\\phi\\ and \\q\\ when they are
+  sampled.
+- Inputs: zero exposure, empty dyad lists, a cap reached, directed
+  bipartite graphs, counts on same-type dyads (an error), non-finite
+  values.
+
+**Open questions.**
+
+- *Resolution.* Only \\w\varepsilon\\ is identified, so the exposure
+  scale sets what one unit of multiplicity means, and it changes how
+  much structure the multigraph prior can see. Recommend normalising
+  exposures to mean 1, so \\w\\ is the expected count on an average
+  occasion, and test how sensitive the results are to that scale.
+- *Integer vs real rates.* The multigraph prior needs integer \\w\\.
+  Real-valued latent rates would instead need latent edge covariates
+  under the weighted SBM (milestone 6), which is a larger change and out
+  of scope here.
+- *Hierarchical sharing across networks.* Several local networks sharing
+  one weighted metaweb (multiplicities scaled per network) is left to
+  callers for now. That way stays an outer Gibbs loop with
+  [`set_dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md).
+
+**Steps.**
+
+15a. Bipartite latent multigraph: `type` for
+[`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+and
+[`latent_multigraph()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md),
+with tests.
+
+15b. Measurement interface, and the `erased`, `binary` and `table`
+families with the parity and enumeration tests.
+
+15c. The `poisson`, `detection` and `negbin` families,
+[`set_dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md),
+multiplicity marginals and
+[`edge_multiplicity_probabilities()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md).
+The marginals (probability, mean and standard deviation) are always
+collected by
+[`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+and read with
+[`multiplicity_marginals()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md),
+with no `collect` argument.
+
+15d. Heat-bath dyad updates with enumeration tests at larger \\w\\
+(`reconstruct_network(heat_bath = , epsilon = )`).
+
+15e. Optional C++ moves for \\\phi\\ and \\q\\. Left out. Timed on
+43,518 dyad-occasions, the cost of an outer iteration was rebuilding the
+measurement in R (16 ms) and not the parameter update, and models whose
+exposures change every iteration rebuild it anyway.
+[`set_dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+now caches the grouping of rows by dyad (7-8 ms).
+
+15f. Rd files by hand and
+[`tools::codoc()`](https://rdrr.io/r/tools/codoc.html), `_pkgdown.yml`,
+NEWS, and `demo("weighted_reconstruction")` (simulated counts, end to
+end in `< 5 s`). Bump to 0.8.0.
+
+**Done when:** `erased` and `binary` match their existing states to
+machine precision, every family passes incremental-`dS` and small-graph
+enumeration tests, the simulation demo recovers multiplicities with
+nominal coverage, and bipartite latent multigraphs run through both the
+EM and the Bayesian state.
 
 ## Completion requirements for every milestone
 

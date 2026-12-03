@@ -13,6 +13,7 @@
 <url><loc>https://diogro.github.io/rgraphtool/articles/scaling-and-cpp-extensions.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/articles/visualization-and-animation.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/articles/weighted-and-layered-sbms.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/articles/weighted-reconstruction.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/authors.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/index.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/news/index.html</loc></url>
@@ -33,6 +34,7 @@
 <url><loc>https://diogro.github.io/rgraphtool/reference/index.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/interactive_bfs.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/latent_closure_block_state.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/layered_block_state.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/mcmc_sweep.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/minimize_blockmodel_dl.html</loc></url>

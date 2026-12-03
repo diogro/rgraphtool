@@ -21,7 +21,7 @@ LatentMultigraphBlockState, and latent_multigraph()."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -44,6 +44,7 @@ LatentMultigraphBlockState, and latent_multigraph()."></head><body>
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Network reconstruction</h6></li>
     <li><a class="dropdown-item" href="../articles/network-reconstruction.html">Network Reconstruction: Uncertain Edges, Triadic Closure &amp; Dynamics</a></li>
+    <li><a class="dropdown-item" href="../articles/weighted-reconstruction.html">Weighted Network Reconstruction from Counts</a></li>
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Visualization, scaling &amp; C++</h6></li>
     <li><a class="dropdown-item" href="../articles/visualization-and-animation.html">Layouts, Animations, Plotting Integration &amp; Geographic Maps</a></li>
@@ -91,29 +92,39 @@ uncertain measurements (Peixoto 2018) and erased Poisson multigraph inference
 <span>  latent_edges <span class="op">=</span> <span class="cn">NULL</span>, latent_weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
-<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
+<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span>, type <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">mixed_measured_block_state</span><span class="op">(</span><span class="va">graph</span>, n <span class="op">=</span> <span class="cn">NULL</span>, x <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  n_default <span class="op">=</span> <span class="fl">1L</span>, x_default <span class="op">=</span> <span class="fl">0L</span>,</span>
 <span>  fn_params <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>alpha <span class="op">=</span> <span class="fl">1</span>, beta <span class="op">=</span> <span class="fl">1</span><span class="op">)</span>,</span>
 <span>  fp_params <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>mu <span class="op">=</span> <span class="fl">1</span>, nu <span class="op">=</span> <span class="fl">1</span><span class="op">)</span>,</span>
+<span>  lq <span class="op">=</span> <span class="cn">NA_real_</span>,</span>
 <span>  nested <span class="op">=</span> <span class="cn">TRUE</span>, blocks <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latent_edges <span class="op">=</span> <span class="cn">NULL</span>, latent_weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
-<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
+<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span>, type <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">uncertain_block_state</span><span class="op">(</span><span class="va">graph</span>, q <span class="op">=</span> <span class="cn">NULL</span>, q_default <span class="op">=</span> <span class="fl">0</span>,</span>
 <span>  nested <span class="op">=</span> <span class="cn">TRUE</span>, blocks <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latent_edges <span class="op">=</span> <span class="cn">NULL</span>, latent_weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
-<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
+<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span>, type <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu">llr_block_state</span><span class="op">(</span><span class="va">graph</span>, <span class="va">dyads</span>, <span class="va">llr</span>, llr_default <span class="op">=</span> <span class="op">-</span><span class="cn">Inf</span>,</span>
+<span>  log_lik_const <span class="op">=</span> <span class="fl">0</span>, nested <span class="op">=</span> <span class="cn">TRUE</span>, blocks <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  latent_edges <span class="op">=</span> <span class="cn">NULL</span>, latent_weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
+<span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span>, type <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu">set_dyad_llr</span><span class="op">(</span><span class="va">state</span>, <span class="va">llr</span>, llr_default <span class="op">=</span> <span class="va">state</span><span class="op">$</span><span class="va">def1</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">latent_multigraph_block_state</span><span class="op">(</span><span class="va">graph</span>, nested <span class="op">=</span> <span class="cn">TRUE</span>, blocks <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latent_weights <span class="op">=</span> <span class="cn">NULL</span>, degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
-<span>  self_loops <span class="op">=</span> <span class="cn">TRUE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
+<span>  self_loops <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/NULL.html" class="external-link">is.null</a></span><span class="op">(</span><span class="va">type</span><span class="op">)</span>, q_max <span class="op">=</span> <span class="cn">Inf</span>, type <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">uncertain_description_length</span><span class="op">(</span><span class="va">state</span>, sbm <span class="op">=</span> <span class="cn">TRUE</span>, density <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  aE <span class="op">=</span> <span class="fl">1</span>, breakdown <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
@@ -125,9 +136,10 @@ uncertain measurements (Peixoto 2018) and erased Poisson multigraph inference
 <span><span class="fu">reconstruct_network</span><span class="op">(</span><span class="va">state</span>, nsamples <span class="op">=</span> <span class="fl">200L</span>, burnin <span class="op">=</span> <span class="fl">100L</span>, thin <span class="op">=</span> <span class="fl">1L</span>,</span>
 <span>  beta <span class="op">=</span> <span class="fl">1</span>, pedges <span class="op">=</span> <span class="fl">0.5</span>, ph <span class="op">=</span> <span class="fl">0.1</span>, hstep <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  c <span class="op">=</span> <span class="fl">1</span>, d <span class="op">=</span> <span class="fl">0.01</span>, init_sbm <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  collect_partitions <span class="op">=</span> <span class="cn">FALSE</span>, threshold <span class="op">=</span> <span class="fl">0.5</span><span class="op">)</span></span>
+<span>  collect_partitions <span class="op">=</span> <span class="cn">FALSE</span>, threshold <span class="op">=</span> <span class="fl">0.5</span>,</span>
+<span>  heat_bath <span class="op">=</span> <span class="fl">0.5</span>, epsilon <span class="op">=</span> <span class="fl">1e-8</span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu">latent_multigraph</span><span class="op">(</span><span class="va">graph</span>, epsilon <span class="op">=</span> <span class="fl">1e-8</span>, max_niter <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu">latent_multigraph</span><span class="op">(</span><span class="va">graph</span>, epsilon <span class="op">=</span> <span class="fl">1e-8</span>, max_niter <span class="op">=</span> <span class="fl">0L</span>, type <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -157,7 +169,11 @@ uncertain measurements (Peixoto 2018) and erased Poisson multigraph inference
   <dt id="arg-lp-lq">lp, lq<a class="anchor" aria-label="anchor" href="#arg-lp-lq"></a></dt>
 <dd><p>Optional fixed log error rates \(\ln p\) and \(\ln q\)
   (\(\le 0\)). Leave as <code>NA_real_</code> to integrate out unknown error rates
-  under their Beta priors.</p></dd>
+  under their Beta priors. <code>mixed_measured_block_state()</code> takes
+  <code>lq</code> only: every dyad then shares the fixed false-positive rate
+  \(q\), the false-negative rates stay heterogeneous, and the
+  hyperparameter moves of <code>reconstruct_network()</code> sample \(\alpha\)
+  and \(\beta\) only.</p></dd>
 
   <dt id="arg-q">q<a class="anchor" aria-label="anchor" href="#arg-q"></a></dt>
 <dd><p>Extraneous edge probability estimates \(q_{ij} \in [0, 1]\) for
@@ -166,6 +182,23 @@ uncertain measurements (Peixoto 2018) and erased Poisson multigraph inference
 
   <dt id="arg-q-default">q_default<a class="anchor" aria-label="anchor" href="#arg-q-default"></a></dt>
 <dd><p>Default probability in \([0, 1]\) for unobserved dyads.</p></dd>
+
+  <dt id="arg-dyads-llr">dyads, llr<a class="anchor" aria-label="anchor" href="#arg-dyads-llr"></a></dt>
+<dd><p>For <code>llr_block_state()</code>: a two-column matrix of
+  1-based vertex pairs and, for each, the log-likelihood ratio
+  \(\ln P(\mathrm{data} \mid A_{ij} = 1) - \ln P(\mathrm{data} \mid A_{ij} = 0)\)
+  of the caller's own measurement model (for example per-dyad detection
+  probabilities that depend on covariates). Unlike the other constructors,
+  the edges of <code>graph</code> only set the starting latent network.</p></dd>
+
+  <dt id="arg-llr-default">llr_default<a class="anchor" aria-label="anchor" href="#arg-llr-default"></a></dt>
+<dd><p>Log-likelihood ratio of dyads not listed in
+  <code>dyads</code>; <code>-Inf</code> (the default) makes them impossible edges.</p></dd>
+
+  <dt id="arg-log-lik-const">log_lik_const<a class="anchor" aria-label="anchor" href="#arg-log-lik-const"></a></dt>
+<dd><p>Optional \(\sum_{ij} \ln P(\mathrm{data} \mid A_{ij} = 0)\),
+  added so that <code>uncertain_description_length()</code> is the full negative
+  log-likelihood; it does not affect sampling.</p></dd>
 
   <dt id="arg-nested">nested<a class="anchor" aria-label="anchor" href="#arg-nested"></a></dt>
 <dd><p>Whether to place a nested hierarchical SBM prior (<code>TRUE</code>)
@@ -188,10 +221,27 @@ uncertain measurements (Peixoto 2018) and erased Poisson multigraph inference
   <code>"uniform"</code>).</p></dd>
 
   <dt id="arg-self-loops">self_loops<a class="anchor" aria-label="anchor" href="#arg-self-loops"></a></dt>
-<dd><p>Whether self-loops are valid dyads in the latent graph.</p></dd>
+<dd><p>Whether self-loops are valid dyads in the latent graph.
+  For <code>latent_multigraph_block_state()</code> they are on by default, and off
+  when <code>type</code> is given.</p></dd>
 
   <dt id="arg-q-max">q_max<a class="anchor" aria-label="anchor" href="#arg-q-max"></a></dt>
 <dd><p>Maximum degree cached in the partition-count table.</p></dd>
+
+  <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
+<dd><p>Optional bipartite vertex types: <code>NULL</code> (no constraint,
+  the default), the name of a vertex property such as <code>"type"</code> from
+  <code><a href="bipartite_block_state.html">bipartite_graph()</a></code>, or a length-\(N\) logical, 0/1, or two-level
+  vector. When given, only cross-type pairs are dyads: unobserved same-type
+  pairs carry no default measurements and can never become latent edges, SBM
+  groups at every level hold a single type, the partition prior is a product
+  over types, and the edge-count prior counts only cross-type group pairs, so
+  the SBM description length equals <code><a href="bipartite_block_state.html">bipartite_description_length()</a></code> /
+  <code><a href="bipartite_block_state.html">nested_bipartite_description_length()</a></code> for the same partition. Starting
+  partitions must be type-pure; a single level is topped with one group per
+  type when <code>nested = TRUE</code>, and <code>reconstruct_network(init_sbm =
+  TRUE)</code> initializes from <code>minimize_(nested_)bipartite_blockmodel_dl()</code>.
+  Requires <code>self_loops = FALSE</code>.</p></dd>
 
   <dt id="arg-state">state<a class="anchor" aria-label="anchor" href="#arg-state"></a></dt>
 <dd><p>A <code>rgraphtool_uncertain_block_state</code> object.</p></dd>
@@ -220,7 +270,15 @@ uncertain measurements (Peixoto 2018) and erased Poisson multigraph inference
 
   <dt id="arg-epsilon">epsilon<a class="anchor" aria-label="anchor" href="#arg-epsilon"></a></dt>
 <dd><p>Convergence tolerance for latent multiplicity summation or EM
-  iteration.</p></dd>
+  iteration. In <code>reconstruct_network()</code> it is the truncation tolerance
+  of the heat-bath updates: the sum over multiplicities stops when a
+  decreasing term adds less than this fraction of the total.</p></dd>
+
+  <dt id="arg-heat-bath">heat_bath<a class="anchor" aria-label="anchor" href="#arg-heat-bath"></a></dt>
+<dd><p>For <code><a href="latent_poisson_block_state.html">latent_poisson_block_state</a></code> only: the
+  fraction of edge steps that draw a dyad's multiplicity from its exact
+  conditional distribution, in place of a step of plus or minus one. Ignored
+  by the other states.</p></dd>
 
   <dt id="arg-nsamples-burnin-thin">nsamples, burnin, thin<a class="anchor" aria-label="anchor" href="#arg-nsamples-burnin-thin"></a></dt>
 <dd><p>Number of posterior samples collected, burn-in
@@ -269,11 +327,25 @@ prior with a measurement likelihood over observed dyads:</p><ul><li><p><code>mea
   \((\alpha, \beta, \mu, \nu)\).</p></li>
 <li><p><code>uncertain_block_state()</code>: extraneous per-edge probability
   estimates \(q_{ij}\) and default non-edge probability \(q_{\mathrm{default}}\).</p></li>
+<li><p><code>llr_block_state()</code>: any measurement model whose likelihood
+  factorises over dyads, given as per-dyad log-likelihood ratios.
+  <code>set_dyad_llr()</code> replaces the ratios of an existing state (for
+  example between Gibbs updates of the measurement model's parameters),
+  keeping its latent network and partition.</p></li>
 <li><p><code>latent_multigraph_block_state()</code>: Bayesian posterior over latent
   edge multiplicities and self-loops conditioned on an erased simple graph.</p></li>
 </ul><p><code>latent_multigraph()</code> implements the fast \(O(V + E)\)
 Expectation-Maximization algorithm of Peixoto (2020) for maximum-likelihood
 expected edge and self-loop multiplicities.</p>
+<p>With <code>type</code>, <code>latent_multigraph_block_state()</code> and
+<code>latent_multigraph()</code> treat the graph as bipartite (an rgraphtool
+extension). The Bayesian state samples multiplicities on the observed
+cross-type edges under the bipartite SBM prior, with no self-loops. The EM
+fits \(\lambda_{ij} = \theta_i \theta_j\) over cross-type dyads only: there
+is no self-loop term, no self-loop rows are returned, and \(\theta\) is
+normalised within each type.</p>
+<p><code><a href="latent_poisson_block_state.html">latent_poisson_block_state</a></code> generalises these states to latent
+multiplicities scored by a per-dyad measurement.</p>
     </div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -285,7 +357,10 @@ means, and standard deviations for \(p\) and \(q\).
 probabilities. <code>reconstruct_network()</code> returns a
 <code>rgraphtool_reconstruction</code> containing posterior marginal edge
 probabilities (<code>edges</code>), a thresholded <code>consensus_graph</code>, the final
-<code>state</code>, posterior error-rate traces, and entropy history.
+<code>state</code>, posterior error-rate traces (<code>p_samples</code>/<code>q_samples</code>
+for <code>measured_block_state()</code>; <code>h_samples</code>, a matrix of sampled
+\((\alpha, \beta, \mu, \nu)\), for <code>mixed_measured_block_state()</code>),
+and entropy history.
 <code>latent_multigraph()</code> returns a <code>rgraphtool_latent_multigraph</code> with
 expected edge and self-loop weights (<code>edges</code>), vertex propensities
 <code>theta_out</code>/<code>theta_in</code>, and convergence diagnostics.</p>

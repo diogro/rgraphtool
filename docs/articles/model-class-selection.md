@@ -58,35 +58,35 @@ print(cmp_post)
 #>              model B levels description_length posterior_entropy
 #>         nested_ndc 8      8            690.795            33.488
 #>           flat_ndc 8      1            688.716            12.688
-#>    overlap_flat_dc 7      1            687.173             6.311
+#>    overlap_flat_dc 7      1            687.173             6.370
 #>          nested_dc 6      8            702.924            32.118
-#>  overlap_nested_dc 7      8            689.119             6.640
 #>            flat_dc 6      1            707.498            24.478
+#>  overlap_nested_dc 5      8            700.255             4.108
 #>  neg_log_evidence  delta posterior_weight
 #>           668.224  0.000         1.00e+00
 #>           682.451 14.227         6.63e-07
-#>           685.731 17.507         2.49e-08
+#>           685.513 17.289         3.10e-08
 #>           686.134 17.909         1.67e-08
-#>           688.856 20.631         1.10e-09
 #>           689.325 21.101         6.85e-10
+#>           695.604 27.380         1.29e-12
 #> Best model: nested_ndc
 
 # Pairwise log Bayes factors (positive favors row over column)
 round(cmp_post$log_bayes_factors, 2)
-#>                   nested_ndc flat_ndc overlap_flat_dc nested_dc
-#> nested_ndc              0.00    14.23           17.51     17.91
-#> flat_ndc              -14.23     0.00            3.28      3.68
-#> overlap_flat_dc       -17.51    -3.28            0.00      0.40
-#> nested_dc             -17.91    -3.68           -0.40      0.00
-#> overlap_nested_dc     -20.63    -6.40           -3.12     -2.72
-#> flat_dc               -21.10    -6.87           -3.59     -3.19
-#>                   overlap_nested_dc flat_dc
-#> nested_ndc                    20.63   21.10
-#> flat_ndc                       6.40    6.87
-#> overlap_flat_dc                3.12    3.59
-#> nested_dc                      2.72    3.19
-#> overlap_nested_dc              0.00    0.47
-#> flat_dc                       -0.47    0.00
+#>                   nested_ndc flat_ndc overlap_flat_dc nested_dc flat_dc
+#> nested_ndc              0.00    14.23           17.29     17.91   21.10
+#> flat_ndc              -14.23     0.00            3.06      3.68    6.87
+#> overlap_flat_dc       -17.29    -3.06            0.00      0.62    3.81
+#> nested_dc             -17.91    -3.68           -0.62      0.00    3.19
+#> flat_dc               -21.10    -6.87           -3.81     -3.19    0.00
+#> overlap_nested_dc     -27.38   -13.15          -10.09     -9.47   -6.28
+#>                   overlap_nested_dc
+#> nested_ndc                    27.38
+#> flat_ndc                      13.15
+#> overlap_flat_dc               10.09
+#> nested_dc                      9.47
+#> flat_dc                        6.28
+#> overlap_nested_dc              0.00
 
 old_par <- graphics::par(mfrow = c(1L, 2L), mar = c(8, 4, 3, 1))
 tab <- cmp_post$summary

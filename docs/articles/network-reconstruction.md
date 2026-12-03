@@ -1,10 +1,12 @@
 # Network Reconstruction: Uncertain Edges, Triadic Closure & Dynamics
 
-This article brings together four reconstruction demos
+This article brings together five reconstruction demos
 (`uncertain_reconstruction`, `triadic_closure`,
-`dynamics_reconstruction`, and `empirical_dynamics`), covering Bayesian
-inference of latent networks from noisy measurements, triadic closure
-mechanisms, and dynamical or behavioral time series.
+`dynamics_reconstruction`, `empirical_dynamics`, and
+`weighted_reconstruction`), covering Bayesian inference of latent
+networks from noisy measurements, triadic closure mechanisms, dynamical
+or behavioral time series, and weighted networks observed through
+counts.
 
 ## 1. Uncertain network reconstruction & missing-edge prediction
 
@@ -259,3 +261,9 @@ cat(sprintf("Minimum eigenvalue of precision matrix: %.4f (strictly SPD)\n",
             min(eigen(prec_eu$precision, symmetric = TRUE, only.values = TRUE)$values)))
 #> Minimum eigenvalue of precision matrix: 0.3091 (strictly SPD)
 ```
+
+## 5. Weighted reconstruction from counts
+
+Networks observed through counts on repeated sampling occasions, with
+integer weights for the interaction rates, have their own article:
+[`vignette("weighted-reconstruction")`](https://diogro.github.io/rgraphtool/articles/weighted-reconstruction.md).

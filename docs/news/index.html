@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -36,6 +36,7 @@
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Network reconstruction</h6></li>
     <li><a class="dropdown-item" href="../articles/network-reconstruction.html">Network Reconstruction: Uncertain Edges, Triadic Closure &amp; Dynamics</a></li>
+    <li><a class="dropdown-item" href="../articles/weighted-reconstruction.html">Weighted Network Reconstruction from Counts</a></li>
     <li><hr class="dropdown-divider"></li>
     <li><h6 class="dropdown-header" data-toc-skip>Visualization, scaling &amp; C++</h6></li>
     <li><a class="dropdown-item" href="../articles/visualization-and-animation.html">Layouts, Animations, Plotting Integration &amp; Geographic Maps</a></li>
@@ -63,6 +64,44 @@
       <small>Source: <a href="https://github.com/diogro/rgraphtool/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.8.0" id="rgraphtool-080">rgraphtool 0.8.0<a class="anchor" aria-label="anchor" href="#rgraphtool-080"></a></h2>
+<ul><li>
+<code><a href="../reference/latent_poisson_block_state.html">latent_poisson_block_state()</a></code> and <code><a href="../reference/latent_poisson_block_state.html">dyad_measurement()</a></code>: weighted latent networks (roadmap milestone 15, steps a and b). A latent multigraph with integer multiplicities under the exact multigraph SBM prior is observed through a per-dyad log-likelihood of the data given the multiplicity, so every change of multiplicity is scored and not only whether an edge exists. Three measurement families so far: <code>"erased"</code> (reproduces <code><a href="../reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code>), <code>"binary"</code> (reproduces <code><a href="../reference/uncertain_block_state.html">llr_block_state()</a></code>) and <code>"table"</code> (the log-likelihood given directly for each multiplicity). Flat or nested, directed or undirected, and bipartite with <code>type</code>. This state is an rgraphtool extension with no graph-tool 3.9 counterpart. <code><a href="../reference/uncertain_block_state.html">edge_probabilities()</a></code> gives its exact conditional P(w &gt; 0), and <code><a href="../reference/uncertain_block_state.html">reconstruct_network()</a></code> its mean multiplicities.</li>
+<li>Count measurements for <code><a href="../reference/latent_poisson_block_state.html">latent_poisson_block_state()</a></code> (milestone 15, step c). <code><a href="../reference/latent_poisson_block_state.html">dyad_measurement()</a></code> gains the families <code>"poisson"</code> (counts with mean w times exposure), <code>"negbin"</code> (the same mean with a negative binomial shape) and <code>"detection"</code> (presence or absence, detected with probability 1 - exp(-w exposure)). Each takes one row per dyad and sampling occasion, a false-positive rate <code>fp_rate</code> for dyads without an edge, and <code>default_exposure</code> for dyads that were looked for and never recorded. <code><a href="../reference/latent_poisson_block_state.html">set_dyad_measurement()</a></code> replaces measurement parameters or data and keeps the latent network, for outer loops over those parameters. <code><a href="../reference/latent_poisson_block_state.html">edge_multiplicity_probabilities()</a></code> gives the exact conditional distribution of a dyad’s multiplicity, and <code><a href="../reference/latent_poisson_block_state.html">multiplicity_marginals()</a></code> the posterior P(w &gt; 0), mean and standard deviation per dyad. The <code>edges</code> of <code><a href="../reference/uncertain_block_state.html">reconstruct_network()</a></code> gain <code>sd_weight</code>, the posterior standard deviation of the multiplicity, for every state.</li>
+<li>Heat-bath dyad updates for <code><a href="../reference/latent_poisson_block_state.html">latent_poisson_block_state()</a></code> (milestone 15, step d). <code><a href="../reference/uncertain_block_state.html">reconstruct_network()</a></code> gains <code>heat_bath</code>, the fraction of edge steps that draw a dyad’s multiplicity from its exact conditional distribution (default 0.5), and <code>epsilon</code>, the truncation tolerance of that draw. Multiplicities in the tens or hundreds are reached in one step and not by a walk of plus or minus one. Other states are unchanged.</li>
+<li>
+<code><a href="../reference/latent_poisson_block_state.html">set_dyad_measurement()</a></code> reuses the grouping of rows by dyad, so replacing exposures or the shape in an outer loop costs about half of building the measurement again.</li>
+<li>
+<code>demo("weighted_reconstruction")</code> and the article <code><a href="../articles/weighted-reconstruction.html">vignette("weighted-reconstruction")</a></code>: a weighted bipartite network recovered from simulated counts, with an outer loop for the negative binomial shape.</li>
+<li>
+<code><a href="../reference/uncertain_block_state.html">latent_multigraph_block_state()</a></code> and <code><a href="../reference/uncertain_block_state.html">latent_multigraph()</a></code> take <code>type</code> for bipartite graphs. The Bayesian state then has no self-loops (<code>self_loops</code> defaults to <code>is.null(type)</code>) and type-pure groups. The EM runs over cross-type dyads only, with no self-loop term or rows and one normalisation per type.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.7.2" id="rgraphtool-072">rgraphtool 0.7.2<a class="anchor" aria-label="anchor" href="#rgraphtool-072"></a></h2>
+<ul><li>
+<code><a href="../reference/uncertain_block_state.html">llr_block_state()</a></code>: network reconstruction for any measurement model whose likelihood factorises over dyads. The caller gives each dyad’s log-likelihood ratio log P(data | edge) - log P(data | no edge), for example from per-dyad detection probabilities that depend on covariates; unlisted dyads default to impossible edges. The graph’s edges set the starting latent network. With ratios built from fixed error rates, the description length equals <code>measured_block_state(lp, lq)</code>. Works with <code>type</code> for bipartite networks.</li>
+<li>
+<code><a href="../reference/uncertain_block_state.html">set_dyad_llr()</a></code> replaces the ratios of an existing state, keeping its latent network and partition, for Gibbs updates of the measurement model’s parameters between <code><a href="../reference/uncertain_block_state.html">reconstruct_network()</a></code> calls.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.7.1" id="rgraphtool-071">rgraphtool 0.7.1<a class="anchor" aria-label="anchor" href="#rgraphtool-071"></a></h2>
+<ul><li>
+<code><a href="../reference/uncertain_block_state.html">mixed_measured_block_state()</a></code> takes <code>lq</code>, a fixed false-positive rate shared by all dyads, as <code><a href="../reference/uncertain_block_state.html">measured_block_state()</a></code> does. False-negative rates stay heterogeneous, and hyperparameter moves then sample only <code>alpha</code> and <code>beta</code>. <code><a href="../reference/uncertain_block_state.html">reconstruct_network()</a></code> returns <code>h_samples</code>, the sampled <code>(alpha, beta, mu, nu)</code>, for mixed states.</li>
+<li>
+<code><a href="../reference/uncertain_block_state.html">measured_block_state()</a></code>, <code><a href="../reference/uncertain_block_state.html">mixed_measured_block_state()</a></code> and <code><a href="../reference/uncertain_block_state.html">uncertain_block_state()</a></code> take a new <code>type</code> argument (a vertex property name such as <code>"type"</code> from <code><a href="../reference/bipartite_block_state.html">bipartite_graph()</a></code>, or a vector) for bipartite network reconstruction. Before, every vertex pair was a dyad, so in a bipartite network the same-type pairs received the default measurements, the sampler could add same-type latent edges, and SBM groups could mix types.
+<ul><li>Only cross-type pairs are dyads: the measurement likelihood and the edge proposals cover the n0 x n1 pairs only.</li>
+<li>SBM groups hold a single type at every level, the partition prior is a product over types and the edge-count prior counts only cross-type group pairs. The SBM description length equals <code><a href="../reference/bipartite_block_state.html">bipartite_description_length()</a></code> / <code><a href="../reference/bipartite_block_state.html">nested_bipartite_description_length()</a></code> for the same partition.</li>
+<li>
+<code>reconstruct_network(init_sbm = TRUE)</code> starts from <code>minimize_(nested_)bipartite_blockmodel_dl()</code>.</li>
+<li>Without <code>type</code>, results are unchanged.</li>
+</ul></li>
+<li>
+<code>cpp_uncertain_*()</code> internals take a trailing <code>vtype</code> argument (<code>integer(0)</code> for no constraint).</li>
+<li>
+<code><a href="../reference/overlap_block_state.html">minimize_overlap_blockmodel_dl()</a></code> and <code><a href="../reference/overlap_block_state.html">minimize_nested_overlap_blockmodel_dl()</a></code> find overlapping communities joined by bridge vertices. Before, the search kept the non-overlapping seed: on four planted communities with six bridges it returned 730.9 nats and no overlapping vertex, while the planted partition has 682.2. Dissolving the bridge groups one at a time passes through states up to 160 nats worse, which greedy steps never cross. A new start gives every edge the larger of its endpoints’ seed groups and then moves edges greedily; it reaches 675.2 nats on that network. The new start runs after the others, so the flat search never returns a higher description length than before, but fitted partitions can change.</li>
+<li>Thread count <code>"auto"</code> (in <code><a href="../reference/rgraphtool_threads.html">rgraphtool_set_num_threads()</a></code> and <code>options(rgraphtool.nthreads)</code>) means every hardware thread up to the cap of 256. Before, the option reported the uncapped hardware count (448 on a 448-thread machine) while the setter applied 256.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.7.0" id="rgraphtool-070">rgraphtool 0.7.0<a class="anchor" aria-label="anchor" href="#rgraphtool-070"></a></h2>
 <ul><li>

@@ -129,6 +129,8 @@
 - [`measured_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
   [`mixed_measured_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
   [`uncertain_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  [`llr_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  [`set_dyad_llr()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
   [`latent_multigraph_block_state()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
   [`uncertain_description_length()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
   [`measured_error_posterior()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
@@ -136,6 +138,14 @@
   [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
   [`latent_multigraph()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
   : Uncertain network reconstruction and latent Poisson multigraphs
+- [`dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  [`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  [`set_dyad_measurement()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  [`edge_multiplicity_probabilities()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  [`multiplicity_marginals()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  [`print(`*`<rgraphtool_dyad_measurement>`*`)`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  : Weighted latent networks: latent Poisson multigraphs with a
+  measurement
 - [`pseudo_ising_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
   [`ising_glauber_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
   [`pseudo_cising_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)

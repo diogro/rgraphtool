@@ -19,6 +19,8 @@
 
 - [Network Reconstruction: Uncertain Edges, Triadic Closure &
   Dynamics](https://diogro.github.io/rgraphtool/articles/network-reconstruction.md):
+- [Weighted Network Reconstruction from
+  Counts](https://diogro.github.io/rgraphtool/articles/weighted-reconstruction.md):
 
 ### Visualization, scaling & C++ extensions
 
