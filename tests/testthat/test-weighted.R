@@ -104,7 +104,9 @@ test_that("flat and nested weighted SBM description length matches pinned graph-
   w_pois <- c(1, 3, 0, 5, 2, 1, 4, 2, 0, 3, 1)
   w_bin <- c(1, 3, 0, 4, 2, 1, 3, 2, 0, 4, 1)
 
-  # Exact reference values from pinned graph-tool 3.9 (DC, distributed degree prior)
+  # Exact reference values from pinned graph-tool 3.9 (DC, distributed degree prior);
+  # the nested Bayesian real-normal values are those of graph-tool 4.2, which
+  # counts the hyperprior over the levels at the top of the hierarchy.
   ref <- list(
     list(dir = FALSE, type = "real-exponential",   mode = "microcanonical", w = w_exp,
          flat = 42.246464181403, nodl = 34.115263524035, nest = 47.593708181195),
@@ -113,7 +115,7 @@ test_that("flat and nested weighted SBM description length matches pinned graph-
     list(dir = FALSE, type = "real-normal",        mode = "microcanonical", w = w_norm,
          flat = 39.484382256956, nodl = 34.900089839281, nest = 47.793092595705),
     list(dir = FALSE, type = "real-normal",        mode = "bayesian",       w = w_norm,
-         flat = 49.790091657028, nodl = 49.790091657028, nest = 73.391480867489),
+         flat = 49.790091657028, nodl = 49.790091657028, nest = 62.683094413453),
     list(dir = FALSE, type = "discrete-geometric", mode = "microcanonical", w = w_geom,
          flat = 44.850692737620, nodl = 35.761955187403, nest = 49.860220699482),
     list(dir = FALSE, type = "discrete-geometric", mode = "bayesian",       w = w_geom,
@@ -133,7 +135,7 @@ test_that("flat and nested weighted SBM description length matches pinned graph-
     list(dir = TRUE,  type = "real-normal",        mode = "microcanonical", w = w_norm,
          flat = 44.771183066175, nodl = 40.186890648500, nest = 52.973398329042),
     list(dir = TRUE,  type = "real-normal",        mode = "bayesian",       w = w_norm,
-         flat = 55.076892466248, nodl = 55.076892466248, nest = 78.571786600826),
+         flat = 55.076892466248, nodl = 55.076892466248, nest = 67.863400146789),
     list(dir = TRUE,  type = "discrete-geometric", mode = "microcanonical", w = w_geom,
          flat = 50.137493546839, nodl = 41.048755996622, nest = 55.040526432819),
     list(dir = TRUE,  type = "discrete-geometric", mode = "bayesian",       w = w_geom,

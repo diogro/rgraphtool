@@ -287,6 +287,25 @@ public:
             if (!_v_hes[v].empty())
                 ++_N_act;
 
+        // Parallel-edge term of the original graph: sum_{u<v} ln A_uv! (ordered
+        // pairs if directed) and, for the self-loops, ln A_uu! (+ A_uu ln 2 if
+        // undirected), as in the non-overlapping model.
+        _par_const = 0.0;
+        {
+            gt_hash_map<uint64_t, long> mult;
+            for (int e = 0; e < static_cast<int>(_E); ++e) {
+                uint64_t a = static_cast<uint64_t>(_edge_u[e]);
+                uint64_t c = static_cast<uint64_t>(_edge_v[e]);
+                if (!_directed && a > c) std::swap(a, c);
+                mult[(a << 32) | c]++;
+            }
+            for (const auto& [k, m] : mult) {
+                _par_const += lgam_i(m + 1);
+                if (!_directed && (k >> 32) == (k & 0xffffffffULL))
+                    _par_const += static_cast<double>(m) * LOG2;
+            }
+        }
+
         _b.assign(_H, 0);
         _wr.assign(_cap, 0);
         _ep.assign(_cap, 0);
@@ -566,8 +585,10 @@ public:
         if (_E == 0)
             return 0;
         double S = 0;
-        for (const auto& [k, m] : _e_mult)
-            S += lab_edge_term(k, m);
+        // Parallel-edge term of the original graph (graph-tool 4.2): it does
+        // not depend on the half-edge labels, so that sampling the labelings
+        // gives the posterior of the labelled graph.
+        S += _par_const;
         for (int r : _occupied) {
             for (const auto& [t, m] : _m_out[r])
                 if (_directed || t >= r)
@@ -797,6 +818,7 @@ private:
     std::vector<int> _he_pos;
 
     gt_hash_map<LabEdgeKey, long, LabEdgeHash> _e_mult;
+    double _par_const = 0.0;
     std::vector<gt_hash_map<int, long>> _v_kout, _v_kin;
     std::vector<MixKey> _v_mix;
     std::vector<DegKey> _v_cdeg;
@@ -969,7 +991,6 @@ private:
         if (!(old_ek == new_ek)) {
             auto ito = _e_mult.find(old_ek);
             long m0 = ito->second;
-            dS += lab_edge_term(old_ek, m0 - 1) - lab_edge_term(old_ek, m0);
             if (m0 == 1)
                 _e_mult.erase(ito);
             else
@@ -977,7 +998,6 @@ private:
 
             auto itn = _e_mult.find(new_ek);
             long m1 = (itn == _e_mult.end()) ? 0 : itn->second;
-            dS += lab_edge_term(new_ek, m1 + 1) - lab_edge_term(new_ek, m1);
             if (itn == _e_mult.end())
                 _e_mult.emplace(new_ek, 1);
             else

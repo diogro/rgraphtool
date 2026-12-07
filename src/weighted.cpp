@@ -1658,7 +1658,7 @@ public:
     WeightedLevel& level(int l) { return _levels[l]; }
     const WeightedLevel& level(int l) const { return _levels[l]; }
 
-    // Exact per-level entropies (including graph-tool 3.9's Lrecdx nested normal term!)
+    // Exact per-level entropies (including graph-tool's Lrecdx nested normal term)
     std::vector<double> level_entropies() const {
         int L = levels();
         std::vector<double> out(L, 0.0);
@@ -1679,8 +1679,12 @@ public:
             if (L > 1 && has_normal) {
                 for (int k : _levels[0].normal_idx()) {
                     s += -w_safelog(static_cast<double>(_levels[l].B_E_D()));
-                    if (l == 0) {
-                        const CovSpec& c = _base_covs[k];
+                    // The hyperprior over all levels is counted once, at the
+                    // top, with the top level's covariate parameters
+                    // (graph-tool >= 3.10; 3.9 counted it at the base level
+                    // with the base parameters).
+                    if (l == L - 1) {
+                        const CovSpec& c = _up_covs[k];
                         s += -positive_w_log_P(static_cast<double>(L_active), L_recdx[k],
                                                c.p2, c.p3, c.eps);
                     }

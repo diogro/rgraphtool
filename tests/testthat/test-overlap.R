@@ -1,4 +1,4 @@
-test_that("flat and nested OverlapBlockState entropies match graph-tool 3.9 on complex undirected graph", {
+test_that("flat and nested OverlapBlockState entropies match graph-tool 4.2 on complex undirected graph", {
   # Undirected graph with parallel edges, self-loops, and isolated vertex (vertex 8)
   g <- graph_create(n = 8L, directed = FALSE)
   edges <- matrix(c(
@@ -11,15 +11,15 @@ test_that("flat and nested OverlapBlockState entropies match graph-tool 3.9 on c
     3L, 3L,  3L, 3L,  3L, 3L,  3L, 2L,  2L, 2L,  2L, 3L,  3L, 3L
   ), ncol = 2L, byrow = TRUE)
 
-  # Reference values from graph-tool 3.9 OverlapBlockState / NestedBlockState
+  # Reference values from graph-tool 4.2 OverlapBlockState / NestedBlockState
   st_ndc <- overlap_block_state(g, half_edges = he, degree_corrected = FALSE)
   st_dc_dist <- overlap_block_state(g, half_edges = he, degree_corrected = TRUE,
                                     degree_prior = "distributed")
   st_dc_unif <- overlap_block_state(g, half_edges = he, degree_corrected = TRUE,
                                     degree_prior = "uniform")
-  expect_equal(overlap_description_length(st_ndc), 44.3980815475771, tolerance = 1e-10)
-  expect_equal(overlap_description_length(st_dc_dist), 46.98647957149643, tolerance = 1e-10)
-  expect_equal(overlap_description_length(st_dc_unif), 48.796588179392685, tolerance = 1e-10)
+  expect_equal(overlap_description_length(st_ndc), 48.556964630937, tolerance = 1e-10)
+  expect_equal(overlap_description_length(st_dc_dist), 51.145362654856, tolerance = 1e-10)
+  expect_equal(overlap_description_length(st_dc_unif), 52.955471262752, tolerance = 1e-10)
 
   # Nested overlap (3 levels: level 0 = he, level 1 = [1, 2, 1], level 2 = [1, 1])
   nst_ndc <- nested_overlap_block_state(
@@ -30,13 +30,13 @@ test_that("flat and nested OverlapBlockState entropies match graph-tool 3.9 on c
     g, half_edges = he, upper_levels = list(c(1L, 2L, 1L), c(1L, 1L)),
     degree_corrected = TRUE
   )
-  expect_equal(nested_overlap_description_length(nst_ndc), 49.00634292613486, tolerance = 1e-10)
-  expect_equal(nested_overlap_description_length(nst_dc), 51.5947409500542, tolerance = 1e-10)
+  expect_equal(nested_overlap_description_length(nst_ndc), 53.165226009495, tolerance = 1e-10)
+  expect_equal(nested_overlap_description_length(nst_dc), 55.753624033414, tolerance = 1e-10)
   expect_equal(sum(nested_overlap_level_entropy(nst_dc)),
                nested_overlap_description_length(nst_dc), tolerance = 1e-12)
 })
 
-test_that("flat and nested OverlapBlockState entropies match graph-tool 3.9 on complex directed graph", {
+test_that("flat and nested OverlapBlockState entropies match graph-tool 4.2 on complex directed graph", {
   # Directed graph with parallel edges, self-loops, reciprocal edges, and isolated vertex (vertex 7)
   g <- graph_create(n = 7L, directed = TRUE)
   edges <- matrix(c(
@@ -55,9 +55,9 @@ test_that("flat and nested OverlapBlockState entropies match graph-tool 3.9 on c
                                     degree_prior = "distributed")
   st_dc_unif <- overlap_block_state(g, half_edges = he, degree_corrected = TRUE,
                                     degree_prior = "uniform")
-  expect_equal(overlap_description_length(st_ndc), 52.428622836954666, tolerance = 1e-10)
-  expect_equal(overlap_description_length(st_dc_dist), 51.27808252947775, tolerance = 1e-10)
-  expect_equal(overlap_description_length(st_dc_unif), 56.68972858133279, tolerance = 1e-10)
+  expect_equal(overlap_description_length(st_ndc), 53.121770017515, tolerance = 1e-10)
+  expect_equal(overlap_description_length(st_dc_dist), 51.971229710038, tolerance = 1e-10)
+  expect_equal(overlap_description_length(st_dc_unif), 57.382875761893, tolerance = 1e-10)
 
   nst_ndc <- nested_overlap_block_state(
     g, half_edges = he, upper_levels = list(c(1L, 2L, 1L), c(1L, 1L)),
@@ -67,8 +67,8 @@ test_that("flat and nested OverlapBlockState entropies match graph-tool 3.9 on c
     g, half_edges = he, upper_levels = list(c(1L, 2L, 1L), c(1L, 1L)),
     degree_corrected = TRUE
   )
-  expect_equal(nested_overlap_description_length(nst_ndc), 56.44464320026093, tolerance = 1e-10)
-  expect_equal(nested_overlap_description_length(nst_dc), 55.29410289278401, tolerance = 1e-10)
+  expect_equal(nested_overlap_description_length(nst_ndc), 57.137790380821, tolerance = 1e-10)
+  expect_equal(nested_overlap_description_length(nst_dc), 55.987250073344, tolerance = 1e-10)
 })
 
 test_that("OverlapSBM incremental virtual_move and move deltas match exact entropy across all modes", {

@@ -1,7 +1,7 @@
 url: https://diogro.github.io/rgraphtool/
 
 # Shared site layout (same in stanimal, indri, grnland, evomod2, gensbm,
-# rgraphtool): build with `Rscript pkgdown/build_site.R`; the look is in
+# rgraphtool, evolqg): build with `Rscript pkgdown/build_site.R`; the look is in
 # pkgdown/extra.scss and only the accent colour below is per package. The home
 # page is the README.
 template:
@@ -70,6 +70,7 @@ reference:
   - ranked_block_state
   - uncertain_block_state
   - latent_poisson_block_state
+  - set_edge_count_prior
   - dynamics_block_state
   - latent_closure_block_state
   - sample_block_factor

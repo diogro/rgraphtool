@@ -910,7 +910,7 @@ Rcpp::List cpp_biconnected_components(SEXP pointer) {
         if (u != v) adj[v].emplace_back(u, pos);
     }
 
-    std::vector<int> disc(N, -1), low(N, 0), parent(N, -1);
+    std::vector<int> disc(N, -1), low(N, 0), parent(N, -1), parent_edge(N, -1);
     std::vector<uint8_t> is_art(N, 0), edge_vis(E, 0);
     std::vector<int> edge_comp(E, 0);
     std::vector<int> edge_stack;
@@ -940,6 +940,7 @@ Rcpp::List cpp_biconnected_components(SEXP pointer) {
                 }
                 if (disc[v] == -1) {
                     parent[v] = u;
+                    parent_edge[v] = eid;
                     fr.children++;
                     edge_vis[eid] = 1;
                     edge_stack.push_back(eid);
@@ -967,8 +968,9 @@ Rcpp::List cpp_biconnected_components(SEXP pointer) {
                             int top_e = edge_stack.back();
                             edge_stack.pop_back();
                             edge_comp[top_e] = n_bicomp;
-                            auto [eu, ev] = edge_ends[top_e];
-                            if ((eu == p && ev == u) || (eu == u && ev == p)) break;
+                            // stop at the tree edge itself: a parallel edge
+                            // has the same end points and lies above it
+                            if (top_e == parent_edge[u]) break;
                         }
                     }
                 }

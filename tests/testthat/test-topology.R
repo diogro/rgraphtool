@@ -77,6 +77,16 @@ test_that("shortest paths, diameter, components, biconnectivity, DAG, and assort
   expect_equal(sort(bic$articulation_points), c(3L, 4L))
   expect_length(bic$bridges, 1L)
 
+  # Parallel edges lie in one component and are not bridges (as graph-tool)
+  gp <- graph_create(4L, directed = FALSE)
+  graph_add_edges(gp, rbind(c(1, 2), c(1, 2), c(2, 3), c(3, 4), c(3, 4), c(3, 4)))
+  bp <- label_biconnected_components(gp)
+  expect_equal(bp$num_components, 3L)
+  expect_equal(bp$edge_component[1], bp$edge_component[2])
+  expect_equal(length(unique(bp$edge_component[4:6])), 1L)
+  expect_equal(sort(bp$articulation_points), c(2L, 3L))
+  expect_equal(bp$bridges, 3L)
+
   # Directed SCCs, attractors, DAG, and Bellman-Ford negative weights
   gd <- graph_create(5L, directed = TRUE)
   # SCC {1, 2} -> vertex 3 -> sink SCC {4, 5}

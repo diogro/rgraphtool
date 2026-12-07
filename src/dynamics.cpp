@@ -23,6 +23,7 @@
 #include <memory>
 #include <vector>
 #include "dyn_sbm.h"
+#include "edge_count_prior.h"
 #include "graph_types.h"
 #include "parallel.h"
 
@@ -293,8 +294,11 @@ struct QuantHist {
 struct PriorOpts {
     bool sbm = true;
     bool latent_edges = true;
-    bool density = false;
+    bool density = false;  // deprecated: the Poisson prior for the number of edges
     double aE = 1.0;
+    // prior for the number of edges; the geometric one is the default of
+    // graph-tool 3.9 for this state
+    RgtEdgeCountPrior edge_count{RGT_EC_GEOMETRIC, 1.0, 1.0, 1.0};
     bool xdist = false;
     bool xdist_uniform = false;
     double xl1 = 1.0;
@@ -581,13 +585,14 @@ public:
 
     double data_nll() const { return _total_nll; }
 
-    double geom_edge_prior(long E, bool density, double aE) const {
-        if (density) {
-            return static_cast<double>(E) * std::log(aE) - lgam(static_cast<double>(E) + 1.0) + aE;
+    // -ln P(E) for E distinct edges
+    double geom_edge_prior(long E, const PriorOpts& opts) const {
+        RgtEdgeCountPrior p = opts.edge_count;
+        if (opts.density) {
+            p.kind = RGT_EC_POISSON;
+            p.aE = opts.aE;
         }
-        if (_M_dyads <= 0) return 0.0;
-        double Md = static_cast<double>(_M_dyads);
-        return std::log(Md + 1.0) + static_cast<double>(E) * std::log((Md + 1.0) / Md);
+        return rgt_edge_count_dl(p, static_cast<double>(E), static_cast<double>(_M_dyads));
     }
 
     double x_prior(const PriorOpts& opts) const {
@@ -645,7 +650,7 @@ public:
     }
 
     double total_entropy(const PriorOpts& opts) const {
-        double S = geom_edge_prior(static_cast<long>(_x.size()), opts.density, opts.aE);
+        double S = geom_edge_prior(static_cast<long>(_x.size()), opts);
         if (opts.latent_edges) S += _total_nll;
         S += x_prior(opts);
         S += t_prior(opts);
@@ -686,7 +691,7 @@ public:
         long E0 = static_cast<long>(_x.size());
         long dE = (present_new ? 1L : 0L) - (present_old ? 1L : 0L);
         double dS_geom = (dE != 0)
-            ? (geom_edge_prior(E0 + dE, opts.density, opts.aE) - geom_edge_prior(E0, opts.density, opts.aE))
+            ? (geom_edge_prior(E0 + dE, opts) - geom_edge_prior(E0, opts))
             : 0.0;
 
         double dS_sbm = (opts.sbm && dE != 0) ? _prior.edge_delta(u, v, dE, false) : 0.0;
@@ -846,7 +851,7 @@ public:
         long E0 = static_cast<long>(_x.size());
         long dE_add = present_old ? 0L : 1L;
         double dS_geom = (dE_add != 0)
-            ? (geom_edge_prior(E0 + dE_add, opts.density, opts.aE) - geom_edge_prior(E0, opts.density, opts.aE))
+            ? (geom_edge_prior(E0 + dE_add, opts) - geom_edge_prior(E0, opts))
             : 0.0;
         double dS_sbm = (opts.sbm && dE_add != 0) ? _prior.edge_delta(u, v, dE_add, false) : 0.0;
         double dS_struct = dS_geom + dS_sbm;
@@ -2050,6 +2055,15 @@ PriorOpts parse_prior_opts(Rcpp::List opts_list, int q_t) {
     if (opts_list.containsElementNamed("latent_edges")) p.latent_edges = Rcpp::as<bool>(opts_list["latent_edges"]);
     if (opts_list.containsElementNamed("density")) p.density = Rcpp::as<bool>(opts_list["density"]);
     if (opts_list.containsElementNamed("aE")) p.aE = Rcpp::as<double>(opts_list["aE"]);
+    if (opts_list.containsElementNamed("edge_count") && !Rf_isNull(opts_list["edge_count"])) {
+        Rcpp::NumericVector ec = opts_list["edge_count"];
+        if (ec.size() >= 4) {
+            p.edge_count.kind = static_cast<int>(ec[0]);
+            p.edge_count.aE = ec[1];
+            p.edge_count.a = ec[2];
+            p.edge_count.b = ec[3];
+        }
+    }
     if (opts_list.containsElementNamed("xdist")) p.xdist = Rcpp::as<bool>(opts_list["xdist"]);
     if (opts_list.containsElementNamed("nll_weight")) p.nll_weight = Rcpp::as<double>(opts_list["nll_weight"]);
     if (opts_list.containsElementNamed("xdist_uniform")) p.xdist_uniform = Rcpp::as<bool>(opts_list["xdist_uniform"]);
@@ -2147,7 +2161,7 @@ Rcpp::List cpp_dynamics_entropy(
     PriorOpts opts = parse_prior_opts(prior_opts, init_theta.ncol());
     eng.set_nll_weight(opts.nll_weight);
     double nll = opts.latent_edges ? eng.data_nll() : 0.0;
-    double g_pr = eng.geom_edge_prior(static_cast<long>(eng.weights().size()), opts.density, opts.aE);
+    double g_pr = eng.geom_edge_prior(static_cast<long>(eng.weights().size()), opts);
     double x_pr = eng.x_prior(opts);
     double t_pr = eng.t_prior(opts);
     double sbm_s = opts.sbm ? eng.prior().entropy() : 0.0;

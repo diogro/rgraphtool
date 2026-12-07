@@ -32,3 +32,9 @@ pixi run python nested_fits.py 10 hierarchies/ celegansneural > celegans_nested_
 
 The drawing module is not installed (no cairo), which graph-tool reports as a
 warning on import; inference does not need it.
+
+## Comparison with graph-tool 4.2
+
+`parity42/` holds a second pixi environment with graph-tool 4.2 and the scripts
+that compare it with the values pinned in the package tests. See
+`parity42/README.md`.

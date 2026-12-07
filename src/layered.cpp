@@ -27,6 +27,7 @@
 #include "parallel.h"
 #include "weight_cov.h"
 #include "logq.h"
+#include "layer_memb.h"
 
 namespace {
 
@@ -427,6 +428,8 @@ public:
             }
         }
 
+        compute_lmemb_const();
+
         // Base-level constant likelihood factor (per-layer parallel edges & degrees)
         _base_const = 0.0;
         const LMath& M = lmath();
@@ -662,15 +665,19 @@ public:
         }
     }
 
-    // Exact graph-tool 3.9 lmemb term (only at base level l=0 when independent=TRUE)
+    // Layer-membership term (graph-tool 4.2; base level, independent layers,
+    // presence inferred from the edges): see layer_memb.h. It does not depend
+    // on the partition, so it is computed once in set_edges().
     double lmemb_dl() const {
         // Given presence is conditioned on, not encoded: no membership term.
-        if (!_is_base || !_independent || _C_active <= 1 || _presence_given) return 0.0;
-        const LMath& M = lmath();
-        double x = M.lbinom(_C_active, 1);
-        if (x > 15.0)
-            return static_cast<double>(_C_active) * x - M.lgam1(_C_active);
-        return M.lbinom(2 * _C_active - 1, _C_active);
+        if (!_is_base || !_independent || _presence_given) return 0.0;
+        return _lmemb_const;
+    }
+
+    void compute_lmemb_const() {
+        _lmemb_const = 0.0;
+        if (!_is_base || !_independent || _presence_given) return;
+        _lmemb_const = rgt_layer_membership_dl(_v_layers, _C_active);
     }
 
     // Exact graph-tool 3.9 edges_dl term (at top level)
@@ -942,6 +949,7 @@ private:
     int _cap;
     long _E = 0;
     double _base_const = 0.0;
+    double _lmemb_const = 0.0;
 
     std::vector<LGraphEdge> _edges;
     std::vector<std::vector<LAdjRef>> _adj;
@@ -2066,8 +2074,14 @@ public:
                 for (int st = 0; st < S_strata; ++st) {
                     for (int k : _levels[0].normal_idx()) {
                         s += -w_safelog(static_cast<double>(_levels[l].B_E_D_c(st)));
-                        if (l == 0) {
-                            const CovSpec& c = _base_covs[k];
+                        // counted once, at the top, with the top level's
+                        // parameters, as in weighted.cpp (graph-tool 4.2), so
+                        // that one layer reproduces the weighted state. With
+                        // several layers this state has no graph-tool 3.9
+                        // counterpart and differs from 4.2's
+                        // LayeredWeightedBlockState (see README).
+                        if (l == L - 1) {
+                            const CovSpec& c = _up_covs[k];
                             s += -positive_w_log_P(static_cast<double>(L_active[st]),
                                                    L_recdx[st][k], c.p2, c.p3, c.eps);
                         }

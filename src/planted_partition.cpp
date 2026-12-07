@@ -22,6 +22,7 @@
 #include "graph_types.h"
 #include "weight_cov.h"
 #include "logq.h"
+#include "layer_memb.h"
 
 namespace {
 
@@ -362,6 +363,8 @@ public:
                 }
             }
         }
+        _lmemb_const = (_independent && !_presence_given)
+            ? rgt_layer_membership_dl(_v_layers, _C_active) : 0.0;
 
         ppmath().ensure(static_cast<size_t>(_N + 2 * _E + 2 * _C + 64));
         if (_dc && _dist) pplog_q().init(rgt_logq::table_size(static_cast<double>(_E), 5000));
@@ -575,12 +578,8 @@ public:
 
     double lmemb_dl() const {
         if (_presence_given) return 0.0;  // given presence is conditioned on
-        if (!_independent || _C_active <= 1) return 0.0;
-        const PPMath& M = ppmath();
-        double x = M.lbinom(_C_active, 1);
-        if (x > 15.0)
-            return static_cast<double>(_C_active) * x - M.lgam1(_C_active);
-        return M.lbinom(2 * _C_active - 1, _C_active);
+        if (!_independent) return 0.0;
+        return _lmemb_const;  // layer_memb.h, computed with the layers
     }
 
     long pooled_B_E(long extra) const {
@@ -1097,6 +1096,7 @@ private:
     std::vector<int> _active_layers;
     std::vector<std::vector<int>> _v_layers;
     bool _presence_given = false;
+    double _lmemb_const = 0.0;
     std::vector<PPLayerCountVec> _v_kout_l, _v_kin_l;
 
     std::vector<double> _ew_x, _ew_x2;

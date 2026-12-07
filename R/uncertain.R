@@ -739,7 +739,8 @@ edge_multiplicity_probabilities <- function(state, edges, w_max = 10L, log = FAL
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    qmat, w_max, as.numeric(epsilon), state$q_max, .uncertain_vtype(state), .uncertain_meas(state)
+    qmat, w_max, as.numeric(epsilon), state$q_max, .uncertain_vtype(state), .uncertain_meas(state),
+    edge_prior = .edge_count_vec(state$edge_count_prior)
   )
   colnames(lp) <- paste0("w", 0:w_max)
   if (isTRUE(log)) lp else exp(lp)
@@ -798,7 +799,8 @@ uncertain_description_length <- function(state, sbm = TRUE, density = FALSE,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
     isTRUE(sbm), isTRUE(density), as.numeric(aE), state$q_max,
-    .uncertain_vtype(state), .uncertain_meas(state)
+    .uncertain_vtype(state), .uncertain_meas(state),
+    edge_prior = .edge_count_vec(state$edge_count_prior)
   )
   if (isTRUE(breakdown)) return(res)
   as.numeric(res$total)
@@ -817,7 +819,8 @@ measured_error_posterior <- function(state) {
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    FALSE, FALSE, 1.0, state$q_max, .uncertain_vtype(state), .uncertain_meas(state)
+    FALSE, FALSE, 1.0, state$q_max, .uncertain_vtype(state), .uncertain_meas(state),
+    edge_prior = .edge_count_vec(state$edge_count_prior)
   )
   pa <- res$p_posterior[1L]; pb <- res$p_posterior[2L]
   qa <- res$q_posterior[1L]; qb <- res$q_posterior[2L]
@@ -842,7 +845,8 @@ edge_probabilities <- function(state, edges, log = TRUE, epsilon = 1e-8) {
     state$def1, state$def2, state$hparams, state$lp, state$lq,
     state$latent_edges, state$latent_weights,
     state$bs, state$degree_corrected, state$dist,
-    qmat, as.numeric(epsilon), state$q_max, .uncertain_vtype(state), .uncertain_meas(state)
+    qmat, as.numeric(epsilon), state$q_max, .uncertain_vtype(state), .uncertain_meas(state),
+    edge_prior = .edge_count_vec(state$edge_count_prior)
   )
   if (isTRUE(log)) lp else exp(lp)
 }
@@ -932,7 +936,8 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     nsamples, burnin, thin, as.numeric(beta),
     as.numeric(pedges), as.numeric(ph), as.numeric(hstep),
     as.numeric(c), as.numeric(d), isTRUE(collect_partitions), state$q_max,
-    .uncertain_vtype(state), .uncertain_meas(state), heat_bath, epsilon
+    .uncertain_vtype(state), .uncertain_meas(state), heat_bath, epsilon,
+    edge_prior = .edge_count_vec(state$edge_count_prior)
   )
 
   edge_df <- data.frame(

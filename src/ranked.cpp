@@ -153,6 +153,9 @@ inline double rk_pair_orient_term(long ers, long mrs, bool distance, bool same_r
     double s = 0.0;
     if (ers < fl) s -= M.lbinom(fl, ers);
     if (ers > ce) s -= M.lbinom(mrs - ce, ers - ce);
+    // graph-tool 4.2: with an odd count and no imbalance, the direction of
+    // the remaining edge costs ln 2
+    if ((mrs & 1L) && ers >= fl && ers <= ce) s += std::log(2.0);
     return s;
 }
 
@@ -319,7 +322,7 @@ public:
         }
     }
 
-    // Exact graph-tool 3.9 RankedBlockState description length
+    // RankedBlockState description length (graph-tool 4.2)
     double entropy(bool include_label_dl = true) const {
         const RKMath& M = rkmath();
         long Bn = B();
@@ -347,11 +350,7 @@ public:
             int64_t P_undir = int64_t(Bn) * (Bn + 1) / 2;
             if (E_tot > 0) S += M.lbinom(P_undir + E_tot - 1, E_tot);
         }
-        if (_distance) {
-            S += M.lbinom(_N, Bn);
-        } else {
-            S += rk_Sd(_Es[0], _Es[2]);
-        }
+        if (!_distance) S += rk_Sd(_Es[0], _Es[2]);
         S += static_cast<double>(_Es[1] - _Es[3]) * RK_LOG2;
 
         // Pair orientation terms (iterate each unordered pair {r, s}, r != s once)
@@ -376,9 +375,12 @@ public:
             S += rk_Sd(_Dp, _Dm);
         }
 
-        // 3. Label DL (if !unique)
-        if (!_unique && include_label_dl) {
-            S += M.lbinom(_M + Bn - 1, Bn);
+        // 3. Positions DL (graph-tool 4.2): a multiset of B positions among M
+        // if they need not be unique; with unique positions in the
+        // distance-based version they are the labels, B distinct values among N.
+        if (include_label_dl) {
+            if (!_unique) S += M.lbinom(_M + Bn - 1, Bn);
+            else if (_distance) S += M.lbinom(_N, Bn);
         }
         return S;
     }
@@ -800,7 +802,7 @@ private:
                 int64_t p1 = int64_t(B1) * (B1 + 1) / 2;
                 dS += M.lbinom(p1 + _E - 1, _E) - M.lbinom(p0 + _E - 1, _E);
             }
-            if (_distance) dS += M.lbinom(_N, B1) - M.lbinom(_N, B0);
+            if (_distance && _unique) dS += M.lbinom(_N, B1) - M.lbinom(_N, B0);
             if (!_unique) dS += M.lbinom(_M + B1 - 1, B1) - M.lbinom(_M + B0 - 1, B0);
         }
         dS -= (M.lgam1(wr_r1) - M.lgam1(wr_r0)) + (M.lgam1(wr_s1) - M.lgam1(wr_s0));

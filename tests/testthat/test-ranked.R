@@ -1,4 +1,4 @@
-test_that("flat and nested RankedBlockState matches pinned graph-tool 3.9 values", {
+test_that("flat and nested RankedBlockState matches pinned graph-tool 4.2 values", {
   edges <- rbind(
     c(1L, 2L), c(1L, 2L), c(2L, 1L), c(1L, 1L),
     c(1L, 3L), c(2L, 3L), c(2L, 4L), c(3L, 2L),
@@ -17,11 +17,11 @@ test_that("flat and nested RankedBlockState matches pinned graph-tool 3.9 values
          flat = 53.148662323888, nolbl = 47.801554793170, nest = 58.745968833802,
          lv = c(37.788396384996, 15.017401196086, 5.940171252720)),
     list(u = c(0, 0, 2, 1), dist = TRUE,  uniq = FALSE, dc = TRUE,
-         flat = 60.288886434768, nolbl = 54.941778904050, nest = 65.886192944682,
-         lv = c(44.928620495876, 15.017401196086, 5.940171252720)),
+         flat = 56.733538373279, nolbl = 51.386430842561, nest = 62.330844883193,
+         lv = c(41.373272434387, 15.017401196086, 5.940171252720)),
     list(u = c(0, 0, 2, 1), dist = TRUE,  uniq = FALSE, dc = FALSE,
-         flat = 56.614398226687, nolbl = 51.267290695970, nest = 62.211704736602,
-         lv = c(41.254132287796, 15.017401196086, 5.940171252720)),
+         flat = 53.059050165198, nolbl = 47.711942634481, nest = 58.656356675113,
+         lv = c(37.698784226307, 15.017401196086, 5.940171252720)),
     list(u = c(0, 1, 3, 2), dist = FALSE, uniq = FALSE, dc = TRUE,
          flat = 56.581988475151, nolbl = 51.234880944434, nest = 62.179294985066,
          lv = c(41.221722536259, 15.017401196086, 5.940171252720)),
@@ -35,16 +35,16 @@ test_that("flat and nested RankedBlockState matches pinned graph-tool 3.9 values
          flat = 47.560392736353, nolbl = 47.560392736353, nest = 53.157699246268,
          lv = c(32.200126797461, 15.017401196086, 5.940171252720)),
     list(u = c(0, 1, 3, 2), dist = TRUE,  uniq = FALSE, dc = TRUE,
-         flat = 60.406669470424, nolbl = 55.059561939707, nest = 66.003975980339,
-         lv = c(45.046403531532, 15.017401196086, 5.940171252720)),
+         flat = 56.851321408935, nolbl = 51.504213878218, nest = 62.448627918850,
+         lv = c(41.491055470043, 15.017401196086, 5.940171252720)),
     list(u = c(0, 1, 3, 2), dist = TRUE,  uniq = FALSE, dc = FALSE,
-         flat = 56.732181262344, nolbl = 51.385073731626, nest = 62.329487772258,
-         lv = c(41.371915323452, 15.017401196086, 5.940171252720)),
+         flat = 53.176833200855, nolbl = 47.829725670137, nest = 58.774139710769,
+         lv = c(37.816567261963, 15.017401196086, 5.940171252720)),
     list(u = c(0, 1, 3, 2), dist = TRUE,  uniq = TRUE,  dc = TRUE,
-         flat = 54.877240382913, nolbl = 54.877240382913, nest = 60.474546892827,
+         flat = 54.877240382913, nolbl = 51.321892321424, nest = 60.474546892827,
          lv = c(39.516974444021, 15.017401196086, 5.940171252720)),
     list(u = c(0, 1, 3, 2), dist = TRUE,  uniq = TRUE,  dc = FALSE,
-         flat = 51.202752174832, nolbl = 51.202752174832, nest = 56.800058684747,
+         flat = 51.202752174832, nolbl = 47.647404113343, nest = 56.800058684747,
          lv = c(35.842486235940, 15.017401196086, 5.940171252720))
   )
 

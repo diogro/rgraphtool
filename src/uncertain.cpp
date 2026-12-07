@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 #include "dyn_sbm.h"
+#include "edge_count_prior.h"
 #include "graph_types.h"
 
 namespace {
@@ -217,6 +218,22 @@ public:
     bool directed() const { return _directed; }
     bool self_loops() const { return _self_loops; }
     int model() const { return _model; }
+
+    // Prior for the number of latent edges (total multiplicity), part of the
+    // entropy and of every edge move. T is the number of dyads that can hold
+    // an edge (the cross-type pairs of a bipartite state).
+    void set_edge_count_prior(const RgtEdgeCountPrior& p) { _ec = p; }
+    double edge_count_S(long E) const {
+        return rgt_edge_count_dl(_ec, static_cast<double>(E), static_cast<double>(_M_dyads));
+    }
+    // The deprecated density = TRUE asks for the Poisson prior for one call.
+    double edge_count_S(long E, bool density, double aE) const {
+        if (!density) return edge_count_S(E);
+        RgtEdgeCountPrior p;
+        p.kind = RGT_EC_POISSON;
+        p.aE = aE;
+        return rgt_edge_count_dl(p, static_cast<double>(E), static_cast<double>(_M_dyads));
+    }
     DynBlockPrior& prior() { return _prior; }
     const DynBlockPrior& prior() const { return _prior; }
 
@@ -525,10 +542,8 @@ public:
             if (_n_ninf_ll > 0) return INF;
             S = -(_S_const + _ll_sum);
         }
-        if (density) {
-            long E = _prior.base().E();
-            S += static_cast<double>(E) * std::log(aE) - lgam(static_cast<double>(E) + 1.0) + aE;
-        }
+        // -ln P(E); for the Poisson, 3.9 had the sign of the E terms reversed
+        S += edge_count_S(_prior.base().E(), density, aE);
         return S;
     }
 
@@ -592,10 +607,10 @@ public:
         if (std::isinf(dS_meas)) return dS_meas;
 
         double dS_dens = 0.0;
-        if (density) {
+        if (density || _ec.kind != RGT_EC_NONE) {
             long E0 = _prior.base().E(), E1 = E0 + dm;
-            dS_dens = (static_cast<double>(E1) * std::log(aE) - lgam(static_cast<double>(E1) + 1.0)) -
-                      (static_cast<double>(E0) * std::log(aE) - lgam(static_cast<double>(E0) + 1.0));
+            dS_dens = edge_count_S(E1, density, aE) - edge_count_S(E0, density, aE);
+            if (std::isinf(dS_dens)) return dS_dens;
         }
 
         double dS_sbm = _prior.edge_delta(u, v, dm, false);
@@ -634,10 +649,9 @@ public:
             }
         }
         double dS_dens = 0.0;
-        if (density) {
+        if (density || _ec.kind != RGT_EC_NONE) {
             long E0 = _prior.base().E(), E1 = E0 + dm;
-            dS_dens = (static_cast<double>(E1) * std::log(aE) - lgam(static_cast<double>(E1) + 1.0)) -
-                      (static_cast<double>(E0) * std::log(aE) - lgam(static_cast<double>(E0) + 1.0));
+            dS_dens = edge_count_S(E1, density, aE) - edge_count_S(E0, density, aE);
         }
         double dS_sbm = _prior.edge_delta(u, v, dm, true);
         if (w0 == 0 && w1 > 0) active_insert(k);
@@ -967,6 +981,7 @@ private:
     int _N;
     bool _directed, _self_loops;
     int64_t _M_dyads = 0;
+    RgtEdgeCountPrior _ec;
     DynBlockPrior _prior;
     bool _typed = false;
     std::vector<int> _vtype;
@@ -1043,10 +1058,22 @@ UncertainEngine build_uncertain_engine(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist, double q_max,
-    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::NumericVector> edge_prior_,
+    Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::NumericVector edge_prior = edge_prior_.isNull() ? Rcpp::NumericVector(0)
+                                                          : Rcpp::NumericVector(edge_prior_);
     int L = static_cast<int>(bs_list.size());
     size_t qm = std::isinf(q_max) ? 5000 : static_cast<size_t>(q_max);
     UncertainEngine eng(model, N, directed, self_loops, dc, dist, qm, L);
+    if (edge_prior.size() >= 4) {
+        // (kind, aE, a, b); set_types() below changes only the number of dyads
+        RgtEdgeCountPrior ec;
+        ec.kind = static_cast<int>(edge_prior[0]);
+        ec.aE = edge_prior[1];
+        ec.a = edge_prior[2];
+        ec.b = edge_prior[3];
+        eng.set_edge_count_prior(ec);
+    }
     if (vtype.size() > 0) {
         if (vtype.size() != N) Rcpp::stop("vtype must have one entry per vertex");
         eng.set_types(Rcpp::as<std::vector<int>>(vtype));
@@ -1168,10 +1195,11 @@ Rcpp::List cpp_uncertain_entropy(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist, bool sbm, bool density, double aE, double q_max,
-    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
+    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);
     double mS = eng.meas_entropy(density, aE);
     double sS = sbm ? eng.prior().entropy() : 0.0;
     auto pp = eng.p_posterior();
@@ -1192,10 +1220,11 @@ Rcpp::NumericVector cpp_uncertain_edge_probs(
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist,
     Rcpp::IntegerMatrix query_edges, double epsilon, double q_max,
-    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
+    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);
     int m = query_edges.nrow();
     Rcpp::NumericVector lprobs(m);
     for (int i = 0; i < m; ++i) {
@@ -1212,11 +1241,12 @@ Rcpp::NumericMatrix cpp_uncertain_edge_mult_probs(
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist,
     Rcpp::IntegerMatrix query_edges, int w_max, double epsilon, double q_max,
-    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
+    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue) {
     if (model != MODEL_LATENT_POISSON) Rcpp::stop("multiplicity probabilities need a latent Poisson state");
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);
     int m = query_edges.nrow();
     Rcpp::NumericMatrix out(m, w_max + 1);
     for (int i = 0; i < m; ++i) {
@@ -1235,10 +1265,11 @@ Rcpp::NumericVector cpp_uncertain_edge_dS(
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist,
     Rcpp::IntegerMatrix query_edges, Rcpp::IntegerVector dm_vec, double q_max,
-    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
+    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);
     int m = query_edges.nrow();
     Rcpp::NumericVector out(m);
     for (int i = 0; i < m; ++i) {
@@ -1255,10 +1286,11 @@ Rcpp::NumericVector cpp_uncertain_check_moves(
     double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq,
     Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w,
     Rcpp::List bs_list, bool dc, bool dist, int nmoves, double q_max,
-    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue) {
+    Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
+    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);
     Rng rng;
     Rcpp::NumericVector err(nmoves);
     double S = eng.total_entropy();
@@ -1323,10 +1355,11 @@ Rcpp::List cpp_uncertain_reconstruct(
     double pedges, double ph, double hstep, double c_prop, double d_prop,
     bool collect_partitions, double q_max,
     Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
-    double heat_bath = 0.0, double hb_epsilon = 1e-8) {
+    double heat_bath = 0.0, double hb_epsilon = 1e-8,
+    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
-        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, meas);
+        hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);
     Rng rng;
     double total_dS = 0.0;
     size_t nattempts = 0, nmoves = 0;

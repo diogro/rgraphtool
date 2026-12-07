@@ -1,4 +1,8 @@
-test_that("flat and nested layered SBM matches pinned graph-tool 3.9 values across all 16 configurations", {
+test_that("flat and nested layered SBM matches pinned graph-tool values across all 16 configurations", {
+  # Pinned to graph-tool 3.9, except the layer-membership term of the independent
+  # layers (lmemb), which follows the fix of graph-tool 4.2. The per-layer
+  # edge-count term keeps the 3.9 value (4.2 uses the collapsed count; see
+  # tools/reference/parity42/README.md).
   # 7 vertices (vertex 7 isolated), 3 layers, parallel edges within & across layers,
   # self-loops, and block 3 absent from layer 2
   edges <- rbind(
@@ -24,17 +28,17 @@ test_that("flat and nested layered SBM matches pinned graph-tool 3.9 values acro
          flat = 41.717814876268, nolm = 41.717814876268, nest = 45.854835001659,
          lv = c(23.524213418483, 9.692766521220, 12.637855061956)),
     list(dir = FALSE, indep = TRUE,  dc = TRUE,  dk = "distributed",
-         flat = 40.161850075907, nolm = 37.859264982913, nest = 41.303137927745,
-         lv = c(21.968248618123, 8.999619340661, 10.335269968962)),
+         flat = 49.785623725641, nolm = 37.859264982913, nest = 50.926911577479,
+         lv = c(31.592022267857, 8.999619340661, 10.335269968962)),
     list(dir = FALSE, indep = TRUE,  dc = TRUE,  dk = "uniform",
-         flat = 42.071392580792, nolm = 39.768807487798, nest = 43.212680432629,
-         lv = c(23.877791123007, 8.999619340661, 10.335269968962)),
+         flat = 51.695166230526, nolm = 39.768807487798, nest = 52.836454082363,
+         lv = c(33.501564772741, 8.999619340661, 10.335269968962)),
     list(dir = FALSE, indep = TRUE,  dc = FALSE, dk = "distributed",
-         flat = 39.102702670825, nolm = 36.800117577831, nest = 40.243990522662,
-         lv = c(20.909101213040, 8.999619340661, 10.335269968962)),
+         flat = 48.726476320559, nolm = 36.800117577831, nest = 49.867764172396,
+         lv = c(30.532874862774, 8.999619340661, 10.335269968962)),
     list(dir = FALSE, indep = TRUE,  dc = FALSE, dk = "uniform",
-         flat = 39.102702670825, nolm = 36.800117577831, nest = 40.243990522662,
-         lv = c(20.909101213040, 8.999619340661, 10.335269968962)),
+         flat = 48.726476320559, nolm = 36.800117577831, nest = 49.867764172396,
+         lv = c(30.532874862774, 8.999619340661, 10.335269968962)),
     list(dir = TRUE,  indep = FALSE, dc = TRUE,  dk = "distributed",
          flat = 51.272265537362, nolm = 51.272265537362, nest = 55.401647610257,
          lv = c(29.045674336345, 11.233211562168, 15.122761711744)),
@@ -48,17 +52,17 @@ test_that("flat and nested layered SBM matches pinned graph-tool 3.9 values acro
          flat = 49.909687702860, nolm = 49.909687702860, nest = 54.039069775754,
          lv = c(27.683096501843, 11.233211562168, 15.122761711744)),
     list(dir = TRUE,  indep = TRUE,  dc = TRUE,  dk = "distributed",
-         flat = 48.734114373055, nolm = 46.431529280061, nest = 49.174616991836,
-         lv = c(26.507523172039, 10.540064381608, 12.127029438190)),
+         flat = 58.357888022789, nolm = 46.431529280061, nest = 58.798390641570,
+         lv = c(36.131296821773, 10.540064381608, 12.127029438190)),
     list(dir = TRUE,  indep = TRUE,  dc = TRUE,  dk = "uniform",
-         flat = 47.871068155700, nolm = 45.568483062706, nest = 48.311570774481,
-         lv = c(25.644476954683, 10.540064381608, 12.127029438190)),
+         flat = 57.494841805434, nolm = 45.568483062706, nest = 57.935344424215,
+         lv = c(35.268250604417, 10.540064381608, 12.127029438190)),
     list(dir = TRUE,  indep = TRUE,  dc = FALSE, dk = "distributed",
-         flat = 47.294575497417, nolm = 44.991990404423, nest = 47.735078116197,
-         lv = c(25.067984296400, 10.540064381608, 12.127029438190)),
+         flat = 56.918349147151, nolm = 44.991990404423, nest = 57.358851765931,
+         lv = c(34.691757946134, 10.540064381608, 12.127029438190)),
     list(dir = TRUE,  indep = TRUE,  dc = FALSE, dk = "uniform",
-         flat = 47.294575497417, nolm = 44.991990404423, nest = 47.735078116197,
-         lv = c(25.067984296400, 10.540064381608, 12.127029438190))
+         flat = 56.918349147151, nolm = 44.991990404423, nest = 57.358851765931,
+         lv = c(34.691757946134, 10.540064381608, 12.127029438190))
   )
 
   g_u <- graph_add_edges(graph_create(7, directed = FALSE), edges,
