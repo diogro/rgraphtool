@@ -28,7 +28,7 @@
 
     <a class="navbar-brand me-2" href="index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -88,7 +88,7 @@
 <!-- badges: start -->
 
 <p><code>rgraphtool</code> is an R/C++ port of the Python <a href="https://graph-tool.skewed.de/" class="external-link">graph-tool</a> network analysis library by Tiago P. Peixoto. It uses <code>graph-tool</code>’s C++ adjacency structure (<code>boost::adj_list</code>) and ports its Bayesian network inference, reconstruction, layout, visualization and C++ extension interfaces to R. It does not need Python.</p>
-<p>Model description lengths, negative log-likelihoods and incremental MCMC updates are checked against a pinned <code>graph-tool</code> 3.9 build, to within <code>1e-11</code>.</p>
+<p>Model description lengths, negative log-likelihoods and incremental MCMC updates are checked against a pinned <code>graph-tool</code> 3.9 build, to within <code>1e-11</code>, and compared with <code>graph-tool</code> 4.2. The known differences are listed <a href="#differences-from-graph-tool-42">below</a>.</p>
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
@@ -316,6 +316,85 @@
 <h2 id="validation-against-graph-tool-39">Validation against graph-tool 3.9<a class="anchor" aria-label="anchor" href="#validation-against-graph-tool-39"></a>
 </h2>
 <p><code>tools/reference/</code> contains a pinned <code>pixi</code> environment with the conda-forge build of <code>graph-tool</code> 3.9 (<code>b24bc428e8426d0acb36b2d57bd61633335a3a26</code>) along with the scripts used to generate numerical reference fixtures for the test suite (1,500+ tests). Python is not needed to install, use or test <code>rgraphtool</code>.</p>
+</div>
+<div class="section level2">
+<h2 id="differences-from-graph-tool-42">Differences from graph-tool 4.2<a class="anchor" aria-label="anchor" href="#differences-from-graph-tool-42"></a>
+</h2>
+<p><code>rgraphtool</code> started as a port of <code>graph-tool</code> 3.9. Release 4.2 changed several description lengths. <code>tools/reference/parity42/</code> reruns the package’s reference cases under 4.2. On those cases the two packages return the same values, apart from the points below.</p>
+<p><strong>Corrections taken from 4.2.</strong> These values now follow 4.2 and no longer match 3.9:</p>
+<ul>
+<li>
+<em>Ranked SBM with distance-based orientation</em> (<code>ranked_block_state(distance = TRUE)</code>): the prior of the edge directions and of the group positions.</li>
+<li>
+<em>Overlapping SBM</em>: the term for parallel edges no longer depends on the group labels of the half-edges.</li>
+<li>
+<em>Independent layers</em> (<code>layered_block_state(independent = TRUE)</code> and the layered planted-partition state): the description length of the layers each vertex belongs to. The term is larger than in 3.9, so comparisons between independent layers and edge covariates (<code><a href="reference/compare_layered_models.html">compare_layered_models()</a></code>) shift towards edge covariates.</li>
+<li>
+<em>Nested weighted SBM with <code>"real-normal"</code> covariates</em>: the hyperprior is counted once, at the top level.</li>
+<li>
+<em>Poisson prior for the number of edges</em> (<code>density = TRUE</code> in the reconstruction states): the sign of the terms that depend on the number of edges was reversed.</li>
+</ul>
+<p><strong>Differences that remain.</strong></p>
+<table class="table">
+<colgroup>
+<col width="33%">
+<col width="33%">
+<col width="33%">
+</colgroup>
+<thead><tr>
+<th>Area</th>
+<th>graph-tool 4.2</th>
+<th>rgraphtool</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>Number of edges in the reconstruction states (measured, mixed, uncertain, latent multigraph, latent closure, dynamics)</td>
+<td>A prior is added by default (<code>edge_count_dl = "zipf"</code>, or <code>"uniform"</code> for simple graphs)</td>
+<td>No prior by default, as in 3.9. Reconstruction from dynamics keeps the geometric prior of 3.9. <code><a href="reference/set_edge_count_prior.html">set_edge_count_prior()</a></code> selects any of the 4.2 priors, or a beta-binomial prior on the connectance. For bipartite states it counts the pairs of vertices of different types, where graph-tool counts all pairs</td>
+</tr>
+<tr>
+<td>Entropy arguments <code>labeled_partition</code>, <code>bip_edges_dl</code>, and <code>edge_count_dl</code> outside the reconstruction states</td>
+<td>New in 4.x</td>
+<td>Not available. The bipartite states always use the prior that 4.2 calls <code>bip_edges_dl</code>
+</td>
+</tr>
+<tr>
+<td>Edge-count term of layered states</td>
+<td>Counted once, for the collapsed graph</td>
+<td>Counted once per layer, as in 3.9</td>
+</tr>
+<tr>
+<td>Layered states with edge covariates</td>
+<td>
+<code>LayeredWeightedBlockState</code> scores the covariates within each layer in both modes</td>
+<td>With <code>independent = TRUE</code> the covariate term equals that of 4.2. With <code>independent = FALSE</code> the covariates of a pair of groups are pooled over the layers, as in the weighted state of the collapsed graph, so that the two modes compare shared against layer-specific weights. The nested versions also differ</td>
+</tr>
+<tr>
+<td>Posterior probability of a partition under a partition mode</td>
+<td>
+<code>posterior_lprob()</code> relabels the partition first (<code>relabel = True</code>)</td>
+<td>
+<code><a href="reference/partition_mode_state.html">mode_lprob()</a></code> scores the labels as given, unless <code>align = TRUE</code>
+</td>
+</tr>
+<tr>
+<td>Modularity of directed graphs</td>
+<td>Undirected formula</td>
+<td>Directed formula</td>
+</tr>
+<tr>
+<td>Clustering coefficients</td>
+<td>Parallel edges count with their multiplicity. Directed local clustering counts ordered pairs</td>
+<td>Parallel edges count once. Directed local clustering is half the graph-tool value</td>
+</tr>
+<tr>
+<td>Closeness of a vertex that reaches no other</td>
+<td><code>NaN</code></td>
+<td><code>0</code></td>
+</tr>
+</tbody>
+</table>
+<p>The model extensions that have no <code>graph-tool</code> counterpart (<code><a href="reference/latent_poisson_block_state.html">latent_poisson_block_state()</a></code>, the block factor model and the pseudo-normal states) are not affected.</p>
 </div>
 <div class="section level2">
 <h2 id="attribution-and-license">Attribution and license<a class="anchor" aria-label="anchor" href="#attribution-and-license"></a>

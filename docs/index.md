@@ -9,7 +9,8 @@ It does not need Python.
 
 Model description lengths, negative log-likelihoods and incremental MCMC
 updates are checked against a pinned `graph-tool` 3.9 build, to within
-`1e-11`.
+`1e-11`, and compared with `graph-tool` 4.2. The known differences are
+listed [below](#differences-from-graph-tool-42).
 
 ## Installation
 
@@ -210,6 +211,50 @@ conda-forge build of `graph-tool` 3.9
 (`b24bc428e8426d0acb36b2d57bd61633335a3a26`) along with the scripts used
 to generate numerical reference fixtures for the test suite (1,500+
 tests). Python is not needed to install, use or test `rgraphtool`.
+
+## Differences from graph-tool 4.2
+
+`rgraphtool` started as a port of `graph-tool` 3.9. Release 4.2 changed
+several description lengths. `tools/reference/parity42/` reruns the
+package’s reference cases under 4.2. On those cases the two packages
+return the same values, apart from the points below.
+
+**Corrections taken from 4.2.** These values now follow 4.2 and no
+longer match 3.9:
+
+- *Ranked SBM with distance-based orientation*
+  (`ranked_block_state(distance = TRUE)`): the prior of the edge
+  directions and of the group positions.
+- *Overlapping SBM*: the term for parallel edges no longer depends on
+  the group labels of the half-edges.
+- *Independent layers* (`layered_block_state(independent = TRUE)` and
+  the layered planted-partition state): the description length of the
+  layers each vertex belongs to. The term is larger than in 3.9, so
+  comparisons between independent layers and edge covariates
+  ([`compare_layered_models()`](https://diogro.github.io/rgraphtool/reference/compare_layered_models.md))
+  shift towards edge covariates.
+- *Nested weighted SBM with `"real-normal"` covariates*: the hyperprior
+  is counted once, at the top level.
+- *Poisson prior for the number of edges* (`density = TRUE` in the
+  reconstruction states): the sign of the terms that depend on the
+  number of edges was reversed.
+
+**Differences that remain.**
+
+| Area | graph-tool 4.2 | rgraphtool |
+|----|----|----|
+| Number of edges in the reconstruction states (measured, mixed, uncertain, latent multigraph, latent closure, dynamics) | A prior is added by default (`edge_count_dl = "zipf"`, or `"uniform"` for simple graphs) | No prior by default, as in 3.9. Reconstruction from dynamics keeps the geometric prior of 3.9. [`set_edge_count_prior()`](https://diogro.github.io/rgraphtool/reference/set_edge_count_prior.md) selects any of the 4.2 priors, or a beta-binomial prior on the connectance. For bipartite states it counts the pairs of vertices of different types, where graph-tool counts all pairs |
+| Entropy arguments `labeled_partition`, `bip_edges_dl`, and `edge_count_dl` outside the reconstruction states | New in 4.x | Not available. The bipartite states always use the prior that 4.2 calls `bip_edges_dl` |
+| Edge-count term of layered states | Counted once, for the collapsed graph | Counted once per layer, as in 3.9 |
+| Layered states with edge covariates | `LayeredWeightedBlockState` scores the covariates within each layer in both modes | With `independent = TRUE` the covariate term equals that of 4.2. With `independent = FALSE` the covariates of a pair of groups are pooled over the layers, as in the weighted state of the collapsed graph, so that the two modes compare shared against layer-specific weights. The nested versions also differ |
+| Posterior probability of a partition under a partition mode | `posterior_lprob()` relabels the partition first (`relabel = True`) | [`mode_lprob()`](https://diogro.github.io/rgraphtool/reference/partition_mode_state.md) scores the labels as given, unless `align = TRUE` |
+| Modularity of directed graphs | Undirected formula | Directed formula |
+| Clustering coefficients | Parallel edges count with their multiplicity. Directed local clustering counts ordered pairs | Parallel edges count once. Directed local clustering is half the graph-tool value |
+| Closeness of a vertex that reaches no other | `NaN` | `0` |
+
+The model extensions that have no `graph-tool` counterpart
+([`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md),
+the block factor model and the pseudo-normal states) are not affected.
 
 ## Attribution and license
 

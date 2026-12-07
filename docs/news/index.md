@@ -1,5 +1,30 @@
 # Changelog
 
+## rgraphtool 0.8.1
+
+- Compared with graph-tool 4.2 (`tools/reference/parity42/`) and ported
+  its corrections. These description lengths change: the ranked SBM with
+  `distance = TRUE`, the parallel-edge term of the overlapping SBM, the
+  layer membership term of independent layers
+  ([`layered_block_state()`](https://diogro.github.io/rgraphtool/reference/layered_block_state.md)
+  and the layered planted-partition state), the hyperprior of nested
+  `"real-normal"` weighted states, and the Poisson edge-count prior
+  (`density = TRUE`) of the reconstruction states, whose sign was
+  reversed. The remaining differences are listed in the README
+  (“Differences from graph-tool 4.2”).
+- [`set_edge_count_prior()`](https://diogro.github.io/rgraphtool/reference/set_edge_count_prior.md):
+  a prior for the number of edges of the latent network of a
+  reconstruction state (measured, mixed, uncertain, LLR, latent
+  multigraph, latent Poisson and dynamics). The options are those of
+  graph-tool 4.2’s `edge_count_dl` (`"uniform"`, `"zipf"`, `"log-star"`,
+  `"poisson"`, `"geometric"`), checked against 4.2, and
+  `"beta-binomial"`, a Beta prior on the connectance. The prior enters
+  the description length, the edge probabilities and the samplers. The
+  defaults do not change: no prior, and the geometric one for dynamics.
+- [`label_biconnected_components()`](https://diogro.github.io/rgraphtool/reference/topology.md)
+  put parallel edges in separate components and reported one of them as
+  a bridge. Fixed.
+
 ## rgraphtool 0.8.0
 
 - [`latent_poisson_block_state()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)

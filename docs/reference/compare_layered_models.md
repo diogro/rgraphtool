@@ -157,8 +157,8 @@ graph_add_edges(g, edges)
 cmp <- compare_layered_models(g, layers = lay, nested = FALSE)
 cmp
 #> <layered SBM model comparison (flat, 2 layers, MAP)>
-#>               model B description_length  delta posterior_weight
-#>  independent_layers 1             36.415  0.000          1.0e+00
-#>     edge_covariates 2             54.368 17.953          1.6e-08
+#>               model B description_length delta posterior_weight
+#>  independent_layers 1             44.710 0.000         1.00e+00
+#>     edge_covariates 2             54.368 9.658         6.39e-05
 #> Best layered model: independent_layers
 ```

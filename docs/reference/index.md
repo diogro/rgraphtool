@@ -146,6 +146,8 @@
   [`print(`*`<rgraphtool_dyad_measurement>`*`)`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
   : Weighted latent networks: latent Poisson multigraphs with a
   measurement
+- [`set_edge_count_prior()`](https://diogro.github.io/rgraphtool/reference/set_edge_count_prior.md)
+  : Prior for the number of edges of a latent network
 - [`pseudo_ising_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
   [`ising_glauber_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
   [`pseudo_cising_block_state()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)

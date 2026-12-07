@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -130,10 +130,15 @@
 <p>Target: <code>Status: OK</code> (<code>0 errors</code>, <code>0 warnings</code>, <code>0 notes</code>).</p>
 </div>
 <div class="section level3">
+<h3 id="remove-compiled-objects">Remove compiled objects<a class="anchor" aria-label="anchor" href="#remove-compiled-objects"></a></h3>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="fu">make</span> clean   <span class="co"># deletes src/*.o, src/*.so and src/*.dll</span></span></code></pre></div>
+<p><code>R CMD INSTALL .</code>, <code><a href="https://devtools.r-lib.org/reference/load_all.html" class="external-link">devtools::load_all()</a></code> and the site build leave objects in <code>src/</code>. Run <code>make clean</code> before installing after a header changed, because stale objects can crash at run time.</p>
+</div>
+<div class="section level3">
 <h3 id="rebuild-the-pkgdown-site">Rebuild the <code>pkgdown</code> site<a class="anchor" aria-label="anchor" href="#rebuild-the-pkgdown-site"></a></h3>
-<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="ex">Rscript</span> pkgdown/build_site.R         <span class="co"># full rebuild into docs/</span></span>
-<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a><span class="ex">Rscript</span> pkgdown/build_site.R <span class="at">--lazy</span>  <span class="co"># incremental rebuild</span></span>
-<span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a><span class="ex">Rscript</span> <span class="at">-e</span> <span class="st">'pkgdown::check_pkgdown()'</span></span></code></pre></div>
+<div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a><span class="ex">Rscript</span> pkgdown/build_site.R         <span class="co"># full rebuild into docs/</span></span>
+<span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a><span class="ex">Rscript</span> pkgdown/build_site.R <span class="at">--lazy</span>  <span class="co"># incremental rebuild</span></span>
+<span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a><span class="ex">Rscript</span> <span class="at">-e</span> <span class="st">'pkgdown::check_pkgdown()'</span></span></code></pre></div>
 </div>
 </div>
 <div class="section level2">

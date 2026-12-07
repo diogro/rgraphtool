@@ -124,11 +124,11 @@ cmp_l_map <- compare_layered_models(
 print(cmp_l_map)
 #> <layered SBM model comparison (nested, 17 layers, MAP)>
 #>                   model B description_length   delta posterior_weight
-#>   independent_layers_dc 2            957.003   0.000         1.00e+00
-#>  independent_layers_ndc 3            968.332  11.328         1.20e-05
-#>     edge_covariates_ndc 7           1208.898 251.895        4.01e-110
-#>      edge_covariates_dc 4           1217.173 260.170        1.02e-113
-#> Best layered model: independent_layers_dc
+#>     edge_covariates_ndc 7           1208.898   0.000         1.00e+00
+#>      edge_covariates_dc 4           1217.173   8.275         2.55e-04
+#>   independent_layers_dc 2           1480.218 271.320        1.47e-118
+#>  independent_layers_ndc 3           1491.546 282.648        1.77e-123
+#> Best layered model: edge_covariates_ndc
 
 set.seed(42)
 cmp_l_post <- compare_layered_models(
@@ -144,12 +144,12 @@ cmp_l_post <- compare_layered_models(
 print(cmp_l_post)
 #> <layered SBM model comparison (nested, 17 layers, posterior/variational)>
 #>               model B description_length posterior_entropy neg_log_evidence
-#>  independent_layers 2            966.267            11.578          954.347
 #>     edge_covariates 4           1222.992            13.891         1205.811
-#>    delta posterior_weight
-#>    0.000         1.00e+00
-#>  251.464        6.17e-110
-#> Best layered model: independent_layers
+#>  independent_layers 2           1489.481            11.578         1477.561
+#>   delta posterior_weight
+#>    0.00         1.00e+00
+#>  271.75        9.56e-119
+#> Best layered model: edge_covariates
 
 best_l <- cmp_l_post$best_state
 old_par <- graphics::par(mfrow = c(1L, 2L), mar = c(9, 4, 3, 1))

@@ -202,9 +202,9 @@ lay <- c(rep("within", 20), rep("across", 3))
 graph_add_edges(g, edges)
 st <- minimize_layered_blockmodel_dl(g, layers = lay, independent = TRUE)
 st
-#> <layered block state: degree-corrected, 2 independent layers, B = 1, description length 48.3846 nats>
+#> <layered block state: degree-corrected, 2 independent layers, B = 1, description length 56.5508 nats>
 nst <- minimize_nested_layered_blockmodel_dl(g, layers = lay,
                                              independent = TRUE)
 nst
-#> <nested layered block state: degree-corrected, 2 independent layers, 2 levels (+3 single-group padding), B = 1-1, description length 48.3846 nats>
+#> <nested layered block state: degree-corrected, 2 independent layers, 2 levels (+3 single-group padding), B = 1-1, description length 56.5508 nats>
 ```

@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -213,11 +213,11 @@ layer is generated independently given the shared vertex partition).</p>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">cmp_l_map</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;layered SBM model comparison (nested, 17 layers, MAP)&gt;</span></span>
 <span><span class="co">#&gt;                   model B description_length   delta posterior_weight</span></span>
-<span><span class="co">#&gt;   independent_layers_dc 2            957.003   0.000         1.00e+00</span></span>
-<span><span class="co">#&gt;  independent_layers_ndc 3            968.332  11.328         1.20e-05</span></span>
-<span><span class="co">#&gt;     edge_covariates_ndc 7           1208.898 251.895        4.01e-110</span></span>
-<span><span class="co">#&gt;      edge_covariates_dc 4           1217.173 260.170        1.02e-113</span></span>
-<span><span class="co">#&gt; Best layered model: independent_layers_dc</span></span>
+<span><span class="co">#&gt;     edge_covariates_ndc 7           1208.898   0.000         1.00e+00</span></span>
+<span><span class="co">#&gt;      edge_covariates_dc 4           1217.173   8.275         2.55e-04</span></span>
+<span><span class="co">#&gt;   independent_layers_dc 2           1480.218 271.320        1.47e-118</span></span>
+<span><span class="co">#&gt;  independent_layers_ndc 3           1491.546 282.648        1.77e-123</span></span>
+<span><span class="co">#&gt; Best layered model: edge_covariates_ndc</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">42</span><span class="op">)</span></span>
 <span><span class="va">cmp_l_post</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/compare_layered_models.html">compare_layered_models</a></span><span class="op">(</span></span>
@@ -233,12 +233,12 @@ layer is generated independently given the shared vertex partition).</p>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">cmp_l_post</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;layered SBM model comparison (nested, 17 layers, posterior/variational)&gt;</span></span>
 <span><span class="co">#&gt;               model B description_length posterior_entropy neg_log_evidence</span></span>
-<span><span class="co">#&gt;  independent_layers 2            966.267            11.578          954.347</span></span>
 <span><span class="co">#&gt;     edge_covariates 4           1222.992            13.891         1205.811</span></span>
-<span><span class="co">#&gt;    delta posterior_weight</span></span>
-<span><span class="co">#&gt;    0.000         1.00e+00</span></span>
-<span><span class="co">#&gt;  251.464        6.17e-110</span></span>
-<span><span class="co">#&gt; Best layered model: independent_layers</span></span>
+<span><span class="co">#&gt;  independent_layers 2           1489.481            11.578         1477.561</span></span>
+<span><span class="co">#&gt;   delta posterior_weight</span></span>
+<span><span class="co">#&gt;    0.00         1.00e+00</span></span>
+<span><span class="co">#&gt;  271.75        9.56e-119</span></span>
+<span><span class="co">#&gt; Best layered model: edge_covariates</span></span>
 <span></span>
 <span><span class="va">best_l</span> <span class="op">&lt;-</span> <span class="va">cmp_l_post</span><span class="op">$</span><span class="va">best_state</span></span>
 <span><span class="va">old_par</span> <span class="op">&lt;-</span> <span class="fu">graphics</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/graphics/par.html" class="external-link">par</a></span><span class="op">(</span>mfrow <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1L</span>, <span class="fl">2L</span><span class="op">)</span>, mar <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">9</span>, <span class="fl">4</span>, <span class="fl">3</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span>

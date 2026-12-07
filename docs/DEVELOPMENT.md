@@ -81,6 +81,18 @@ mkdir -p /tmp/rgt_check && (
 
 Target: `Status: OK` (`0 errors`, `0 warnings`, `0 notes`).
 
+### Remove compiled objects
+
+``` bash
+make clean   # deletes src/*.o, src/*.so and src/*.dll
+```
+
+`R CMD INSTALL .`,
+[`devtools::load_all()`](https://devtools.r-lib.org/reference/load_all.html)
+and the site build leave objects in `src/`. Run `make clean` before
+installing after a header changed, because stale objects can crash at
+run time.
+
 ### Rebuild the `pkgdown` site
 
 ``` bash
