@@ -1,4 +1,4 @@
-# rgraphtool 0.8.0
+# rgraphtool 0.8.1
 
 * Compared with graph-tool 4.2 (`tools/reference/parity42/`) and ported its
   corrections. These description lengths change: the ranked SBM with
@@ -18,6 +18,9 @@
   and the geometric one for dynamics.
 * `label_biconnected_components()` put parallel edges in separate components
   and reported one of them as a bridge. Fixed.
+
+# rgraphtool 0.8.0
+
 * `latent_poisson_block_state()` and `dyad_measurement()`: weighted latent
   networks (roadmap milestone 15, steps a and b). A latent multigraph with
   integer multiplicities under the exact multigraph SBM prior is observed
