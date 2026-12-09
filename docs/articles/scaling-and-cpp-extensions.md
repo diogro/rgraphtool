@@ -65,13 +65,13 @@ cat(sprintf(
   t_flat_1t, nthr, t_flat_mt, t_flat_1t / max(t_flat_mt, 1e-6),
   partition_overlap(block_membership(st_mt), truth, norm = TRUE)
 ))
-#> Flat (1 thr): 0.240 s | Flat (4 thr): 0.092 s (2.61x) | overlap = 0.9992
+#> Flat (1 thr): 0.207 s | Flat (4 thr): 0.091 s (2.27x) | overlap = 0.9992
 cat(sprintf(
   "Nested simple_init (%d thr): %.3f s | B0 = %d | overlap = %.4f\n",
   nthr, t_nest_mt, max(nested_levels(nst_mt)[[1L]]),
   partition_overlap(nested_levels(nst_mt)[[1L]], truth, norm = TRUE)
 ))
-#> Nested simple_init (4 thr): 0.175 s | B0 = 25 | overlap = 0.9992
+#> Nested simple_init (4 thr): 0.169 s | B0 = 25 | overlap = 0.9992
 
 old_par <- graphics::par(mfrow = c(1L, 2L), mar = c(5, 4, 3, 1))
 graphics::barplot(

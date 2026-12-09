@@ -13,7 +13,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -64,6 +64,14 @@
       <small>Source: <a href="https://github.com/diogro/rgraphtool/blob/HEAD/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.9.0" id="rgraphtool-090">rgraphtool 0.9.0<a class="anchor" aria-label="anchor" href="#rgraphtool-090"></a></h2>
+<ul><li>
+<code><a href="../reference/knn_graph.html">knn_graph()</a></code> and <code><a href="../reference/knn_graph.html">knn_neighbors()</a></code>: exact k-nearest-neighbour search on the rows of a numeric matrix (Euclidean or cosine distance, multithreaded, ties broken by index), and the undirected union or mutual neighbour graph with the distances as edge property <code>"distance"</code>.</li>
+<li>
+<code><a href="../reference/bipartite_block_state.html">bipartite_graph()</a></code> reads a sparse <code>Matrix</code> from its nonzero entries instead of making it dense, so large count matrices fit in memory. <code>Matrix</code> is now in Suggests.</li>
+<li>Edge multiplicities in the bipartite SBM: <code>eweight</code> in <code><a href="../reference/bipartite_block_state.html">bipartite_block_state()</a></code>, <code><a href="../reference/bipartite_block_state.html">nested_bipartite_block_state()</a></code>, their minimizers and <code><a href="../reference/bipartite_block_state.html">compare_bipartite_models()</a></code> (an edge property name or a vector of non-negative integers). An edge of multiplicity <code>m</code> counts as <code>m</code> parallel edges, so description lengths, fits and MCMC equal those of the expanded multigraph, but the graph keeps one edge per nonzero entry. <code>bipartite_graph(weight_mode = "count")</code> stores counts as edge property <code>"count"</code>, which the minimizers use as <code>eweight</code>. On a simulated 1500 x 1000 count matrix (2.4 million UMIs) the graph has 3.2 times fewer edges and the nested fit is about 20% faster than with <code>weight_mode = "multigraph"</code>. <code><a href="../reference/bipartite_block_state.html">bipartite_edge_counts()</a></code> weights by multiplicity and no longer loops over edges in R. The integer lookup tables of the bipartite states are capped at 2^21 entries, beyond which they call <code><a href="https://rdrr.io/r/base/Special.html" class="external-link">lgamma()</a></code> and <code><a href="https://rdrr.io/r/base/Log.html" class="external-link">log()</a></code>.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.8.1" id="rgraphtool-081">rgraphtool 0.8.1<a class="anchor" aria-label="anchor" href="#rgraphtool-081"></a></h2>
 <ul><li>Compared with graph-tool 4.2 (<code>tools/reference/parity42/</code>) and ported its corrections. These description lengths change: the ranked SBM with <code>distance = TRUE</code>, the parallel-edge term of the overlapping SBM, the layer membership term of independent layers (<code><a href="../reference/layered_block_state.html">layered_block_state()</a></code> and the layered planted-partition state), the hyperprior of nested <code>"real-normal"</code> weighted states, and the Poisson edge-count prior (<code>density = TRUE</code>) of the reconstruction states, whose sign was reversed. The remaining differences are listed in the README (“Differences from graph-tool 4.2”).</li>

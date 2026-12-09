@@ -9,14 +9,14 @@ native multi-threaded C++23.
 ``` r
 fungus_tree_network()
 bipartite_graph(x, type = NULL, directed = FALSE, dim_labels = NULL,
-  weight_mode = c("auto", "binary", "multigraph", "weight"),
+  weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
   weight_name = "weight", covariates = NULL)
 is_bipartite(graph, type = NULL)
 as_incidence_matrix(graph, type = NULL, weight = NULL)
 bipartite_block_state(graph, type = NULL, blocks = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   edge_prior = c("bipartite", "unipartite"), weights = NULL, types = NULL,
-  params = NULL, microcanonical = FALSE, dim_labels = NULL)
+  params = NULL, microcanonical = FALSE, dim_labels = NULL, eweight = NULL)
 bipartite_description_length(state)
 minimize_bipartite_blockmodel_dl(graph, type = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
@@ -24,18 +24,20 @@ minimize_bipartite_blockmodel_dl(graph, type = NULL,
   params = NULL, microcanonical = FALSE, B_row_range = NULL, B_col_range = NULL,
   nruns = 1L, cores = NULL, refine = TRUE, control = list(), init_blocks = NULL,
   dim_labels = NULL,
-  weight_mode = c("auto", "binary", "multigraph", "weight"))
+  weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
+  eweight = NULL)
 nested_bipartite_block_state(graph, type = NULL, levels = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   edge_prior = c("bipartite", "unipartite"), weights = NULL, types = NULL,
-  params = NULL, microcanonical = FALSE, dim_labels = NULL)
+  params = NULL, microcanonical = FALSE, dim_labels = NULL, eweight = NULL)
 nested_bipartite_description_length(state)
 minimize_nested_bipartite_blockmodel_dl(graph, type = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   edge_prior = c("bipartite", "unipartite"), weights = NULL, types = NULL,
   params = NULL, microcanonical = FALSE, nruns = 1L, cores = NULL, control = list(),
   dim_labels = NULL,
-  weight_mode = c("auto", "binary", "multigraph", "weight"))
+  weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
+  eweight = NULL)
 bipartite_membership(state, level = 1L)
 bipartite_edge_counts(state, level = 1L)
 bipartite_block_matrix(state, level = 1L,
@@ -43,7 +45,7 @@ bipartite_block_matrix(state, level = 1L,
 compare_bipartite_models(graph, type = NULL, weights = NULL, types = NULL,
   params = NULL, microcanonical = FALSE,
   edge_prior = c("bipartite", "unipartite"), nested = TRUE, nruns = 3L,
-  dim_labels = NULL)
+  dim_labels = NULL, eweight = NULL)
 # S3 method for class 'rgraphtool_bipartite_block_state'
 print(x, ...)
 # S3 method for class 'rgraphtool_nested_bipartite_block_state'
@@ -57,8 +59,10 @@ print(x, ...)
 - x:
 
   For `bipartite_graph()`, a rectangular numeric/logical incidence
-  matrix (or sparse `Matrix`), an `rgraphtool_graph`, or an `igraph`
-  object with a `type` vertex attribute. For
+  matrix (or `Matrix` object), an `rgraphtool_graph`, or an `igraph`
+  object with a `type` vertex attribute. A sparse `Matrix` (for example
+  a `dgCMatrix` of counts) is read from its nonzero entries and never
+  made dense; duplicate entries of a triplet matrix are summed. For
   [`print()`](https://rdrr.io/r/base/print.html), a bipartite state or
   comparison object.
 
@@ -87,8 +91,13 @@ print(x, ...)
 
   How nonzero entries of an incidence matrix are encoded: `"binary"`
   (presence/absence), `"multigraph"` (non-negative integer parallel
-  edges), `"weight"` (single edges with numeric edge property
-  `weight_name`), or `"auto"`.
+  edges), `"count"` (one edge per nonzero entry with the non-negative
+  integer count as edge property `"count"`, used as `eweight` by the
+  minimizers), `"weight"` (single edges with numeric edge property
+  `weight_name`), or `"auto"` (`"binary"` for 0/1 entries,
+  `"multigraph"` for positive integers, otherwise `"weight"`). `"count"`
+  gives the same model as `"multigraph"` without materializing one edge
+  per unit of count.
 
 - weight_name:
 
@@ -147,6 +156,17 @@ print(x, ...)
 - microcanonical:
 
   Logical; whether to use microcanonical covariate priors.
+
+- eweight:
+
+  Optional edge multiplicities: the name of a numeric edge property or a
+  vector in
+  [`graph_edges()`](https://diogro.github.io/rgraphtool/reference/graph.md)
+  order, holding non-negative integers. An edge of multiplicity \\m\\
+  counts as \\m\\ parallel edges and one of multiplicity 0 as absent, so
+  description lengths and fits equal those of the expanded multigraph.
+  Cannot be combined with `weights`. With an incidence matrix and
+  `weight_mode = "count"`, defaults to the `"count"` property.
 
 - B_row_range, B_col_range:
 

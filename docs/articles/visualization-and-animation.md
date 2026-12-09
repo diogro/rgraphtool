@@ -44,7 +44,7 @@ print(anim)
 #>   vertices: 90 | frames: 61 (steps = 60)
 #>   rates: x = 0.002, r = 0.12, s = 0.02 | hide_recovered = TRUE | fear_state = TRUE
 #>   peak infected: 49 | total new infections: 113
-#>   mode: html -> /var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T//RtmpKprjMa/file161c97f7bf296.html
+#>   mode: html -> /var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T//Rtmp7EY2ka/file70677f1f83d2.html
 
 # Render an epidemic curve alongside a mid-outbreak snapshot
 peak_t <- which.max(anim$counts[, "I"])

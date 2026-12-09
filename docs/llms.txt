@@ -289,6 +289,9 @@ under the GNU Lesser General Public License, version 3 or later
   [`print(`*`<rgraphtool_graph>`*`)`](https://diogro.github.io/rgraphtool/reference/graph.md)
   [`transform_weights()`](https://diogro.github.io/rgraphtool/reference/graph.md)
   : Create, modify, and inspect a graph and its property maps
+- [`knn_neighbors()`](https://diogro.github.io/rgraphtool/reference/knn_graph.md)
+  [`knn_graph()`](https://diogro.github.io/rgraphtool/reference/knn_graph.md)
+  : Exact k-Nearest-Neighbour Graphs
 - [`read_gt()`](https://diogro.github.io/rgraphtool/reference/graph_io.md)
   [`write_gt()`](https://diogro.github.io/rgraphtool/reference/graph_io.md)
   [`graph_load()`](https://diogro.github.io/rgraphtool/reference/graph_io.md)
