@@ -1,4 +1,4 @@
-# rgraphtool (development version)
+# rgraphtool 0.9.0
 
 * `knn_graph()` and `knn_neighbors()`: exact k-nearest-neighbour search on the
   rows of a numeric matrix (Euclidean or cosine distance, multithreaded, ties
