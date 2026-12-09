@@ -1,3 +1,27 @@
+# rgraphtool (development version)
+
+* `knn_graph()` and `knn_neighbors()`: exact k-nearest-neighbour search on the
+  rows of a numeric matrix (Euclidean or cosine distance, multithreaded, ties
+  broken by index), and the undirected union or mutual neighbour graph with
+  the distances as edge property `"distance"`.
+* `bipartite_graph()` reads a sparse `Matrix` from its nonzero entries
+  instead of making it dense, so large count matrices fit in memory.
+  `Matrix` is now in Suggests.
+* Edge multiplicities in the bipartite SBM: `eweight` in
+  `bipartite_block_state()`, `nested_bipartite_block_state()`, their
+  minimizers and `compare_bipartite_models()` (an edge property name or a
+  vector of non-negative integers). An edge of multiplicity `m` counts as `m`
+  parallel edges, so description lengths, fits and MCMC equal those of the
+  expanded multigraph, but the graph keeps one edge per nonzero entry.
+  `bipartite_graph(weight_mode = "count")` stores counts as edge property
+  `"count"`, which the minimizers use as `eweight`. On a simulated
+  1500 x 1000 count matrix (2.4 million UMIs) the graph has 3.2 times fewer
+  edges and the nested fit is about 20% faster than with
+  `weight_mode = "multigraph"`. `bipartite_edge_counts()` weights by
+  multiplicity and no longer loops over edges in R. The integer lookup tables
+  of the bipartite states are capped at 2^21 entries, beyond which they call
+  `lgamma()` and `log()`.
+
 # rgraphtool 0.8.1
 
 * Compared with graph-tool 4.2 (`tools/reference/parity42/`) and ported its

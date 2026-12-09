@@ -55,6 +55,7 @@ reference:
 - title: Graphs and data
   contents:
   - graph_create
+  - knn_graph
   - read_gt
   - football_network
   - fungus_tree_network

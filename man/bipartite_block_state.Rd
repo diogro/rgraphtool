@@ -20,14 +20,14 @@
 \usage{
 fungus_tree_network()
 bipartite_graph(x, type = NULL, directed = FALSE, dim_labels = NULL,
-  weight_mode = c("auto", "binary", "multigraph", "weight"),
+  weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
   weight_name = "weight", covariates = NULL)
 is_bipartite(graph, type = NULL)
 as_incidence_matrix(graph, type = NULL, weight = NULL)
 bipartite_block_state(graph, type = NULL, blocks = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   edge_prior = c("bipartite", "unipartite"), weights = NULL, types = NULL,
-  params = NULL, microcanonical = FALSE, dim_labels = NULL)
+  params = NULL, microcanonical = FALSE, dim_labels = NULL, eweight = NULL)
 bipartite_description_length(state)
 minimize_bipartite_blockmodel_dl(graph, type = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
@@ -35,18 +35,20 @@ minimize_bipartite_blockmodel_dl(graph, type = NULL,
   params = NULL, microcanonical = FALSE, B_row_range = NULL, B_col_range = NULL,
   nruns = 1L, cores = NULL, refine = TRUE, control = list(), init_blocks = NULL,
   dim_labels = NULL,
-  weight_mode = c("auto", "binary", "multigraph", "weight"))
+  weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
+  eweight = NULL)
 nested_bipartite_block_state(graph, type = NULL, levels = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   edge_prior = c("bipartite", "unipartite"), weights = NULL, types = NULL,
-  params = NULL, microcanonical = FALSE, dim_labels = NULL)
+  params = NULL, microcanonical = FALSE, dim_labels = NULL, eweight = NULL)
 nested_bipartite_description_length(state)
 minimize_nested_bipartite_blockmodel_dl(graph, type = NULL,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   edge_prior = c("bipartite", "unipartite"), weights = NULL, types = NULL,
   params = NULL, microcanonical = FALSE, nruns = 1L, cores = NULL, control = list(),
   dim_labels = NULL,
-  weight_mode = c("auto", "binary", "multigraph", "weight"))
+  weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
+  eweight = NULL)
 bipartite_membership(state, level = 1L)
 bipartite_edge_counts(state, level = 1L)
 bipartite_block_matrix(state, level = 1L,
@@ -54,15 +56,18 @@ bipartite_block_matrix(state, level = 1L,
 compare_bipartite_models(graph, type = NULL, weights = NULL, types = NULL,
   params = NULL, microcanonical = FALSE,
   edge_prior = c("bipartite", "unipartite"), nested = TRUE, nruns = 3L,
-  dim_labels = NULL)
+  dim_labels = NULL, eweight = NULL)
 \method{print}{rgraphtool_bipartite_block_state}(x, ...)
 \method{print}{rgraphtool_nested_bipartite_block_state}(x, ...)
 \method{print}{rgraphtool_bipartite_model_comparison}(x, ...)
 }
 \arguments{
   \item{x}{For \code{bipartite_graph()}, a rectangular numeric/logical incidence
-  matrix (or sparse \code{Matrix}), an \code{rgraphtool_graph}, or an
-  \code{igraph} object with a \code{type} vertex attribute. For \code{print()},
+  matrix (or \code{Matrix} object), an \code{rgraphtool_graph}, or an
+  \code{igraph} object with a \code{type} vertex attribute. A sparse
+  \code{Matrix} (for example a \code{dgCMatrix} of counts) is read from its
+  nonzero entries and never made dense; duplicate entries of a triplet matrix
+  are summed. For \code{print()},
   a bipartite state or comparison object.}
   \item{graph}{An \code{rgraphtool_graph}, rectangular incidence matrix, or
   \code{igraph} object.}
@@ -75,8 +80,13 @@ compare_bipartite_models(graph, type = NULL, weights = NULL, types = NULL,
   vertex modes (e.g., \code{c("plant", "pollinator")}).}
   \item{weight_mode}{How nonzero entries of an incidence matrix are encoded:
   \code{"binary"} (presence/absence), \code{"multigraph"} (non-negative integer
-  parallel edges), \code{"weight"} (single edges with numeric edge property
-  \code{weight_name}), or \code{"auto"}.}
+  parallel edges), \code{"count"} (one edge per nonzero entry with the
+  non-negative integer count as edge property \code{"count"}, used as
+  \code{eweight} by the minimizers), \code{"weight"} (single edges with numeric
+  edge property \code{weight_name}), or \code{"auto"} (\code{"binary"} for 0/1
+  entries, \code{"multigraph"} for positive integers, otherwise
+  \code{"weight"}). \code{"count"} gives the same model as
+  \code{"multigraph"} without materializing one edge per unit of count.}
   \item{weight_name}{Edge property name used when \code{weight_mode = "weight"}.}
   \item{covariates}{Optional named list of matrices with \code{dim(x)} to attach
   as additional edge properties.}
@@ -101,6 +111,13 @@ compare_bipartite_models(graph, type = NULL, weights = NULL, types = NULL,
   \code{"discrete-binomial"}).}
   \item{params}{Optional list of conjugate hyperparameter lists.}
   \item{microcanonical}{Logical; whether to use microcanonical covariate priors.}
+  \item{eweight}{Optional edge multiplicities: the name of a numeric edge
+  property or a vector in \code{graph_edges()} order, holding non-negative
+  integers. An edge of multiplicity \eqn{m} counts as \eqn{m} parallel
+  edges and one of multiplicity 0 as absent, so description lengths and fits
+  equal those of the expanded multigraph. Cannot be combined with
+  \code{weights}. With an incidence matrix and \code{weight_mode = "count"},
+  defaults to the \code{"count"} property.}
   \item{B_row_range, B_col_range}{Optional length-2 integer bounds
   \code{c(min, max)} on the number of row and column blocks.}
   \item{nruns}{Number of independent restarts; keeps the lowest description

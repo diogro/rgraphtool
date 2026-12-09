@@ -121,10 +121,11 @@ run_native_mcmc <- function(state, mcmc_opts, eq_opts) {
                               state$degree_corrected, dist,
                               identical(state$edge_prior, "bipartite"),
                               state$weights, state$types, state$cpp_params,
+                              state_eweight(state),
                               mcmc_opts, eq_opts, q_cache_max())
     wspec <- list(W = state$weights, types = state$types,
                   params = state$params, cpp_params = state$cpp_params,
-                  weighted = state$weighted)
+                  weighted = state$weighted, eweight = state_eweight(state))
     new_state <- new_bipartite_state(state$graph, state$type, res$blocks,
                                      state$degree_corrected, state$degree_prior,
                                      state$edge_prior, wspec, state$dim_labels,

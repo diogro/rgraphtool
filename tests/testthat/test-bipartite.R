@@ -145,7 +145,7 @@ test_that("incremental move_delta matches full entropy recomputation to < 1e-12"
         for (bp_prior in c(TRUE, FALSE)) {
           diffs <- rgraphtool:::cpp_bipartite_check_moves(
             g$pointer, type, init_b, dc, dist, bp_prior,
-            matrix(0, 0, 0), character(0), list(), 100L, 1000
+            matrix(0, 0, 0), character(0), list(), numeric(0), 100L, 1000
           )
           expect_lt(max(abs(diffs)), 1e-12)
         }
@@ -156,13 +156,13 @@ test_that("incremental move_delta matches full entropy recomputation to < 1e-12"
     W <- matrix(graph_edge_property(g, "w"), ncol = 1L)
     diffs_exp <- rgraphtool:::cpp_bipartite_check_moves(
       g$pointer, type, init_b, TRUE, TRUE, TRUE,
-      W, "real-exponential", list(c(NaN, NaN)), 100L, 1000
+      W, "real-exponential", list(c(NaN, NaN)), numeric(0), 100L, 1000
     )
     expect_lt(max(abs(diffs_exp)), 1e-12)
 
     diffs_norm <- rgraphtool:::cpp_bipartite_check_moves(
       g$pointer, type, init_b, TRUE, TRUE, TRUE,
-      W, "real-normal", list(c(mean(w), 1, mean((w - mean(w))^2), 3)), 100L, 1000
+      W, "real-normal", list(c(mean(w), 1, mean((w - mean(w))^2), 3)), numeric(0), 100L, 1000
     )
     expect_lt(max(abs(diffs_norm)), 1e-12)
   }
@@ -270,4 +270,53 @@ test_that("bundled fungus_tree_network loads offline and fits bipartite SBM", {
   fit <- minimize_bipartite_blockmodel_dl(ft$fungus_tree, dim_labels = c("fungus", "tree"))
   expect_s3_class(fit, "rgraphtool_bipartite_block_state")
   expect_true(all(fit$B >= 2L))
+})
+
+test_that("bipartite_graph reads sparse matrices like dense ones, without densifying", {
+  skip_if_not_installed("Matrix")
+  set.seed(21)
+  dense <- matrix(rpois(12 * 9, 0.6), 12, 9,
+                  dimnames = list(cells = paste0("c", 1:12), genes = paste0("g", 1:9)))
+  sp <- Matrix::Matrix(dense, sparse = TRUE)
+  expect_true(inherits(sp, "sparseMatrix"))
+  same_graph <- function(a, b) {
+    expect_identical(graph_edges(a), graph_edges(b))
+    expect_identical(graph_vertex_properties(a), graph_vertex_properties(b))
+    for (p in graph_vertex_properties(a)) {
+      expect_identical(graph_vertex_property(a, p), graph_vertex_property(b, p))
+    }
+    expect_identical(graph_graph_property(a, "dim_labels"),
+                     graph_graph_property(b, "dim_labels"))
+    for (p in graph_edge_properties(a)) {
+      expect_identical(graph_edge_property(a, p), graph_edge_property(b, p))
+    }
+  }
+  for (mode in c("auto", "binary", "multigraph", "weight")) {
+    same_graph(bipartite_graph(dense, weight_mode = mode),
+               bipartite_graph(sp, weight_mode = mode))
+  }
+  expect_identical(graph_graph_property(bipartite_graph(sp), "dim_labels"),
+                   c("cells", "genes"))
+
+  # Triplet form with duplicated entries (summed) and an explicit zero.
+  tr <- Matrix::sparseMatrix(i = c(1, 1, 2, 3), j = c(2, 2, 1, 3), x = c(1, 2, 0, 4),
+                             dims = c(3, 3), repr = "T")
+  ref <- matrix(0, 3, 3)
+  ref[1, 2] <- 3
+  ref[3, 3] <- 4
+  same_graph(bipartite_graph(ref, weight_mode = "weight"),
+             bipartite_graph(tr, weight_mode = "weight"))
+
+  # Pattern matrices are binary.
+  pat <- Matrix::sparseMatrix(i = c(1, 2), j = c(1, 3), dims = c(2, 3))
+  g <- bipartite_graph(pat)
+  expect_identical(unname(as.matrix(graph_edges(g)[, 1:2])),
+                   matrix(c(1L, 2L, 3L, 5L), 2), ignore_attr = TRUE)
+
+  # Too large to be made dense (8e10 cells).
+  big <- Matrix::sparseMatrix(i = c(5, 200000), j = c(7, 400000), x = c(2, 3),
+                              dims = c(200000, 400000))
+  gb <- bipartite_graph(big, weight_mode = "weight")
+  expect_equal(graph_num_vertices(gb), 600000)
+  expect_equal(graph_edge_property(gb, "weight"), c(2, 3))
 })

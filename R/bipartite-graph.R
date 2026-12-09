@@ -60,7 +60,7 @@ get_dim_labels <- function(graph, dim_labels = NULL) {
 #' @export
 bipartite_graph <- function(x, type = NULL, directed = FALSE,
                             dim_labels = NULL,
-                            weight_mode = c("auto", "binary", "multigraph", "weight"),
+                            weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
                             weight_name = "weight",
                             covariates = NULL) {
   weight_mode <- match.arg(weight_mode)
@@ -88,24 +88,53 @@ bipartite_graph <- function(x, type = NULL, directed = FALSE,
     return(x)
   }
 
-  # Case 3: dense or sparse rectangular incidence matrix
-  if (inherits(x, "Matrix")) {
-    x <- as.matrix(x)
+  # Case 3: dense or sparse rectangular incidence matrix. Sparse matrices are
+  # read from their nonzero entries and never made dense.
+  if (inherits(x, "sparseMatrix")) {
+    if (!requireNamespace("Matrix", quietly = TRUE)) {
+      stop("package 'Matrix' is needed to read a sparse matrix", call. = FALSE)
+    }
+    trip <- Matrix::mat2triplet(x, uniqT = TRUE)
+    tvals <- if (is.null(trip$x)) rep(1, length(trip$i)) else as.numeric(trip$x)
+    if (anyNA(tvals)) {
+      stop("incidence matrix x must not contain NA values", call. = FALSE)
+    }
+    nzt <- tvals != 0
+    idx <- cbind(as.integer(trip$i[nzt]), as.integer(trip$j[nzt]))
+    wvals <- tvals[nzt]
+    n1 <- nrow(x)
+    n2 <- ncol(x)
+    dnames <- dimnames(x)
+  } else {
+    if (inherits(x, "Matrix")) {
+      x <- as.matrix(x)
+    }
+    if (!is.matrix(x) || (!is.numeric(x) && !is.logical(x))) {
+      stop("x must be a rectangular numeric/logical matrix, rgraphtool_graph, or igraph object",
+           call. = FALSE)
+    }
+    if (anyNA(x)) {
+      stop("incidence matrix x must not contain NA values", call. = FALSE)
+    }
+    n1 <- nrow(x)
+    n2 <- ncol(x)
+    dnames <- dimnames(x)
+    vals_num <- if (is.logical(x)) {
+      matrix(as.numeric(x), nrow = n1, ncol = n2)
+    } else {
+      x
+    }
+    idx <- which(vals_num != 0, arr.ind = TRUE)
+    wvals <- vals_num[idx]
   }
-  if (!is.matrix(x) || (!is.numeric(x) && !is.logical(x))) {
-    stop("x must be a rectangular numeric/logical matrix, rgraphtool_graph, or igraph object",
-         call. = FALSE)
-  }
-  if (anyNA(x)) {
-    stop("incidence matrix x must not contain NA values", call. = FALSE)
-  }
-
-  n1 <- nrow(x)
-  n2 <- ncol(x)
+  # Sort by row then col for deterministic edge ordering
+  ord <- order(idx[, 1L], idx[, 2L])
+  idx <- idx[ord, , drop = FALSE]
+  wvals <- wvals[ord]
   n <- n1 + n2
 
   if (is.null(dim_labels)) {
-    dn <- names(dimnames(x))
+    dn <- names(dnames)
     if (!is.null(dn) && length(dn) == 2L && all(!is.na(dn) & nzchar(dn))) {
       dim_labels <- unname(dn)
     } else {
@@ -119,17 +148,10 @@ bipartite_graph <- function(x, type = NULL, directed = FALSE,
     dim_labels <- unname(dim_labels)
   }
 
-  vals_num <- if (is.logical(x)) {
-    matrix(as.numeric(x), nrow = n1, ncol = n2)
-  } else {
-    x
-  }
-
   if (weight_mode == "auto") {
-    nz <- vals_num[vals_num != 0]
-    if (!length(nz) || all(nz == 1)) {
+    if (!length(wvals) || all(wvals == 1)) {
       weight_mode <- "binary"
-    } else if (all(nz > 0 & nz == floor(nz) & is.finite(nz))) {
+    } else if (all(wvals > 0 & wvals == floor(wvals) & is.finite(wvals))) {
       weight_mode <- "multigraph"
     } else {
       weight_mode <- "weight"
@@ -140,24 +162,26 @@ bipartite_graph <- function(x, type = NULL, directed = FALSE,
   graph_set_vertex_property(g, "type", c(rep(FALSE, n1), rep(TRUE, n2)))
   graph_set_graph_property(g, "dim_labels", dim_labels)
 
-  rn <- rownames(x)
-  cn <- colnames(x)
+  rn <- dnames[[1L]]
+  cn <- dnames[[2L]]
   if (!is.null(rn) || !is.null(cn)) {
     if (is.null(rn)) rn <- paste0(dim_labels[1L], "_", seq_len(n1))
     if (is.null(cn)) cn <- paste0(dim_labels[2L], "_", seq_len(n2))
     graph_set_vertex_property(g, "name", c(as.character(rn), as.character(cn)))
   }
 
-  idx <- which(vals_num != 0, arr.ind = TRUE)
   if (nrow(idx) > 0L) {
-    # Sort by row then col for deterministic edge ordering
-    ord <- order(idx[, 1L], idx[, 2L])
-    idx <- idx[ord, , drop = FALSE]
-    wvals <- vals_num[idx]
 
     if (weight_mode == "binary") {
       edges <- cbind(as.integer(idx[, 1L]), as.integer(n1 + idx[, 2L]))
       props <- NULL
+    } else if (weight_mode == "count") {
+      if (any(wvals < 0 | wvals != floor(wvals) | !is.finite(wvals))) {
+        stop("weight_mode = 'count' requires non-negative integer counts",
+             call. = FALSE)
+      }
+      edges <- cbind(as.integer(idx[, 1L]), as.integer(n1 + idx[, 2L]))
+      props <- list(count = as.numeric(wvals))
     } else if (weight_mode == "multigraph") {
       if (any(wvals < 0 | wvals != floor(wvals) | !is.finite(wvals))) {
         stop("weight_mode = 'multigraph' requires non-negative integer counts",
@@ -179,9 +203,9 @@ bipartite_graph <- function(x, type = NULL, directed = FALSE,
           any(!nzchar(names(covariates)))) {
         stop("covariates must be a named list of matrices with dim(x)", call. = FALSE)
       }
-      if (weight_mode == "multigraph") {
-        stop("covariates cannot be combined with weight_mode = 'multigraph'; use weight_mode = 'weight' or 'binary'",
-             call. = FALSE)
+      if (weight_mode %in% c("multigraph", "count")) {
+        stop(sprintf("covariates cannot be combined with weight_mode = '%s'; use weight_mode = 'weight' or 'binary'",
+                     weight_mode), call. = FALSE)
       }
       if (is.null(props)) props <- list()
       for (nm in names(covariates)) {

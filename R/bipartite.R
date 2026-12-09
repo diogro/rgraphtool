@@ -39,6 +39,34 @@ resolve_bipartite_weights <- function(graph, weights = NULL, types = NULL,
   )
 }
 
+# Edge multiplicities: NULL, the name of a numeric edge property, or a vector
+# in graph_edges() order. Returns numeric(0) for unit multiplicities.
+resolve_bipartite_eweight <- function(graph, eweight = NULL, weights = NULL) {
+  if (is.null(eweight)) return(numeric(0))
+  if (!is.null(weights)) {
+    stop("eweight cannot be combined with edge covariates (weights)", call. = FALSE)
+  }
+  if (is.character(eweight) && length(eweight) == 1L) {
+    if (!(eweight %in% graph_edge_properties(graph))) {
+      stop(sprintf("edge property '%s' does not exist on graph", eweight), call. = FALSE)
+    }
+    eweight <- graph_edge_property(graph, eweight)
+  }
+  if (!is.numeric(eweight) || length(eweight) != graph_num_edges(graph)) {
+    stop("eweight must be an edge property name or a numeric vector with one value per edge",
+         call. = FALSE)
+  }
+  if (anyNA(eweight) || any(!is.finite(eweight)) || any(eweight < 0) ||
+      any(eweight != floor(eweight))) {
+    stop("eweight must hold non-negative integers", call. = FALSE)
+  }
+  as.numeric(eweight)
+}
+
+state_eweight <- function(state) {
+  if (is.null(state$eweight)) numeric(0) else state$eweight
+}
+
 canonicalize_bipartite_blocks <- function(blocks, type) {
   n <- length(type)
   if (is.null(blocks)) {
@@ -85,6 +113,7 @@ new_bipartite_state <- function(graph, type, blocks, degree_corrected,
     params = wspec$params,
     cpp_params = wspec$cpp_params,
     weighted = isTRUE(wspec$weighted),
+    eweight = if (length(wspec$eweight)) wspec$eweight else NULL,
     num_vertices = as.integer(graph_num_vertices(graph)),
     num_edges = as.integer(graph_num_edges(graph)),
     B = B_vec,
@@ -111,7 +140,8 @@ bipartite_block_state <- function(graph, type = NULL, blocks = NULL,
                                   degree_prior = c("distributed", "uniform"),
                                   edge_prior = c("bipartite", "unipartite"),
                                   weights = NULL, types = NULL, params = NULL,
-                                  microcanonical = FALSE, dim_labels = NULL) {
+                                  microcanonical = FALSE, dim_labels = NULL,
+                                  eweight = NULL) {
   degree_prior <- match.arg(degree_prior)
   edge_prior <- match.arg(edge_prior)
   if (!is.logical(degree_corrected) || length(degree_corrected) != 1L || is.na(degree_corrected)) {
@@ -121,6 +151,7 @@ bipartite_block_state <- function(graph, type = NULL, blocks = NULL,
   b <- canonicalize_bipartite_blocks(blocks, inp$type)
   wspec <- resolve_bipartite_weights(inp$graph, weights = weights, types = types,
                                      params = params, microcanonical = microcanonical)
+  wspec$eweight <- resolve_bipartite_eweight(inp$graph, eweight, weights)
   new_bipartite_state(inp$graph, inp$type, b, degree_corrected, degree_prior,
                       edge_prior, wspec, inp$dim_labels)
 }
@@ -142,6 +173,7 @@ bipartite_description_length <- function(state) {
     state$weights,
     state$types,
     state$cpp_params,
+    state_eweight(state),
     q_cache_max()
   )
 }
@@ -159,7 +191,8 @@ minimize_bipartite_blockmodel_dl <- function(graph, type = NULL,
                                              control = list(),
                                              init_blocks = NULL,
                                              dim_labels = NULL,
-                                             weight_mode = c("auto", "binary", "multigraph", "weight")) {
+                                             weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
+                                             eweight = NULL) {
   degree_prior <- match.arg(degree_prior)
   edge_prior <- match.arg(edge_prior)
   weight_mode <- match.arg(weight_mode)
@@ -174,12 +207,17 @@ minimize_bipartite_blockmodel_dl <- function(graph, type = NULL,
   is_mat <- is.matrix(graph) || inherits(graph, "Matrix")
   inp <- resolve_bipartite_input(graph, type = type, dim_labels = dim_labels,
                                  weight_mode = weight_mode)
-  if (is_mat && is.null(weights) && "weight" %in% graph_edge_properties(inp$graph)) {
+  if (is_mat && weight_mode == "count" && is.null(eweight)) {
+    eweight <- "count"
+  }
+  if (is_mat && is.null(weights) && is.null(eweight) &&
+      "weight" %in% graph_edge_properties(inp$graph)) {
     weights <- "weight"
     if (is.null(types)) types <- "real-normal"
   }
   wspec <- resolve_bipartite_weights(inp$graph, weights = weights, types = types,
                                      params = params, microcanonical = microcanonical)
+  wspec$eweight <- resolve_bipartite_eweight(inp$graph, eweight, weights)
 
   n0 <- sum(inp$type == 0L)
   n1 <- sum(inp$type == 1L)
@@ -208,6 +246,7 @@ minimize_bipartite_blockmodel_dl <- function(graph, type = NULL,
       wspec$W,
       wspec$types,
       wspec$cpp_params,
+      wspec$eweight,
       r0[1L], r0[2L],
       r1[1L], r1[2L],
       r_shrink,
@@ -254,6 +293,7 @@ new_nested_bipartite_state <- function(graph, type, levels, level_entropies,
     params = wspec$params,
     cpp_params = wspec$cpp_params,
     weighted = isTRUE(wspec$weighted),
+    eweight = if (length(wspec$eweight)) wspec$eweight else NULL,
     level_entropies = as.numeric(level_entropies),
     description_length = sum(level_entropies),
     num_vertices = as.integer(graph_num_vertices(graph)),
@@ -281,12 +321,14 @@ nested_bipartite_block_state <- function(graph, type = NULL, levels = NULL,
                                          degree_prior = c("distributed", "uniform"),
                                          edge_prior = c("bipartite", "unipartite"),
                                          weights = NULL, types = NULL, params = NULL,
-                                         microcanonical = FALSE, dim_labels = NULL) {
+                                         microcanonical = FALSE, dim_labels = NULL,
+                                         eweight = NULL) {
   degree_prior <- match.arg(degree_prior)
   edge_prior <- match.arg(edge_prior)
   inp <- resolve_bipartite_input(graph, type = type, dim_labels = dim_labels)
   wspec <- resolve_bipartite_weights(inp$graph, weights = weights, types = types,
                                      params = params, microcanonical = microcanonical)
+  wspec$eweight <- resolve_bipartite_eweight(inp$graph, eweight, weights)
   if (is.null(levels)) {
     levels <- list(canonicalize_bipartite_blocks(NULL, inp$type))
   } else {
@@ -305,6 +347,7 @@ nested_bipartite_block_state <- function(graph, type = NULL, levels = NULL,
     wspec$W,
     wspec$types,
     wspec$cpp_params,
+    wspec$eweight,
     q_cache_max()
   )
   new_nested_bipartite_state(inp$graph, inp$type, levels, lev_S,
@@ -326,6 +369,7 @@ nested_bipartite_description_length <- function(state) {
     state$weights,
     state$types,
     state$cpp_params,
+    state_eweight(state),
     q_cache_max()
   ))
 }
@@ -341,7 +385,8 @@ minimize_nested_bipartite_blockmodel_dl <- function(graph, type = NULL,
                                                     nruns = 1L, cores = NULL,
                                                     control = list(),
                                                     dim_labels = NULL,
-                                                    weight_mode = c("auto", "binary", "multigraph", "weight")) {
+                                                    weight_mode = c("auto", "binary", "multigraph", "weight", "count"),
+                                                    eweight = NULL) {
   degree_prior <- match.arg(degree_prior)
   edge_prior <- match.arg(edge_prior)
   weight_mode <- match.arg(weight_mode)
@@ -351,12 +396,17 @@ minimize_nested_bipartite_blockmodel_dl <- function(graph, type = NULL,
   is_mat <- is.matrix(graph) || inherits(graph, "Matrix")
   inp <- resolve_bipartite_input(graph, type = type, dim_labels = dim_labels,
                                  weight_mode = weight_mode)
-  if (is_mat && is.null(weights) && "weight" %in% graph_edge_properties(inp$graph)) {
+  if (is_mat && weight_mode == "count" && is.null(eweight)) {
+    eweight <- "count"
+  }
+  if (is_mat && is.null(weights) && is.null(eweight) &&
+      "weight" %in% graph_edge_properties(inp$graph)) {
     weights <- "weight"
     if (is.null(types)) types <- "real-normal"
   }
   wspec <- resolve_bipartite_weights(inp$graph, weights = weights, types = types,
                                      params = params, microcanonical = microcanonical)
+  wspec$eweight <- resolve_bipartite_eweight(inp$graph, eweight, weights)
 
   r_shrink <- if (!is.null(control$r)) as.numeric(control$r) else 2.0
   n_cand <- if (!is.null(control$n_cand)) as.integer(control$n_cand) else 12L
@@ -372,6 +422,7 @@ minimize_nested_bipartite_blockmodel_dl <- function(graph, type = NULL,
       wspec$W,
       wspec$types,
       wspec$cpp_params,
+      wspec$eweight,
       r_shrink,
       n_cand,
       q_cache_max()
@@ -445,18 +496,17 @@ bipartite_edge_counts <- function(state, level = 1L) {
 
   el <- graph_edges(state$graph)
   if (nrow(el) > 0L) {
-    for (i in seq_len(nrow(el))) {
-      u <- el[i, 1L]
-      v <- el[i, 2L]
-      if (state$type[u] == 0L) {
-        r <- b_row[row_pos[u]]
-        s <- b_col[col_pos[v]]
-      } else {
-        r <- b_row[row_pos[v]]
-        s <- b_col[col_pos[u]]
-      }
-      mat[r, s] <- mat[r, s] + 1
-    }
+    u <- el[, 1L]
+    v <- el[, 2L]
+    u_row <- state$type[u] == 0L
+    ru <- ifelse(u_row, u, v)
+    cv <- ifelse(u_row, v, u)
+    r <- b_row[row_pos[ru]]
+    s <- b_col[col_pos[cv]]
+    m <- if (is.null(state$eweight)) rep(1, length(r)) else state$eweight
+    agg <- rowsum(as.numeric(m), (s - 1L) * B0 + r, reorder = FALSE)
+    cell <- as.integer(rownames(agg))
+    mat[cell] <- mat[cell] + agg[, 1L]
   }
   dl <- state$dim_labels
   dimnames(mat) <- stats::setNames(
@@ -526,7 +576,7 @@ compare_bipartite_models <- function(graph, type = NULL,
                                      microcanonical = FALSE,
                                      edge_prior = c("bipartite", "unipartite"),
                                      nested = TRUE, nruns = 3L,
-                                     dim_labels = NULL) {
+                                     dim_labels = NULL, eweight = NULL) {
   edge_prior <- match.arg(edge_prior)
   inp <- resolve_bipartite_input(graph, type = type, dim_labels = dim_labels)
 
@@ -549,23 +599,23 @@ compare_bipartite_models <- function(graph, type = NULL,
   add_model("flat_dc", minimize_bipartite_blockmodel_dl(
     inp$graph, type = inp$type, degree_corrected = TRUE, edge_prior = edge_prior,
     weights = weights, types = types, params = params, microcanonical = microcanonical,
-    nruns = nruns, dim_labels = inp$dim_labels
+    nruns = nruns, dim_labels = inp$dim_labels, eweight = eweight
   ))
   add_model("flat_ndc", minimize_bipartite_blockmodel_dl(
     inp$graph, type = inp$type, degree_corrected = FALSE, edge_prior = edge_prior,
     weights = weights, types = types, params = params, microcanonical = microcanonical,
-    nruns = nruns, dim_labels = inp$dim_labels
+    nruns = nruns, dim_labels = inp$dim_labels, eweight = eweight
   ))
   if (isTRUE(nested)) {
     add_model("nested_dc", minimize_nested_bipartite_blockmodel_dl(
       inp$graph, type = inp$type, degree_corrected = TRUE, edge_prior = edge_prior,
       weights = weights, types = types, params = params, microcanonical = microcanonical,
-      nruns = nruns, dim_labels = inp$dim_labels
+      nruns = nruns, dim_labels = inp$dim_labels, eweight = eweight
     ))
     add_model("nested_ndc", minimize_nested_bipartite_blockmodel_dl(
       inp$graph, type = inp$type, degree_corrected = FALSE, edge_prior = edge_prior,
       weights = weights, types = types, params = params, microcanonical = microcanonical,
-      nruns = nruns, dim_labels = inp$dim_labels
+      nruns = nruns, dim_labels = inp$dim_labels, eweight = eweight
     ))
   }
 

@@ -34,7 +34,7 @@ Encoding: UTF-8
 Depends: R (>= 4.3.0)
 Imports: Rcpp, grid, parallel
 LinkingTo: Rcpp, BH (>= 1.81.0)
-Suggests: testthat (>= 3.0.0), igraph, ggplot2 (>= 3.5.0), svglite, knitr, rmarkdown
+Suggests: testthat (>= 3.0.0), igraph, Matrix, ggplot2 (>= 3.5.0), svglite, knitr, rmarkdown
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 SystemRequirements: C++23

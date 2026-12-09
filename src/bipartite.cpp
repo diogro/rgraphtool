@@ -239,10 +239,14 @@ struct BpGraphData {
     std::vector<double> edge_sum_w2;  // flat [edge_id * M + m]
 };
 
+// eweight, if not empty, holds one non-negative integer multiplicity per edge
+// in graph_edges() order: an edge of multiplicity m is equivalent to m
+// parallel edges, and an edge of multiplicity 0 is absent.
 BpGraphData build_bp_graph(const Graph& g, const Rcpp::IntegerVector& type_vec,
                            const Rcpp::NumericMatrix& W,
                            const Rcpp::CharacterVector& cov_types,
-                           const Rcpp::List& cov_params) {
+                           const Rcpp::List& cov_params,
+                           const Rcpp::NumericVector& eweight) {
     BpGraphData d;
     d.N = static_cast<int>(boost::num_vertices(g.adjacency));
     d.directed = g.directed;
@@ -259,6 +263,18 @@ BpGraphData build_bp_graph(const Graph& g, const Rcpp::IntegerVector& type_vec,
     d.M = cov_types.size();
     if (d.M > 0) {
         d.cov_specs = parse_cov_specs(cov_types, cov_params, W);
+    }
+    const bool has_mult = eweight.size() > 0;
+    if (has_mult) {
+        if (d.M > 0)
+            Rcpp::stop("edge multiplicities cannot be combined with edge covariates");
+        if (static_cast<size_t>(eweight.size()) != boost::num_edges(g.adjacency))
+            Rcpp::stop("eweight must have one value per edge");
+        for (R_xlen_t i = 0; i < eweight.size(); ++i) {
+            double m = eweight[i];
+            if (!std::isfinite(m) || m < 0 || m != std::floor(m) || m > 9.0e15)
+                Rcpp::stop("eweight must hold non-negative integers");
+        }
     }
 
     d.deg_out.assign(d.N, 0);
@@ -279,6 +295,9 @@ BpGraphData build_bp_graph(const Graph& g, const Rcpp::IntegerVector& type_vec,
         if (d.vtype[u] == d.vtype[v]) {
             Rcpp::stop("Graph is not bipartite: edge (%d, %d) connects same-type vertices", u + 1, v + 1);
         }
+        const int64_t em = has_mult ? static_cast<int64_t>(eweight[e_pos]) : 1;
+        if (em == 0)
+            continue;
         int cu = u, cv = v;
         if (!d.directed && d.vtype[cu] == 1) std::swap(cu, cv);
         uint64_t key = bp_pair_key(cu, cv);
@@ -288,7 +307,7 @@ BpGraphData build_bp_graph(const Graph& g, const Rcpp::IntegerVector& type_vec,
             id = static_cast<int>(uniq_edges.size());
             pair_to_id.emplace(key, id);
             uniq_edges.emplace_back(cu, cv);
-            uniq_mult.push_back(1);
+            uniq_mult.push_back(em);
             if (d.M > 0) {
                 for (int m = 0; m < d.M; ++m) {
                     double w = W(e_pos, m);
@@ -298,7 +317,7 @@ BpGraphData build_bp_graph(const Graph& g, const Rcpp::IntegerVector& type_vec,
             }
         } else {
             id = found->second;
-            uniq_mult[id]++;
+            uniq_mult[id] += em;
             if (d.M > 0) {
                 for (int m = 0; m < d.M; ++m) {
                     double w = W(e_pos, m);
@@ -307,17 +326,21 @@ BpGraphData build_bp_graph(const Graph& g, const Rcpp::IntegerVector& type_vec,
                 }
             }
         }
-        d.E++;
+        d.E += em;
         if (d.directed) {
-            d.deg_out[u]++;
-            d.deg_in[v]++;
+            d.deg_out[u] += em;
+            d.deg_in[v] += em;
         } else {
-            d.deg_out[u]++;
-            d.deg_out[v]++;
+            d.deg_out[u] += em;
+            d.deg_out[v] += em;
         }
     }
 
-    bp_math().ensure(static_cast<size_t>(std::max<int64_t>(d.N + 2, d.E + 2)));
+    // Tables beyond 2^21 entries would cost tens of MB per 10^6 edges when
+    // edges carry counts; larger arguments fall back to std::lgamma / std::log.
+    constexpr int64_t bp_table_cap = 2097152;
+    bp_math().ensure(static_cast<size_t>(
+        std::min<int64_t>(std::max<int64_t>(d.N + 2, d.E + 2), bp_table_cap)));
 
     for (size_t id = 0; id < uniq_edges.size(); ++id) {
         int u = uniq_edges[id].first;
@@ -1469,10 +1492,11 @@ double cpp_bipartite_entropy(SEXP pointer,
                              Rcpp::NumericMatrix W,
                              Rcpp::CharacterVector cov_types,
                              Rcpp::List cov_params,
+                             Rcpp::NumericVector eweight,
                              double q_max) {
     bp_log_q().init((!std::isfinite(q_max) || q_max > 10000) ? 10000 : static_cast<size_t>(std::max(100.0, q_max)));
     const Graph& g = get_graph(pointer);
-    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params);
+    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params, eweight);
     std::vector<int> b0(gd.N);
     for (int i = 0; i < gd.N; ++i) b0[i] = blocks[i] - 1;
     BipartiteBlockState st(&gd, b0, degree_corrected, distributed, bp_edge_prior, true);
@@ -1489,11 +1513,12 @@ Rcpp::NumericVector cpp_bipartite_check_moves(SEXP pointer,
                                               Rcpp::NumericMatrix W,
                                               Rcpp::CharacterVector cov_types,
                                               Rcpp::List cov_params,
+                                              Rcpp::NumericVector eweight,
                                               int nmoves,
                                               double q_max) {
     bp_log_q().init((!std::isfinite(q_max) || q_max > 10000) ? 10000 : static_cast<size_t>(std::max(100.0, q_max)));
     const Graph& g = get_graph(pointer);
-    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params);
+    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params, eweight);
     std::vector<int> b0(gd.N);
     for (int i = 0; i < gd.N; ++i) b0[i] = blocks[i] - 1;
     BipartiteBlockState st(&gd, b0, degree_corrected, distributed, bp_edge_prior, true);
@@ -1530,6 +1555,7 @@ Rcpp::List cpp_bipartite_minimize(SEXP pointer,
                                   Rcpp::NumericMatrix W,
                                   Rcpp::CharacterVector cov_types,
                                   Rcpp::List cov_params,
+                                  Rcpp::NumericVector eweight,
                                   int B0_min, int B0_max,
                                   int B1_min, int B1_max,
                                   double r_shrink,
@@ -1539,7 +1565,7 @@ Rcpp::List cpp_bipartite_minimize(SEXP pointer,
                                   Rcpp::Nullable<Rcpp::IntegerVector> init_blocks = R_NilValue) {
     bp_log_q().init((!std::isfinite(q_max) || q_max > 10000) ? 10000 : static_cast<size_t>(std::max(100.0, q_max)));
     const Graph& g = get_graph(pointer);
-    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params);
+    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params, eweight);
 
     Rcpp::RNGScope scope;
     BpRng rng;
@@ -1676,12 +1702,13 @@ Rcpp::List cpp_bipartite_mcmc(SEXP pointer,
                               Rcpp::NumericMatrix W,
                               Rcpp::CharacterVector cov_types,
                               Rcpp::List cov_params,
+                              Rcpp::NumericVector eweight,
                               Rcpp::List mcmc_opts,
                               Rcpp::List eq_opts,
                               double q_max) {
     bp_log_q().init((!std::isfinite(q_max) || q_max > 10000) ? 10000 : static_cast<size_t>(std::max(100.0, q_max)));
     const Graph& g = get_graph(pointer);
-    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params);
+    BpGraphData gd = build_bp_graph(g, type_vec, W, cov_types, cov_params, eweight);
     std::vector<int> b0(gd.N);
     for (int i = 0; i < gd.N; ++i) b0[i] = blocks[i] - 1;
     BipartiteBlockState st(&gd, b0, degree_corrected, distributed, bp_edge_prior, true);
@@ -1796,13 +1823,14 @@ Rcpp::NumericVector cpp_nested_bipartite_entropy(SEXP pointer,
                                                  Rcpp::NumericMatrix W,
                                                  Rcpp::CharacterVector cov_types,
                                                  Rcpp::List cov_params,
+                                                 Rcpp::NumericVector eweight,
                                                  double q_max) {
     bp_log_q().init((!std::isfinite(q_max) || q_max > 10000) ? 10000 : static_cast<size_t>(std::max(100.0, q_max)));
     const Graph& g = get_graph(pointer);
     int L = levels.size();
     Rcpp::NumericVector lev_S(L);
 
-    BpGraphData cur_g = build_bp_graph(g, type_vec, W, cov_types, cov_params);
+    BpGraphData cur_g = build_bp_graph(g, type_vec, W, cov_types, cov_params, eweight);
     for (int l = 0; l < L; ++l) {
         Rcpp::IntegerVector bl = levels[l];
         if (bl.size() != cur_g.N) {
@@ -1831,12 +1859,13 @@ Rcpp::List cpp_nested_bipartite_minimize(SEXP pointer,
                                          Rcpp::NumericMatrix W,
                                          Rcpp::CharacterVector cov_types,
                                          Rcpp::List cov_params,
+                                         Rcpp::NumericVector eweight,
                                          double r_shrink,
                                          int n_cand,
                                          double q_max) {
     bp_log_q().init((!std::isfinite(q_max) || q_max > 10000) ? 10000 : static_cast<size_t>(std::max(100.0, q_max)));
     const Graph& g = get_graph(pointer);
-    BpGraphData cur_g = build_bp_graph(g, type_vec, W, cov_types, cov_params);
+    BpGraphData cur_g = build_bp_graph(g, type_vec, W, cov_types, cov_params, eweight);
 
     Rcpp::RNGScope scope;
     BpRng rng;
@@ -1948,7 +1977,7 @@ Rcpp::List cpp_nested_bipartite_minimize(SEXP pointer,
     // Compute exact nested level entropies (only top level includes edges_dl)
     Rcpp::NumericVector lev_S = cpp_nested_bipartite_entropy(
         pointer, type_vec, levels, degree_corrected, distributed, bp_edge_prior,
-        W, cov_types, cov_params, q_max
+        W, cov_types, cov_params, eweight, q_max
     );
     double total_S = 0.0;
     for (R_xlen_t i = 0; i < lev_S.size(); ++i) total_S += lev_S[i];
