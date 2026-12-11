@@ -641,3 +641,43 @@ test_that("15d: heat-bath updates respect forbidden multiplicities and the greed
     rg$state$latent_weights
   expect_equal(wf, unname(apply(pm, 1L, which.max)) - 1L)   # a fixed point of the mode update
 })
+
+test_that("the heat bath includes the edge-count prior", {
+  # Regression: the full conditional of a multiplicity was built from the
+  # measurement and the SBM only, so with set_edge_count_prior() the heat
+  # bath and the Metropolis moves had different targets (TV 0.13 against
+  # enumeration with heat_bath = 1, 0.005 with heat_bath = 0).
+  n1 <- 2L; n2 <- 2L; W <- 4L
+  g <- bipartite_graph(matrix(1, n1, n2), weight_mode = "binary")
+  tv <- graph_vertex_property(g, "type")
+  dy <- as.matrix(expand.grid(which(!tv), which(tv))); dimnames(dy) <- NULL
+  nd <- nrow(dy)
+  set.seed(22)
+  tab <- matrix(stats::rnorm(nd * (W + 1L), 0, 1.2), nd, W + 1L)
+  m <- dyad_measurement("table", dy, table = tab)
+  make <- function(w) set_edge_count_prior(latent_poisson_block_state(
+    g, m, type = "type", nested = FALSE, blocks = tv + 1L, degree_corrected = TRUE,
+    latent_edges = dy[w > 0L, , drop = FALSE], latent_weights = w[w > 0L]),
+    "poisson", aE = 1.5)
+  grid <- as.matrix(expand.grid(rep(list(0:W), nd)))
+  S <- apply(grid, 1L, function(w) uncertain_description_length(make(as.integer(w))))
+  P <- exp(-(S - min(S))); P <- P / sum(P)
+  exact_p <- colSums(P * (grid > 0L)); exact_w <- colSums(P * grid)
+  for (hb in c(0, 1)) {
+    set.seed(32)
+    rec <- reconstruct_network(make(rep(1L, nd)), nsamples = 40000L, burnin = 2000L, thin = 2L,
+                               pedges = 1, init_sbm = FALSE, heat_bath = hb)
+    i <- match(paste(dy[, 1L], dy[, 2L]), paste(pmin(rec$edges$from, rec$edges$to),
+                                                pmax(rec$edges$from, rec$edges$to)))
+    got_p <- ifelse(is.na(i), 0, rec$edges$prob[i])
+    got_w <- ifelse(is.na(i), 0, rec$edges$mean_weight[i])
+    expect_lt(max(abs(got_p - exact_p)), 0.02)
+    expect_lt(max(abs(got_w - exact_w)), 0.05)
+  }
+  # and so does the conditional edge probability
+  st <- make(rep(1L, nd))
+  S1 <- vapply(0:W, function(k) uncertain_description_length(make(c(k, rep(1L, nd - 1L)))), 0)
+  p1 <- exp(-(S1 - min(S1))); p1 <- p1 / sum(p1)
+  expect_equal(edge_probabilities(st, dy[1L, , drop = FALSE], log = FALSE), 1 - p1[1L],
+               tolerance = 1e-8)
+})

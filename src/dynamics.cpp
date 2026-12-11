@@ -1683,12 +1683,36 @@ public:
                     const PriorOpts& opts, double w_step, double t_step,
                     bool update_sbm,
                     double& total_dS, size_t& nattempts, size_t& nmoves) {
+        // The description length charges a weight (and a node parameter) the
+        // probability of a cell of width xdelta (tdelta), so the state that
+        // is sampled lives on that grid: every proposal is a whole number of
+        // grid steps, and an edge is added with a weight drawn uniformly
+        // from the grid cells of the window, which puts the number of cells
+        // in the acceptance. Drawing the weight from a continuous range
+        // instead left each edge short of a factor xdelta (18 nats at the
+        // default 1e-8).
+        auto grid_steps = [&](double step, double delta) -> long long {
+            // a uniform whole number of grid steps in [-m, m], m >= 1
+            double m_d = std::floor(step / delta);
+            long long m = (m_d < 1.0) ? 1 : ((m_d > 4e18) ? 4000000000000000000LL
+                                                           : static_cast<long long>(m_d));
+            long long span = 2 * m + 1;
+            return static_cast<long long>(std::floor(rng.unif() * static_cast<double>(span))) - m;
+        };
+        auto on_grid = [](double v, double delta, long long steps) {
+            return delta * static_cast<double>(std::llround(v / delta) + steps);
+        };
+
         // 1. Node parameters MH sweep
         for (int i = 0; i < _N; ++i) {
             for (int l = 0; l < _q_t; ++l) {
+                if (!(t_step > 0.0)) continue;
                 ++nattempts;
                 double t0 = _theta[i][l];
-                double t1 = t0 + (rng.unif() * 2.0 - 1.0) * t_step;
+                double tdel = (l < static_cast<int>(opts.tdelta.size())) ? opts.tdelta[l] : 1e-8;
+                long long st = grid_steps(t_step, tdel);
+                if (st == 0) continue;
+                double t1 = on_grid(t0, tdel, st);
                 if (t1 < _tmin[l] || t1 > _tmax[l]) continue;
                 double dS = theta_move_dS(i, l, t1, opts);
                 if (!std::isfinite(dS)) continue;
@@ -1701,13 +1725,17 @@ public:
         }
 
         // 2. Weight update sweep on active edges
+        const double xdel = opts.xdelta;
         std::vector<uint64_t> act = _active;
         rng.shuffle(act);
         for (uint64_t k : act) {
+            if (!(w_step > 0.0)) break;
             auto [u, v] = unpack_key(k);
             ++nattempts;
             double w0 = get_x(u, v);
-            double w1 = w0 + (rng.unif() * 2.0 - 1.0) * w_step;
+            long long sw = grid_steps(w_step, xdel);
+            if (sw == 0) continue;
+            double w1 = on_grid(w0, xdel, sw);
             if (w1 == 0.0 || w1 < _xmin || w1 > _xmax) continue;
             double dS = edge_move_dS(u, v, true, w1, opts);
             if (!std::isfinite(dS)) continue;
@@ -1718,26 +1746,36 @@ public:
             }
         }
 
-        // 3. Reversible add/delete edge moves over candidate dyads (symmetric fixed list!)
-        // Propose weight w_new ~ Uniform([lo_p, hi_p]) on add, reverse is delete with prob 1/(hi_p - lo_p)
+        // 3. Reversible add/delete edge moves over candidate dyads (a fixed
+        //    list). An added edge gets a weight drawn uniformly from the n_c
+        //    grid cells k_lo, ..., k_hi of the window (a draw of 0 is a
+        //    rejected attempt); the reverse is the deletion, proposed with
+        //    probability 1 for a weight inside the window.
         double lo_p = (_model == DYN_EPIDEMICS) ? std::max(_xmin, -5.0) : std::max(_xmin, -3.0);
         double hi_p = (_model == DYN_EPIDEMICS) ? std::min(_xmax, -1e-4) : std::min(_xmax, 3.0);
-        double span_p = std::max(1e-6, hi_p - lo_p);
-        double log_span = std::log(span_p);
+        long long k_lo = static_cast<long long>(std::ceil(lo_p / xdel));
+        long long k_hi = static_cast<long long>(std::floor(hi_p / xdel));
+        // no cell in the window: no edge can be added, and none is deleted
+        const bool can_add = (hi_p > lo_p) && (k_hi >= k_lo) && !(k_lo == 0 && k_hi == 0);
+        double n_c = static_cast<double>(k_hi - k_lo) + 1.0;
+        double log_nc = can_add ? std::log(n_c) : 0.0;
 
         std::vector<uint64_t> ord = cands;
         rng.shuffle(ord);
         for (uint64_t k : ord) {
+            if (!can_add) break;
             auto [u, v] = unpack_key(k);
             ++nattempts;
             bool cur_pres = has_edge(u, v);
             if (!cur_pres) {
-                double w1 = lo_p + rng.unif() * span_p;
-                if (w1 == 0.0) continue;
+                long long kw = k_lo + static_cast<long long>(std::floor(rng.unif() * n_c));
+                if (kw > k_hi) kw = k_hi;
+                if (kw == 0) continue;
+                double w1 = xdel * static_cast<double>(kw);
                 double dS = edge_move_dS(u, v, true, w1, opts);
                 if (!std::isfinite(dS)) continue;
-                // P_fwd(0 -> w1) = 1 / span_p; P_rev(w1 -> 0) = 1 -> log(P_rev / P_fwd) = +log(span_p)
-                double log_a = -beta * dS + log_span;
+                // P_fwd(0 -> w1) = 1 / n_c; P_rev(w1 -> 0) = 1
+                double log_a = -beta * dS + log_nc;
                 if (log_a >= 0.0 || rng.unif() < std::exp(log_a)) {
                     apply_edge_move(u, v, true, w1, opts);
                     total_dS += dS;
@@ -1745,11 +1783,12 @@ public:
                 }
             } else {
                 double w0 = get_x(u, v);
-                if (w0 < lo_p || w0 > hi_p) continue;  // maintain exact reversibility
+                long long k0 = std::llround(w0 / xdel);
+                if (k0 < k_lo || k0 > k_hi) continue;  // the add could not have made it
                 double dS = edge_move_dS(u, v, false, 0.0, opts);
                 if (!std::isfinite(dS)) continue;
-                // P_fwd(w0 -> 0) = 1; P_rev(0 -> w0) = 1 / span_p -> log(P_rev / P_fwd) = -log(span_p)
-                double log_a = -beta * dS - log_span;
+                // P_fwd(w0 -> 0) = 1; P_rev(0 -> w0) = 1 / n_c
+                double log_a = -beta * dS - log_nc;
                 if (log_a >= 0.0 || rng.unif() < std::exp(log_a)) {
                     apply_edge_move(u, v, false, 0.0, opts);
                     total_dS += dS;

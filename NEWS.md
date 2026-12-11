@@ -96,6 +96,42 @@
   kept per level (default 0.9; a value above 1 is read as `1 / r`),
   `merge_sweeps` replaces `n_cand`, and `mh_sweeps` is new. An unknown
   control is an error.
+* `reconstruct_dynamics()` with `nsamples > 0` sampled networks with far too
+  few edges. The description length gives a weight the probability of a grid
+  cell of width `xdelta`, but the sampler drew weights from a continuous
+  range, so each edge was short of a factor `xdelta` (about 18 nats at the
+  default `1e-8`). On three vertices with a prior that puts 32% on at least
+  one edge, 20,000 samples held none. Weights and node parameters now move
+  in whole grid steps, and an added edge draws its weight from the grid
+  cells of the proposal window. With a coarse grid the sampler matches
+  enumeration (total variation 0.01). Posterior edge probabilities from
+  earlier versions should be computed again. The greedy fit
+  (`nsamples = 0`) was not affected.
+* `dynamics_description_length()` had defaults of its own for `normal`,
+  `mu`, `sigma`, `latent_edges`, `density`, `aE`, `xdist_uniform` and
+  `tdist_uniform`, which replaced the settings stored in the state. The
+  description length of a reconstruction's state then differed from the one
+  the reconstruction reported. These arguments now default to `NULL`, which
+  keeps the state's settings, as do `normal`, `mu` and `sigma` of
+  `reconstruct_dynamics()`.
+* `reconstruct_dynamics()` warns when `normal = TRUE` is given with
+  `xdist = TRUE`, where it has no effect.
+* The heat-bath update of a latent Poisson state left out the edge-count
+  prior of `set_edge_count_prior()`, so it and the Metropolis moves sampled
+  different distributions (total variation 0.13 from enumeration with
+  `heat_bath = 1`, 0.08 at the default 0.5; now 0.005). The same term was
+  missing from `edge_probabilities()` and
+  `edge_multiplicity_probabilities()` of such a state. States without an
+  edge-count prior, the default, were not affected.
+* A directed overlap state with `degree_corrected = TRUE`,
+  `degree_prior = "distributed"` and `gen_overlap = FALSE` had two
+  description lengths for one partition: a newly built state counted a
+  vertex that is in a group only through its in-edges (or only its
+  out-edges) apart from the vertices outside the group, and a state reached
+  by moves did not. The sampler was biased by it (total variation 0.16 from
+  enumeration, now 0.015). Such vertices are now always counted with the
+  others of degree 0, so the description length of these states differs
+  from 0.9.0.
 
 # rgraphtool 0.9.0
 

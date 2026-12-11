@@ -393,3 +393,23 @@ test_that("nested weighted MCMC respects B_max, and ignored settings are reporte
   expect_warning(mcmc_sweep(st, niter = 1L, pmerge = 0, gibbs_sweeps = 5L),
                  "pmerge, gibbs_sweeps are ignored")
 })
+
+test_that("a directed overlap state has one description length, however it was reached", {
+  # Regression: a freshly built state stored vertices of degree 0 in a group's
+  # degree histogram (a vertex in the group only through its in-edges), and
+  # the moves never did, so the same partition had two description lengths
+  # and the sampler was biased (TV 0.16 against enumeration).
+  g <- graph_add_edges(graph_create(3L, directed = TRUE), rbind(c(1, 2), c(2, 3), c(3, 2)))
+  st <- overlap_block_state(g, half_edges = matrix(1L, 3L, 2L), degree_corrected = TRUE,
+                            degree_prior = "distributed", gen_overlap = FALSE)
+  set.seed(5)
+  gap <- 0
+  for (i in 1:300) {
+    r <- overlap_mcmc_sweep(st, beta = 1, niter = 1L, c = 0.5, d = 0.3)
+    st <- r$state
+    fresh <- overlap_block_state(g, half_edges = st$half_edges, degree_corrected = TRUE,
+                                 degree_prior = "distributed", gen_overlap = FALSE)
+    gap <- max(gap, abs(overlap_description_length(fresh) - r$entropy))
+  }
+  expect_lt(gap, 1e-8)
+})

@@ -223,3 +223,61 @@ test_that("dynamics constructors and helpers validate inputs cleanly", {
   expect_error(simulate_epidemics(g, transmission = 1.2), "\\[0, 1\\)")
   expect_error(simulate_normal_dynamics(g, sigma = -1), "positive")
 })
+
+test_that("the dynamics sampler lives on the weight grid and matches enumeration", {
+  # Regression: the description length charges a weight the probability of a
+  # cell of width xdelta, but the sampler proposed weights from a continuous
+  # range, so every edge was short of a factor xdelta: with the default
+  # xdelta = 1e-8 a prior that puts 32% on at least one edge gave none in
+  # 20,000 samples. On a coarse grid every state can be enumerated.
+  N <- 3L
+  set.seed(1)
+  s <- matrix(sample(c(-1, 1), N * 8L, TRUE), N, 8L)
+  dy <- t(utils::combn(N, 2L))
+  mk <- function(w) {
+    g <- graph_create(N, directed = FALSE)
+    if (any(w != 0)) graph_add_edges(g, dy[w != 0, , drop = FALSE])
+    pseudo_ising_block_state(s, graph = g, x = if (any(w != 0)) w[w != 0] else 0.5,
+                             x_range = c(-1, 1), xdelta = 0.5, disable_xdist = TRUE,
+                             disable_tdist = TRUE, xl1 = 1, tl1 = 1, sbm = FALSE)
+  }
+  grid <- as.matrix(expand.grid(rep(list(c(0, -1, -0.5, 0.5, 1)), nrow(dy))))
+  S <- apply(grid, 1L, function(w) dynamics_description_length(mk(w)))
+  p <- exp(-(S - min(S)))
+  p <- p / sum(p)
+  names(p) <- apply(grid, 1L, paste, collapse = ",")
+  key <- function(e, x) {
+    w <- numeric(nrow(dy))
+    if (nrow(e)) {
+      w[match(paste(pmin(e[, 1L], e[, 2L]), pmax(e[, 1L], e[, 2L])),
+              paste(dy[, 1L], dy[, 2L]))] <- x
+    }
+    paste(w, collapse = ",")
+  }
+  set.seed(3)
+  st <- mk(c(0.5, 0, 0))
+  n <- 12000L
+  ks <- character(n)
+  for (i in seq_len(n)) {
+    st <- reconstruct_dynamics(st, niter = 0L, nsamples = 1L, burnin = 0L, thin = 1L,
+                               beta = 1, t_step = 0, w_step = 1)$state
+    ks[i] <- key(st$edges, st$x)
+  }
+  expect_true(all(ks %in% names(p)))
+  emp <- as.numeric(table(factor(ks, levels = names(p)))) / n
+  expect_lt(0.5 * sum(abs(emp - p)), 0.04)
+})
+
+test_that("a reconstruction's description length is reproduced from its state", {
+  # Regression: dynamics_description_length() had defaults of its own for
+  # normal, mu, sigma and the other prior settings, which replaced the ones
+  # the reconstruction had used and stored in the state.
+  N <- 6L
+  set.seed(2)
+  s <- matrix(stats::rnorm(N * 40L), N, 40L)
+  st <- pseudo_normal_block_state(s, sbm = FALSE)
+  rec <- reconstruct_dynamics(st, niter = 3L, xdist = FALSE, normal = TRUE, sigma = 0.5)
+  expect_equal(dynamics_description_length(rec$state), rec$entropy, tolerance = 1e-8)
+  expect_warning(reconstruct_dynamics(st, niter = 1L, xdist = TRUE, normal = TRUE),
+                 "no effect while xdist")
+})

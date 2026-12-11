@@ -95,15 +95,15 @@ potts_glauber_block_state(s, f = NULL, q = NULL, graph = NULL, directed = TRUE,
   degree_corrected = TRUE, degree_prior = c("distributed", "uniform"),
   self_loops = FALSE, q_max = Inf)
 
-dynamics_description_length(state, sbm = NULL, latent_edges = TRUE,
-  density = FALSE, aE = 1, xdist = NULL, tdist = NULL,
-  xdist_uniform = FALSE, tdist_uniform = FALSE, xl1 = NULL, tl1 = NULL,
-  normal = FALSE, mu = 0, sigma = 1, breakdown = FALSE)
+dynamics_description_length(state, sbm = NULL, latent_edges = NULL,
+  density = NULL, aE = NULL, xdist = NULL, tdist = NULL,
+  xdist_uniform = NULL, tdist_uniform = NULL, xl1 = NULL, tl1 = NULL,
+  normal = NULL, mu = NULL, sigma = NULL, breakdown = FALSE)
 
 reconstruct_dynamics(state, niter = 25L, nsamples = 0L, burnin = 50L,
   thin = 2L, beta = Inf, k_cand = 20L, w_step = 0.25, t_step = 0.25,
   tol = 1e-4, threshold = 0.5, sbm = NULL, xdist = NULL, tdist = NULL,
-  xl1 = NULL, tl1 = NULL, normal = FALSE, mu = 0, sigma = 1,
+  xl1 = NULL, tl1 = NULL, normal = NULL, mu = NULL, sigma = NULL,
   refresh_every = 3L, merge_split = TRUE)
 
 reconstruct_l1_path(state, xl1_values = c(0.25, 0.5, 1, 2, 5, 10),

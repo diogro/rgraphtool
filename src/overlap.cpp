@@ -447,11 +447,14 @@ public:
                 add_vertex_to_mix(_v_mix[v], _v_cdeg[v]);
             } else if (_dc && _dist) {
                 for (int r : _v_mix[v]) {
+                    // Degree 0 is never stored: the entropy counts those
+                    // vertices as the remainder, and the moves keep the
+                    // histograms that way.
                     long ko = get_vk(_v_kout[v], r);
-                    _h_out_simple[r][ko]++;
+                    if (ko > 0) _h_out_simple[r][ko]++;
                     if (_directed) {
                         long ki = get_vk(_v_kin[v], r);
-                        _h_in_simple[r][ki]++;
+                        if (ki > 0) _h_in_simple[r][ki]++;
                     }
                 }
             }

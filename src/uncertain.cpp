@@ -226,6 +226,14 @@ public:
     double edge_count_S(long E) const {
         return rgt_edge_count_dl(_ec, static_cast<double>(E), static_cast<double>(_M_dyads));
     }
+    // Change of the edge-count prior when m edges are added to the current
+    // state: part of the full conditional of a multiplicity, with the dyad's
+    // own edges removed first.
+    double edge_count_delta(long m) const {
+        if (_ec.kind == RGT_EC_NONE || m == 0) return 0.0;
+        long E0 = _prior.base().E();
+        return edge_count_S(E0 + m) - edge_count_S(E0);
+    }
     // The deprecated density = TRUE asks for the Poisson prior for one call.
     double edge_count_S(long E, bool density, double aE) const {
         if (!density) return edge_count_S(E);
@@ -673,7 +681,7 @@ public:
             for (long m = 1; m <= wmax; ++m) {
                 double lm = _meas->ll(i, loop, m);
                 if (lm == -INF) continue;
-                double lt = lm - _prior.edge_delta(u, v, m, false);
+                double lt = lm - _prior.edge_delta(u, v, m, false) - edge_count_delta(m);
                 double new_pos = log_sum_exp(pos, lt);
                 bool conv = (m > 2 && lt < prev && std::exp(lt - new_pos) < epsilon);
                 pos = new_pos;
@@ -727,7 +735,7 @@ public:
         for (long m = 1; m <= cap; ++m) {
             double lm = _meas->ll(i, loop, m);
             if (lm == -INF) continue;
-            double lt = lm - _prior.edge_delta(u, v, m, false);
+            double lt = lm - _prior.edge_delta(u, v, m, false) - edge_count_delta(m);
             if (m <= w_max) out[static_cast<size_t>(m)] = lt;
             tot = log_sum_exp(tot, lt);
             bool conv = (m > w_max && m > 2 && lt < prev && std::exp(lt - tot) < epsilon);
@@ -760,7 +768,8 @@ public:
         for (long m = 1; m <= cap; ++m) {
             double lm = _meas->ll(i, loop, m);
             if (lm == -INF) { _hb_terms.push_back(-INF); continue; }
-            double lt = lm - _prior.edge_delta(u, v, m, false);
+            double lt = lm - _prior.edge_delta(u, v, m, false) - edge_count_delta(m);
+            if (lt == -INF || std::isnan(lt)) { _hb_terms.push_back(-INF); continue; }
             if (!greedy) lt *= beta;
             _hb_terms.push_back(lt);
             tot = log_sum_exp(tot, lt);

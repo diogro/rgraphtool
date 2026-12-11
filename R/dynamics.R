@@ -572,12 +572,12 @@ potts_glauber_block_state <- function(s, f = NULL, q = NULL, graph = NULL, direc
 
 #' @noRd
 #' @export
-dynamics_description_length <- function(state, sbm = NULL, latent_edges = TRUE,
-                                        density = FALSE, aE = 1,
+dynamics_description_length <- function(state, sbm = NULL, latent_edges = NULL,
+                                        density = NULL, aE = NULL,
                                         xdist = NULL, tdist = NULL,
-                                        xdist_uniform = FALSE, tdist_uniform = FALSE,
+                                        xdist_uniform = NULL, tdist_uniform = NULL,
                                         xl1 = NULL, tl1 = NULL,
-                                        normal = FALSE, mu = 0, sigma = 1,
+                                        normal = NULL, mu = NULL, sigma = NULL,
                                         breakdown = FALSE) {
   .check_dynamics_state(state)
   opts <- .dyn_merge_prior(
@@ -605,7 +605,7 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
                                  threshold = 0.5, sbm = NULL,
                                  xdist = NULL, tdist = NULL,
                                  xl1 = NULL, tl1 = NULL,
-                                 normal = FALSE, mu = 0, sigma = 1,
+                                 normal = NULL, mu = NULL, sigma = NULL,
                                  refresh_every = 3L, merge_split = TRUE) {
   .check_dynamics_state(state)
   niter <- as.integer(niter)
@@ -624,6 +624,10 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
     state, sbm = sbm, xdist = xdist, tdist = tdist,
     xl1 = xl1, tl1 = tl1, normal = normal, mu = mu, sigma = sigma
   )
+  if (isTRUE(opts$normal) && isTRUE(opts$xdist)) {
+    warning("normal = TRUE has no effect while xdist = TRUE: the weights follow the ",
+            "histogram prior. Use xdist = FALSE for the normal prior.", call. = FALSE)
+  }
 
   res <- cpp_dynamics_reconstruct(
     state$model_code, state$n_vertices, state$directed, state$self_loops,
