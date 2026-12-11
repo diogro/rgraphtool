@@ -231,8 +231,7 @@ minimize_bipartite_blockmodel_dl <- function(graph, type = NULL,
   r0 <- parse_range(B_row_range, n0, "B_row_range")
   r1 <- parse_range(B_col_range, n1, "B_col_range")
 
-  r_shrink <- if (!is.null(control$r)) as.numeric(control$r) else 2.0
-  n_cand <- if (!is.null(control$n_cand)) as.integer(control$n_cand) else 12L
+  search <- bipartite_search_control(control)
   init_b <- if (!is.null(init_blocks)) canonicalize_bipartite_blocks(init_blocks, inp$type) else NULL
 
   best_res <- NULL
@@ -249,8 +248,9 @@ minimize_bipartite_blockmodel_dl <- function(graph, type = NULL,
       wspec$eweight,
       r0[1L], r0[2L],
       r1[1L], r1[2L],
-      r_shrink,
-      n_cand,
+      search$r,
+      search$merge_sweeps,
+      search$mh_sweeps,
       isTRUE(refine),
       q_cache_max(),
       init_b
@@ -269,6 +269,27 @@ minimize_bipartite_blockmodel_dl <- function(graph, type = NULL,
     edge_prior, wspec, inp$dim_labels,
     fit = list(description_length = best_res$description_length, nruns = nruns)
   )
+}
+
+# Search controls of the bipartite minimisers, with graph-tool's defaults.
+# `r` is the fraction of blocks kept from one level to the next. Before 0.9.1
+# it was the divisor (default 2), so a value above 1 is read as 1 / r.
+bipartite_search_control <- function(control) {
+  known <- c("r", "merge_sweeps", "mh_sweeps", "n_cand")
+  unknown <- setdiff(names(control), known)
+  if (length(unknown)) {
+    stop("unknown control: ", paste(unknown, collapse = ", "), call. = FALSE)
+  }
+  r <- if (!is.null(control$r)) as.numeric(control$r) else 0.9
+  if (length(r) != 1L || is.na(r) || r <= 0) {
+    stop("control$r must be a positive number", call. = FALSE)
+  }
+  if (r > 1) r <- 1 / r
+  merge_sweeps <- control$merge_sweeps
+  if (is.null(merge_sweeps)) merge_sweeps <- control$n_cand
+  if (is.null(merge_sweeps)) merge_sweeps <- 10L
+  mh_sweeps <- if (!is.null(control$mh_sweeps)) control$mh_sweeps else 10L
+  list(r = r, merge_sweeps = as.integer(merge_sweeps), mh_sweeps = as.integer(mh_sweeps))
 }
 
 # ---------------------------------------------------------------------------
@@ -408,8 +429,7 @@ minimize_nested_bipartite_blockmodel_dl <- function(graph, type = NULL,
                                      params = params, microcanonical = microcanonical)
   wspec$eweight <- resolve_bipartite_eweight(inp$graph, eweight, weights)
 
-  r_shrink <- if (!is.null(control$r)) as.numeric(control$r) else 2.0
-  n_cand <- if (!is.null(control$n_cand)) as.integer(control$n_cand) else 12L
+  search <- bipartite_search_control(control)
 
   best_res <- NULL
   .starts <- parallel_starts(nruns, function(run) {
@@ -423,8 +443,9 @@ minimize_nested_bipartite_blockmodel_dl <- function(graph, type = NULL,
       wspec$types,
       wspec$cpp_params,
       wspec$eweight,
-      r_shrink,
-      n_cand,
+      search$r,
+      search$merge_sweeps,
+      search$mh_sweeps,
       q_cache_max()
     )
     res

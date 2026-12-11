@@ -9,8 +9,8 @@ cpp_bipartite_check_moves <- function(pointer, type_vec, blocks, degree_correcte
     .Call(`_rgraphtool_cpp_bipartite_check_moves`, pointer, type_vec, blocks, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, nmoves, q_max)
 }
 
-cpp_bipartite_minimize <- function(pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, B0_min, B0_max, B1_min, B1_max, r_shrink, n_cand, refine, q_max, init_blocks = NULL) {
-    .Call(`_rgraphtool_cpp_bipartite_minimize`, pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, B0_min, B0_max, B1_min, B1_max, r_shrink, n_cand, refine, q_max, init_blocks)
+cpp_bipartite_minimize <- function(pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, B0_min, B0_max, B1_min, B1_max, r_shrink, n_cand, mh_sweeps, refine, q_max, init_blocks = NULL) {
+    .Call(`_rgraphtool_cpp_bipartite_minimize`, pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, B0_min, B0_max, B1_min, B1_max, r_shrink, n_cand, mh_sweeps, refine, q_max, init_blocks)
 }
 
 cpp_bipartite_mcmc <- function(pointer, type_vec, blocks, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, mcmc_opts, eq_opts, q_max) {
@@ -21,8 +21,8 @@ cpp_nested_bipartite_entropy <- function(pointer, type_vec, levels, degree_corre
     .Call(`_rgraphtool_cpp_nested_bipartite_entropy`, pointer, type_vec, levels, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, q_max)
 }
 
-cpp_nested_bipartite_minimize <- function(pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, r_shrink, n_cand, q_max) {
-    .Call(`_rgraphtool_cpp_nested_bipartite_minimize`, pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, r_shrink, n_cand, q_max)
+cpp_nested_bipartite_minimize <- function(pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, r_shrink, n_cand, mh_sweeps, q_max) {
+    .Call(`_rgraphtool_cpp_nested_bipartite_minimize`, pointer, type_vec, degree_corrected, distributed, bp_edge_prior, W, cov_types, cov_params, eweight, r_shrink, n_cand, mh_sweeps, q_max)
 }
 
 cpp_block_factor_sample <- function(Z, init, levels, grid, positive, sweeps, burnin, thin, merge_split, merge_split_upper, verbose, layer_sizes, spike, count_prior) {

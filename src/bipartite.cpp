@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <memory>
 #include <numeric>
 #include <queue>
 #include <string>
@@ -1155,143 +1157,149 @@ public:
         return out;
     }
 
-    // Greedy zero-temperature single-node refinement sweeps
-    int greedy_sweep(int niter, double c_prop, BpRng& rng,
-                     int B0_min, int B0_max, int B1_min, int B1_max) {
-        int total_moved = 0;
-        std::vector<int> verts(g->N);
-        std::iota(verts.begin(), verts.end(), 0);
-        for (int it = 0; it < niter; ++it) {
-            rng.shuffle(verts);
-            int moved = 0;
-            for (int v : verts) {
-                int r = b[v];
-                int t = g->vtype[v];
+    // One single-node sweep over the existing blocks, in the order of
+    // `verts`, as graph-tool's Multilevel::mh_sweep: proposals follow the
+    // edges (c = 0), no block is created, and a block is emptied only while
+    // the total number of blocks stays at or above B_tot_min and its side at
+    // or above its own minimum. A move that lowers the description length is
+    // made; one that raises it by dS is made with probability exp(-beta * dS)
+    // (never at beta = inf). Returns the change in description length.
+    double level_sweep(BpRng& rng, const std::vector<int>& verts,
+                       int B_tot_min, int B0_min, int B1_min,
+                       double beta = BP_INF) {
+        double S = 0.0;
+        for (int v : verts) {
+            int r = b[v];
+            int t = g->vtype[v];
+            if (B_type[t] <= 1) continue;
+            int s = propose_block(v, 0.0, 0.0, rng, B_type[t]);
+            if (s < 0 || s == r) continue;
+            if (wr[r] == 1) {
                 int Bmin_t = (t == 0) ? B0_min : B1_min;
-                int Bmax_t = (t == 0) ? B0_max : B1_max;
-                if (wr[r] == 1 && B_type[t] <= Bmin_t) continue;
-                int s = propose_block(v, c_prop, 0.01, rng, Bmax_t);
-                if (s == r) continue;
-                if (s < 0 && B_type[t] >= Bmax_t) continue;
-                double dS = move_delta(v, s);
-                if (dS < -1e-12) {
-                    move_vertex(v, s);
-                    moved++;
-                }
+                if (B_type[t] <= Bmin_t || B_type[0] + B_type[1] <= B_tot_min) continue;
             }
-            total_moved += moved;
-            if (moved == 0) break;
+            double dS = move_delta(v, s);
+            if (dS < 0.0 ||
+                (std::isfinite(beta) && std::isfinite(dS) && rng.unif() < std::exp(-beta * dS))) {
+                move_vertex(v, s);
+                S += dS;
+            }
         }
-        return total_moved;
+        return S;
     }
 
-    // Parallel agglomerative merge sweep within type c (reduces B_type[c] toward target_Bc)
-    bool merge_sweep_type(int c, int target_Bc, int n_cand, BpRng& rng) {
-        const auto& act = active_by_type[c];
-        int Bc = static_cast<int>(act.size());
-        if (Bc <= target_Bc || Bc <= 1) return false;
+    // Merge sweep over both sides, as graph-tool's Multilevel::merge_sweep.
+    // Every block draws `niter` candidate partners through its own vertices
+    // (random partners of its side if that finds none) and keeps the best.
+    // The best merges are then made in order of cost, each cost computed
+    // again just before the merge, until B0 + B1 reaches B_target. Blocks of
+    // a side that is not `allowed`, or is at its minimum `lo`, are left alone.
+    // With `strict`, the merges stop at the first one that would raise the
+    // description length. Returns the number of merges made.
+    int merge_sweep_levels(int B_target, const int* lo, const bool* allowed,
+                           int niter, BpRng& rng, bool strict = false) {
+        if (B_type[0] + B_type[1] <= B_target) return 0;
+        std::vector<int> rlist;
+        for (int c = 0; c < 2; ++c) {
+            if (!allowed[c] || B_type[c] <= lo[c] || B_type[c] < 2) continue;
+            rlist.insert(rlist.end(), active_by_type[c].begin(), active_by_type[c].end());
+        }
+        if (rlist.empty()) return 0;
 
-        int n_merges_goal = std::max(1, Bc - target_Bc);
-
-        // Build per-block vertex lists once
         std::vector<std::vector<int>> blk_verts(B_cap);
         for (int v = 0; v < g->N; ++v) {
-            if (g->vtype[v] == c) blk_verts[b[v]].push_back(v);
+            if (allowed[g->vtype[v]]) blk_verts[b[v]].push_back(v);
         }
 
-        // Pre-generate candidate merge targets per block in act (deterministic via RRng)
-        std::vector<std::vector<int>> cands(Bc);
-        for (int i = 0; i < Bc; ++i) {
-            int r = act[i];
-            if (Bc <= n_cand + 1) {
-                for (int j = 0; j < Bc; ++j) {
-                    if (act[j] != r) cands[i].push_back(act[j]);
-                }
-            } else {
-                // 2-hop neighbor blocks of r + random blocks in act
-                bp_hash_map<int, bool> seen;
-                seen[r] = true;
-                for (const auto& qkv : blk_nbrs[r]) {
-                    int q = qkv.first;
-                    for (const auto& skv : blk_nbrs[q]) {
-                        int s = skv.first;
-                        if (seen.find(s) == seen.end()) {
-                            seen[s] = true;
-                            cands[i].push_back(s);
-                            if (static_cast<int>(cands[i].size()) >= n_cand) break;
-                        }
-                    }
-                    if (static_cast<int>(cands[i].size()) >= n_cand) break;
-                }
-                int tries = 0;
-                while (static_cast<int>(cands[i].size()) < n_cand && tries < n_cand * 3) {
-                    int s = act[rng.index(static_cast<size_t>(Bc))];
-                    if (seen.find(s) == seen.end()) {
-                        seen[s] = true;
-                        cands[i].push_back(s);
-                    }
-                    tries++;
-                }
+        // Candidates are drawn serially, so results do not depend on threads
+        size_t R = rlist.size();
+        std::vector<std::vector<int>> cands(R);
+        for (size_t i = 0; i < R; ++i) {
+            int r = rlist[i];
+            auto& cs = cands[i];
+            const auto& vs = blk_verts[r];
+            auto add = [&](int s) {
+                if (s < 0 || s == r) return;
+                if (std::find(cs.begin(), cs.end(), s) == cs.end()) cs.push_back(s);
+            };
+            for (int k = 0; k < niter; ++k) {
+                int v = vs[rng.index(vs.size())];
+                add(propose_block(v, 0.0, 0.0, rng, 0));
+            }
+            if (cs.empty()) {
+                const auto& act = active_by_type[btype[r]];
+                for (int k = 0; k < niter; ++k) add(act[rng.index(act.size())]);
             }
         }
 
-        // Parallel read-only evaluation of best merge partner for each block r in act
-        struct MergeProposal {
-            double dS = BP_INF;
-            int r = -1;
-            int s = -1;
-        };
-        std::vector<MergeProposal> best(Bc);
-        rgt_parallel::parallel_for(static_cast<size_t>(Bc), rgt_parallel::get_num_threads(),
-                                   [&](int /*tid*/, size_t lo, size_t hi) {
-            for (size_t i = lo; i < hi; ++i) {
-                int r = act[i];
-                double best_dS = BP_INF;
-                int best_s = -1;
+        std::vector<int> best_s(R, -1);
+        std::vector<double> best_dS(R, BP_INF);
+        rgt_parallel::parallel_for(R, rgt_parallel::get_num_threads(),
+                                   [&](int /*tid*/, size_t lo_i, size_t hi_i) {
+            for (size_t i = lo_i; i < hi_i; ++i) {
                 for (int s : cands[i]) {
-                    double dS = merge_delta(r, s);
-                    if (dS < best_dS) {
-                        best_dS = dS;
-                        best_s = s;
+                    double dS = merge_delta(rlist[i], s);
+                    if (dS < best_dS[i]) {
+                        best_dS[i] = dS;
+                        best_s[i] = s;
                     }
                 }
-                best[i] = {best_dS, r, best_s};
             }
         });
 
-        // Sort proposals by dS ascending and commit greedily (re-checking validity)
-        std::sort(best.begin(), best.end(), [](const MergeProposal& a, const MergeProposal& b) {
-            return a.dS < b.dS;
-        });
+        std::vector<std::pair<int, int>> pairs;
+        std::vector<double> dS;
+        for (size_t i = 0; i < R; ++i) {
+            if (best_s[i] < 0 || !std::isfinite(best_dS[i])) continue;
+            pairs.emplace_back(rlist[i], best_s[i]);
+            dS.push_back(best_dS[i]);
+        }
+        auto cmp = [&](size_t i, size_t j) { return dS[i] > dS[j]; };
+        std::priority_queue<size_t, std::vector<size_t>, decltype(cmp)> queue(cmp);
+        std::vector<size_t> pis(pairs.size());
+        std::iota(pis.begin(), pis.end(), 0);
+        rng.shuffle(pis);
+        for (size_t i : pis) queue.push(i);
 
-        int merged = 0;
-        std::vector<int> redirect(B_cap, -1);
+        std::vector<int> root(B_cap, -1);
         auto resolve = [&](int x) {
-            while (redirect[x] != -1) x = redirect[x];
+            while (root[x] != -1) x = root[x];
             return x;
         };
 
-        for (const auto& prop : best) {
-            if (merged >= n_merges_goal || B_type[c] <= target_Bc) break;
-            if (prop.r < 0 || prop.s < 0 || !std::isfinite(prop.dS)) continue;
-            int r = resolve(prop.r);
-            int s = resolve(prop.s);
-            if (r == s || wr[r] == 0 || wr[s] == 0) continue;
-            // Merge smaller into larger to minimize vertex moves
+        int merged = 0;
+        while (B_type[0] + B_type[1] > B_target && !queue.empty()) {
+            size_t i = queue.top();
+            queue.pop();
+            int r = resolve(pairs[i].first);
+            int s = resolve(pairs[i].second);
+            if (r == s) continue;
+            if (B_type[btype[r]] <= lo[btype[r]]) continue;
+            double ndS = merge_delta(r, s);
+            if (!std::isfinite(ndS)) continue;
+            if (!queue.empty() && ndS > dS[queue.top()]) {
+                dS[i] = ndS;
+                pairs[i] = {r, s};
+                queue.push(i);
+                continue;
+            }
+            if (strict && ndS > 0.0) break;
+            // Merge the smaller block into the larger to move fewer vertices
             if (blk_verts[r].size() > blk_verts[s].size()) std::swap(r, s);
             merge_blocks(r, s, blk_verts);
             blk_verts[s].insert(blk_verts[s].end(), blk_verts[r].begin(), blk_verts[r].end());
             blk_verts[r].clear();
-            redirect[r] = s;
+            root[r] = s;
             merged++;
         }
-        return merged > 0;
+        return merged;
     }
 
     // Finite-temperature Metropolis-Hastings sweep (single-node + optional merge-split)
     void mcmc_sweep(double beta, double d_empty, bool multiflip,
                     int B0_min, int B0_max, int B1_min, int B1_max,
-                    BpRng& rng, int& n_attempts, int& n_accepted) {
+                    BpRng& rng, int& n_attempts, int& n_accepted,
+                    int gibbs_sweeps = 10) {
         std::vector<int> verts(g->N);
         std::iota(verts.begin(), verts.end(), 0);
         rng.shuffle(verts);
@@ -1340,7 +1348,10 @@ public:
 
             double log_acc;
             if (std::isinf(beta)) {
-                log_acc = (dS < -1e-12) ? 1.0 : -1.0;
+                // greedy: a move that does not shorten the description is
+                // never made (a finite value here would be read as a log
+                // probability and accepted at random)
+                log_acc = (dS < -1e-12) ? 0.0 : -BP_INF;
             } else {
                 log_acc = -beta * dS + (lp_rev - lp_fwd);
             }
@@ -1351,79 +1362,297 @@ public:
             }
         }
 
-        // Optional within-type merge / split proposal for faster mixing
+        // Merge, split and merge-split proposals within each type
         if (multiflip) {
             for (int c = 0; c < 2; ++c) {
-                int Bc = B_type[c];
                 int Bmin_c = (c == 0) ? B0_min : B1_min;
                 int Bmax_c = (c == 0) ? B0_max : B1_max;
-                if (Bc >= 2 && Bc > Bmin_c && rng.unif() < 0.5) {
-                    // Propose random merge of two blocks in type c
-                    const auto& act = active_by_type[c];
-                    int i = static_cast<int>(rng.index(static_cast<size_t>(Bc)));
-                    int j = static_cast<int>(rng.index(static_cast<size_t>(Bc - 1)));
-                    if (j >= i) j++;
-                    int r = act[i], s = act[j];
-                    n_attempts++;
-                    double dS = merge_delta(r, s);
-                    // Balance with random split reverse probability:
-                    // Merge picks unordered pair {r,s} with prob 1 / C(Bc, 2).
-                    // Reverse split picks merged block (1/(Bc-1)) and random non-empty
-                    // bipartition of its (nr+ns) vertices (1 / (2^(nr+ns-1) - 1)).
-                    int64_t n_tot = wr[r] + wr[s];
-                    double lp_fwd = -bp_math().lbinom(Bc, 2);
-                    double lp_rev = -bp_math().logi(Bc - 1) -
-                                    std::log(std::ldexp(1.0, static_cast<int>(std::min<int64_t>(n_tot - 1, 50))) - 1.0);
-                    if (n_tot - 1 > 50) {
-                        lp_rev = -bp_math().logi(Bc - 1) - static_cast<double>(n_tot - 1) * std::log(2.0);
-                    }
-                    double log_acc = std::isinf(beta) ? ((dS < -1e-12) ? 1.0 : -1.0)
-                                                      : (-beta * dS + (lp_rev - lp_fwd));
-                    if (log_acc >= 0.0 || (std::isfinite(log_acc) && std::log(rng.unif()) < log_acc)) {
-                        std::vector<std::vector<int>> bv(B_cap);
-                        for (int v = 0; v < g->N; ++v) if (b[v] == r) bv[r].push_back(v);
-                        merge_blocks(r, s, bv);
-                        n_accepted++;
-                    }
-                } else if (Bc < Bmax_c) {
-                    // Propose random split of a block with size >= 2 in type c
-                    std::vector<int> splittable;
-                    for (int r : active_by_type[c]) if (wr[r] >= 2) splittable.push_back(r);
-                    if (splittable.empty()) continue;
-                    int r = splittable[rng.index(splittable.size())];
-                    std::vector<int> verts_r;
-                    for (int v = 0; v < g->N; ++v) if (b[v] == r) verts_r.push_back(v);
-                    // Random non-empty proper subset
-                    std::vector<int> move_set;
-                    do {
-                        move_set.clear();
-                        for (int v : verts_r) if (rng.unif() < 0.5) move_set.push_back(v);
-                    } while (move_set.empty() || move_set.size() == verts_r.size());
-
-                    n_attempts++;
-                    double S_before = entropy();
-                    int s_new = move_vertex(move_set[0], -1);
-                    for (size_t k = 1; k < move_set.size(); ++k) move_vertex(move_set[k], s_new);
-                    double S_after = entropy();
-                    double dS = S_after - S_before;
-
-                    int64_t n_tot = static_cast<int64_t>(verts_r.size());
-                    double lp_fwd = -bp_math().logi(static_cast<int64_t>(splittable.size())) -
-                                    ((n_tot - 1 <= 50)
-                                     ? std::log(std::ldexp(1.0, static_cast<int>(n_tot - 1)) - 1.0)
-                                     : static_cast<double>(n_tot - 1) * std::log(2.0));
-                    double lp_rev = -bp_math().lbinom(Bc + 1, 2);
-                    double log_acc = std::isinf(beta) ? ((dS < -1e-12) ? 1.0 : -1.0)
-                                                      : (-beta * dS + (lp_rev - lp_fwd));
-                    if (log_acc >= 0.0 || (std::isfinite(log_acc) && std::log(rng.unif()) < log_acc)) {
-                        n_accepted++;
-                    } else {
-                        // Revert split
-                        for (int v : move_set) move_vertex(v, r);
-                    }
+                // A split is reversed by a merge, so the two are drawn with
+                // equal probability whatever the state; an attempt that
+                // cannot be made in this state counts as rejected.
+                for (int k = 0; k < 3; ++k) {
+                    ++n_attempts;
+                    size_t kind = rng.index(3);
+                    if (kind == 0) n_accepted += split_move(c, beta, Bmax_c, gibbs_sweeps, rng);
+                    else if (kind == 1) n_accepted += merge_move(c, beta, Bmin_c, gibbs_sweeps, rng);
+                    else n_accepted += mergesplit_move(c, beta, gibbs_sweeps, rng);
                 }
             }
         }
+    }
+
+private:
+    // -----------------------------------------------------------------------
+    // Merge and split moves, after graph-tool's MergeSplit (loops/merge_split.hh).
+    //
+    // A split of a set of vertices into two blocks is proposed in three
+    // steps. A stage places the vertices from scratch (at random, or one by
+    // one with probability proportional to exp(-beta * dS): graph-tool's
+    // random and scatter stages). `gibbs_sweeps - 1` Gibbs sweeps between the
+    // two blocks follow, the first half at beta = 1. That gives the launch
+    // state, which depends on the set of vertices only, not on how they were
+    // divided before. One more Gibbs sweep from the launch state gives the
+    // proposal, and its probability is the proposal probability. The reverse
+    // probability of a merge is the probability that this last sweep, from a
+    // launch state drawn the same way, recreates the two merged blocks: the
+    // sweep is replayed with every outcome forced.
+    //
+    // A vertex alone in its block stays there, so both blocks stay occupied.
+    // Block ids are not stable (an emptied block is freed), so a division is
+    // held as one flag per vertex, and the two divisions that differ by
+    // swapping the blocks count as the same proposal.
+    //
+    // Not ported: the coalesce stage, and the choice of the merge partner
+    // through the edges (pairs of blocks are chosen uniformly here).
+
+    double _ms_acc = 0.0;  // description length change since the move started
+
+    static double lse(double a, double b) {
+        if (a == -BP_INF) return b;
+        if (b == -BP_INF) return a;
+        double m = std::max(a, b);
+        return m + std::log(std::exp(a - m) + std::exp(b - m));
+    }
+
+    int ms_apply(int v, int s) {
+        if (s >= 0 && b[v] == s) return s;
+        _ms_acc += move_delta(v, s);
+        return move_vertex(v, s);
+    }
+
+    std::vector<int> ms_members(int r) const {
+        std::vector<int> out;
+        for (int v = 0; v < g->N; ++v) if (b[v] == r) out.push_back(v);
+        return out;
+    }
+
+    void ms_all_to(const std::vector<int>& vs, int r1) {
+        for (int v : vs) ms_apply(v, r1);
+    }
+
+    // Puts the vertices with `second` set in one new block and the others in
+    // r1. Both sides must be non-empty. Returns the new block.
+    int ms_set(const std::vector<int>& vs, const std::vector<char>& second, int r1) {
+        ms_all_to(vs, r1);
+        int r2 = -1;
+        for (size_t i = 0; i < vs.size(); ++i) {
+            if (second[i]) r2 = ms_apply(vs[i], r2);
+        }
+        return r2;
+    }
+
+    // One Gibbs step of v between r1 and r2. With target < 0 the block is
+    // sampled; otherwise v is put in block `target`. Returns the log
+    // probability of the outcome (0 at beta = inf, where the better block is
+    // taken).
+    double ms_gibbs(int v, int r1, int r2, double beta, int target, BpRng& rng) {
+        int cur = b[v];
+        int other = (cur == r1) ? r2 : r1;
+        if (wr[cur] == 1) return (target == other) ? -BP_INF : 0.0;
+        double dS = move_delta(v, other);
+        if (std::isinf(beta)) {
+            if (target < 0 ? (dS < 0.0) : (target == other)) {
+                _ms_acc += dS;
+                move_vertex(v, other);
+            }
+            return 0.0;
+        }
+        double x = -beta * dS;  // log odds of the other block
+        double lp_other = (x > 0) ? -std::log1p(std::exp(-x)) : x - std::log1p(std::exp(x));
+        double lp_cur = (x > 0) ? -x - std::log1p(std::exp(-x)) : -std::log1p(std::exp(x));
+        bool go = (target < 0) ? (rng.unif() < std::exp(lp_other)) : (target == other);
+        if (go) {
+            if (!std::isfinite(dS)) return -BP_INF;
+            _ms_acc += dS;
+            move_vertex(v, other);
+            return lp_other;
+        }
+        return lp_cur;
+    }
+
+    // Launch state for a division of vs, all of which are in r1 (at least two
+    // vertices). Shuffles vs, which fixes the order of the sweeps. Returns
+    // the second block and sets `launch` to the division.
+    int ms_launch(std::vector<int>& vs, int r1, double beta, int gibbs_sweeps,
+                  std::vector<char>& launch, BpRng& rng) {
+        rng.shuffle(vs);
+        size_t n = vs.size();
+        // the first vertex stays in r1 and the second opens the other block
+        int r2 = ms_apply(vs[1], -1);
+        if (n > 2) {
+            if (rng.unif() < 0.5) {
+                // random stage
+                for (size_t i = 2; i < n; ++i)
+                    if (rng.unif() < 0.5) ms_apply(vs[i], r2);
+            } else {
+                // scatter stage: from a block of their own, the other
+                // vertices go to r1 or r2 one by one
+                int t = ms_apply(vs[2], -1);
+                for (size_t i = 3; i < n; ++i) ms_apply(vs[i], t);
+                double bs = std::isinf(beta) ? beta : std::min(beta, 1.0);
+                for (size_t i = 2; i < n; ++i) {
+                    double d1 = move_delta(vs[i], r1);
+                    double d2 = move_delta(vs[i], r2);
+                    bool to2;
+                    if (std::isinf(bs)) {
+                        to2 = d2 < d1;
+                    } else {
+                        double x = -bs * (d2 - d1);
+                        double p2 = (x > 0) ? 1.0 / (1.0 + std::exp(-x)) : std::exp(x) / (1.0 + std::exp(x));
+                        to2 = rng.unif() < p2;
+                    }
+                    ms_apply(vs[i], to2 ? r2 : r1);
+                }
+            }
+            for (int sw = 1; sw < gibbs_sweeps; ++sw) {
+                double bsw = (!std::isinf(beta) && sw <= (gibbs_sweeps - 1) / 2) ? 1.0 : beta;
+                for (int v : vs) ms_gibbs(v, r1, r2, bsw, -1, rng);
+            }
+        }
+        launch.resize(n);
+        for (size_t i = 0; i < n; ++i) launch[i] = (b[vs[i]] == r2);
+        return r2;
+    }
+
+    // The last sweep, sampled: sets `prop` and returns its log probability.
+    double ms_scan_sample(const std::vector<int>& vs, int r1, int r2, double beta,
+                          std::vector<char>& prop, BpRng& rng) {
+        double lp = 0.0;
+        prop.resize(vs.size());
+        for (size_t i = 0; i < vs.size(); ++i) {
+            lp += ms_gibbs(vs[i], r1, r2, beta, -1, rng);
+            prop[i] = (b[vs[i]] == r2);
+        }
+        return lp;
+    }
+
+    // Log probability that the last sweep, from the launch state, gives the
+    // division `target` (or its swap, with flip). Leaves the state anywhere.
+    double ms_scan_prob(const std::vector<int>& vs, const std::vector<char>& launch,
+                        const std::vector<char>& target, bool flip, int r1,
+                        double beta, BpRng& rng) {
+        int r2 = ms_set(vs, launch, r1);
+        double lp = 0.0;
+        for (size_t i = 0; i < vs.size(); ++i) {
+            bool sec = flip ? !target[i] : target[i];
+            lp += ms_gibbs(vs[i], r1, r2, beta, sec ? r2 : r1, rng);
+            if (lp == -BP_INF) break;
+        }
+        return lp;
+    }
+
+    static bool ms_accept(double log_a, BpRng& rng) {
+        if (std::isnan(log_a)) return false;
+        return log_a >= 0.0 || std::log(rng.unif()) < log_a;
+    }
+
+    int ms_random_block(int c, BpRng& rng) const {
+        const auto& act = active_by_type[c];
+        return act[rng.index(act.size())];
+    }
+
+    // Two distinct blocks of type c, every unordered pair equally likely
+    std::pair<int, int> ms_random_pair(int c, BpRng& rng) const {
+        const auto& act = active_by_type[c];
+        size_t i = rng.index(act.size());
+        size_t j = rng.index(act.size() - 1);
+        if (j >= i) ++j;
+        return {act[i], act[j]};
+    }
+
+    int split_move(int c, double beta, int Bmax_c, int gibbs_sweeps, BpRng& rng) {
+        int Bc = B_type[c];
+        if (Bc < 1 || Bc >= Bmax_c) return 0;
+        int r1 = ms_random_block(c, rng);
+        if (wr[r1] < 2) return 0;
+        std::vector<int> vs = ms_members(r1);
+        _ms_acc = 0.0;
+        std::vector<char> launch, prop;
+        int r2 = ms_launch(vs, r1, beta, gibbs_sweeps, launch, rng);
+        double lp_z = ms_scan_sample(vs, r1, r2, beta, prop, rng);
+        double dS = _ms_acc;
+        bool accept;
+        if (std::isinf(beta)) {
+            accept = dS < -1e-12;
+        } else {
+            double lp_zbar = ms_scan_prob(vs, launch, prop, true, r1, beta, rng);
+            double lp_fwd = -bp_math().logi(Bc) + lse(lp_z, lp_zbar);
+            double lp_rev = -bp_math().lbinom(Bc + 1, 2);
+            accept = ms_accept(-beta * dS + lp_rev - lp_fwd, rng);
+        }
+        if (accept) {
+            if (!std::isinf(beta)) ms_set(vs, prop, r1);
+            return 1;
+        }
+        ms_all_to(vs, r1);
+        return 0;
+    }
+
+    int merge_move(int c, double beta, int Bmin_c, int gibbs_sweeps, BpRng& rng) {
+        int Bc = B_type[c];
+        if (Bc < 2 || Bc <= Bmin_c) return 0;
+        auto [r1, r2] = ms_random_pair(c, rng);
+        std::vector<int> vs = ms_members(r1);
+        size_t n1 = vs.size();
+        for (int v : ms_members(r2)) vs.push_back(v);
+        std::vector<int> first(vs.begin(), vs.begin() + n1);
+        _ms_acc = 0.0;
+        ms_all_to(vs, r1);
+        double dS = _ms_acc;
+        bool accept;
+        if (std::isinf(beta)) {
+            accept = dS < -1e-12;
+        } else {
+            std::vector<char> launch, orig(vs.size());
+            ms_launch(vs, r1, beta, gibbs_sweeps, launch, rng);
+            for (size_t i = 0; i < vs.size(); ++i)
+                orig[i] = std::find(first.begin(), first.end(), vs[i]) == first.end();
+            double lp_z = ms_scan_prob(vs, launch, orig, false, r1, beta, rng);
+            double lp_zbar = ms_scan_prob(vs, launch, orig, true, r1, beta, rng);
+            double lp_rev = -bp_math().logi(Bc - 1) + lse(lp_z, lp_zbar);
+            double lp_fwd = -bp_math().lbinom(Bc, 2);
+            accept = ms_accept(-beta * dS + lp_rev - lp_fwd, rng);
+            if (accept) ms_all_to(vs, r1);
+            else ms_set(vs, orig, r1);
+            return accept ? 1 : 0;
+        }
+        if (!accept) {
+            std::vector<char> orig(vs.size());
+            for (size_t i = 0; i < vs.size(); ++i) orig[i] = (i >= n1);
+            ms_set(vs, orig, r1);
+        }
+        return accept ? 1 : 0;
+    }
+
+    int mergesplit_move(int c, double beta, int gibbs_sweeps, BpRng& rng) {
+        int Bc = B_type[c];
+        if (Bc < 2) return 0;
+        auto [r1, r2] = ms_random_pair(c, rng);
+        std::vector<int> vs = ms_members(r1);
+        size_t n1 = vs.size();
+        for (int v : ms_members(r2)) vs.push_back(v);
+        std::vector<int> first(vs.begin(), vs.begin() + n1);
+        _ms_acc = 0.0;
+        ms_all_to(vs, r1);
+        std::vector<char> launch, prop, orig(vs.size());
+        int r2n = ms_launch(vs, r1, beta, gibbs_sweeps, launch, rng);
+        for (size_t i = 0; i < vs.size(); ++i)
+            orig[i] = std::find(first.begin(), first.end(), vs[i]) == first.end();
+        double lp_prop = ms_scan_sample(vs, r1, r2n, beta, prop, rng);
+        double dS = _ms_acc;
+        bool accept;
+        if (std::isinf(beta)) {
+            accept = dS < -1e-12;
+            if (!accept) ms_set(vs, orig, r1);
+            return accept ? 1 : 0;
+        }
+        lp_prop = lse(lp_prop, ms_scan_prob(vs, launch, prop, true, r1, beta, rng));
+        double lp_orig = lse(ms_scan_prob(vs, launch, orig, false, r1, beta, rng),
+                             ms_scan_prob(vs, launch, orig, true, r1, beta, rng));
+        // the pair is chosen with the same probability before and after
+        accept = ms_accept(-beta * dS + lp_orig - lp_prop, rng);
+        ms_set(vs, accept ? prop : orig, r1);
+        return accept ? 1 : 0;
     }
 };
 
@@ -1481,6 +1710,243 @@ BpGraphData build_upper_bp_graph(const BipartiteBlockState& lower) {
 // ===========================================================================
 // Exported Rcpp entry points
 // ===========================================================================
+
+// ---------------------------------------------------------------------------
+// Multilevel search for the number of blocks, following graph-tool's
+// Multilevel::stage_multilevel (inference/loops/multilevel.hh, 4.2).
+//
+// From the starting partition, blocks are merged level by level: each level
+// has round(B * r) blocks, reached by merge sweeps and followed by up to
+// `mh_sweeps` single-node sweeps that keep the number of blocks. The partition of every
+// level is kept, and the number of blocks is found by a bisection search over
+// B = B0 + B1 that can return to any level it has visited.
+//
+// Differences from graph-tool, which has one block count for all vertices:
+//   - each side has its own range. A side above its maximum is merged down to
+//     it first, alone, and no merge takes a side below its minimum;
+//   - the costs of the merges are computed again before each merge, which
+//     graph-tool does only with parallel_merge = False (not its default);
+//   - the sweeps from singletons propose blocks as all other sweeps do, in
+//     proportion to the edges between blocks, where graph-tool takes a
+//     cheaper proposal there (a neighbour of a member of a neighbour's block).
+
+struct BpSearchParams {
+    double r = 0.9;
+    int merge_sweeps = 10;
+    int mh_sweeps = 10;
+    double init_r = 0.99;
+    int init_min_iter = 8;
+    int init_min_iter_beta = 4;
+    double init_beta = 1.0;
+    double epsilon = 1e-3;
+};
+
+struct BpSearchResult {
+    std::vector<int> b;
+    double S = BP_INF;
+};
+
+template <class MakeState>
+BpSearchResult bp_multilevel_search(const std::vector<int>& init_b,
+                                    MakeState&& make_state,
+                                    int B0_min, int B0_max, int B1_min, int B1_max,
+                                    bool init_sweeps,
+                                    const BpSearchParams& p, BpRng& rng) {
+    std::unique_ptr<BipartiteBlockState> st = make_state(init_b);
+    const int lo[2] = {B0_min, B1_min};
+    const int hi[2] = {B0_max, B1_max};
+    const bool both[2] = {true, true};
+    const double r = std::min(0.99, std::max(0.05, p.r));
+
+    BpSearchResult out;
+    out.b = st->b;
+    if (st->B_type[0] < lo[0] || st->B_type[1] < lo[1]) return out;
+
+    std::vector<int> verts(st->g->N);
+    std::iota(verts.begin(), verts.end(), 0);
+    rng.shuffle(verts);
+    auto total = [&]() { return st->B_type[0] + st->B_type[1]; };
+    auto next_B = [&](int B, int floor_B) {
+        int nb = std::min(B - 1, static_cast<int>(std::lround(B * r)));
+        return std::max(nb, floor_B);
+    };
+    // Merge until the total is B_next. False if no merge is possible.
+    auto merge_to = [&](int B_next, const int* lo_, const bool* allowed) {
+        int stall = 0;
+        while (total() > B_next) {
+            if (st->merge_sweep_levels(B_next, lo_, allowed, p.merge_sweeps, rng) == 0) {
+                if (++stall >= 3) return false;
+            } else {
+                stall = 0;
+            }
+        }
+        return true;
+    };
+    auto sweeps = [&](int B_tot_min, int lo0, int lo1) {
+        for (int i = 0; i < p.mh_sweeps; ++i) {
+            double dS = st->level_sweep(rng, verts, B_tot_min, lo0, lo1);
+            if (std::abs(dS) < 1e-8) break;
+        }
+    };
+
+    // Single-node sweeps from the starting partition, the first ones at
+    // init_beta, until the number of blocks stops falling. Faster than
+    // merging from one block per vertex.
+    if (init_sweeps && r < 1.0) {
+        int i = 0;
+        int B_prev;
+        do {
+            Rcpp::checkUserInterrupt();
+            B_prev = total();
+            st->level_sweep(rng, verts, lo[0] + lo[1], lo[0], lo[1],
+                            i < p.init_min_iter_beta ? p.init_beta : BP_INF);
+            ++i;
+        } while ((i < p.init_min_iter ||
+                  static_cast<double>(total()) / B_prev < p.init_r) &&
+                 total() > lo[0] + lo[1]);
+    }
+
+    // A side above its maximum comes down to it first, alone
+    for (int c = 0; c < 2; ++c) {
+        bool allowed[2] = {c == 0, c == 1};
+        while (st->B_type[c] > hi[c]) {
+            Rcpp::checkUserInterrupt();
+            int other = st->B_type[1 - c];
+            int Bc_next = next_B(st->B_type[c], hi[c]);
+            if (!merge_to(Bc_next + other, lo, allowed)) return out;
+            sweeps(total(), lo[0], lo[1]);
+        }
+    }
+
+    struct Level {
+        double S;
+        std::vector<int> b;
+    };
+    std::map<int, Level> cache;
+    int cur_key = -1;
+    auto put_cache = [&]() {
+        int B = total();
+        if (cache.find(B) == cache.end()) cache[B] = Level{st->entropy(), st->b};
+        cur_key = B;
+    };
+    put_cache();
+
+    const int B_min = lo[0] + lo[1];
+    const int B_max = total();
+
+    // Description length at B blocks: from the nearest level above, merge
+    // and sweep down, keeping every level passed on the way
+    auto get_S = [&](int B) {
+        auto it = cache.lower_bound(B);
+        if (it->first == B) return it->second.S;
+        if (cur_key != it->first) {
+            st = make_state(it->second.b);
+            cur_key = it->first;
+        }
+        while (total() > B) {
+            Rcpp::checkUserInterrupt();
+            if (!merge_to(next_B(total(), B), lo, both)) return BP_INF;
+            sweeps(total(), lo[0], lo[1]);
+            put_cache();
+        }
+        return cache[B].S;
+    };
+
+    auto random_mid = [&](int a, int b) {
+        if (a == b || b - a < 2) return a;
+        return a + 1 + static_cast<int>(rng.index(static_cast<size_t>(b - a - 1)));
+    };
+
+    if (B_max > B_min) {
+        // Bisection with random midpoints (graph-tool's random_bisect)
+        int x_min = B_min, x_max = B_max;
+        int x_mid = random_mid(x_min, x_max);
+        double f_max = get_S(x_max);
+        double f_min = get_S(x_min);
+        double f_mid = get_S(x_mid);
+        while (f_mid > f_min || f_mid > f_max) {
+            if (f_min < f_max) {
+                x_max = x_mid;
+                f_max = f_mid;
+                x_mid = random_mid(x_min, x_mid);
+            } else {
+                x_min = x_mid;
+                f_min = f_mid;
+                x_mid = random_mid(x_mid, x_max);
+            }
+            f_mid = get_S(x_mid);
+            if (x_min == x_mid && (x_max - x_mid) <= 1) break;
+        }
+        while (x_max - x_mid > 1 || x_mid - x_min > 1) {
+            bool upper = x_max - x_mid > x_mid - x_min;
+            int x = upper ? random_mid(x_mid, x_max) : random_mid(x_min, x_mid);
+            double f_x = get_S(x);
+            if (f_x < f_mid) {
+                if (upper) { x_min = x_mid; f_min = f_mid; }
+                else { x_max = x_mid; f_max = f_mid; }
+                x_mid = x;
+                f_mid = f_x;
+            } else {
+                if (upper) { x_max = x; f_max = f_x; }
+                else { x_min = x; f_min = f_x; }
+            }
+        }
+    }
+
+    for (const auto& kv : cache) {
+        if (kv.second.S < out.S) {
+            out.S = kv.second.S;
+            out.b = kv.second.b;
+        }
+    }
+    return out;
+}
+
+// Refinement, as graph-tool's refine_loop() (inference/minimize.py): a strict
+// merge step towards round(B * r) blocks, in which no merge raises the
+// description length, followed by up to `mh_sweeps` single-node sweeps. The
+// step is kept if the description length did not rise, and steps are repeated
+// until one changes it by a fraction of at most `epsilon`. No block is
+// created, so a partition within its ranges stays within them.
+template <class MakeState>
+BpSearchResult bp_multilevel_refine(const BpSearchResult& start, MakeState&& make_state,
+                                    int B0_min, int B1_min,
+                                    const BpSearchParams& p, BpRng& rng) {
+    BpSearchResult out = start;
+    if (!std::isfinite(start.S)) return out;
+    std::unique_ptr<BipartiteBlockState> st = make_state(start.b);
+    const int lo[2] = {B0_min, B1_min};
+    const bool both[2] = {true, true};
+    const double r = std::min(0.99, std::max(0.05, p.r));
+    std::vector<int> verts(st->g->N);
+    std::iota(verts.begin(), verts.end(), 0);
+    rng.shuffle(verts);
+
+    double delta = p.epsilon + 1.0;
+    while (delta > p.epsilon) {
+        Rcpp::checkUserInterrupt();
+        int B = st->B_type[0] + st->B_type[1];
+        if (B <= lo[0] + lo[1]) break;
+        int B_next = std::max(std::min(B - 1, static_cast<int>(std::lround(B * r))),
+                              lo[0] + lo[1]);
+        st->merge_sweep_levels(B_next, lo, both, p.merge_sweeps, rng, true);
+        for (int i = 0; i < p.mh_sweeps; ++i) {
+            double dS = st->level_sweep(rng, verts, B_next, lo[0], lo[1]);
+            if (std::abs(dS) < 1e-8) break;
+        }
+        double S = st->entropy();
+        double dS = S - out.S;
+        if (dS <= 0.0) {
+            out.S = S;
+            out.b = st->b;
+        } else {
+            st = make_state(out.b);
+            dS = 0.0;
+        }
+        delta = std::abs(out.S != 0.0 ? dS / out.S : dS);
+    }
+    return out;
+}
 
 // [[Rcpp::export]]
 double cpp_bipartite_entropy(SEXP pointer,
@@ -1560,6 +2026,7 @@ Rcpp::List cpp_bipartite_minimize(SEXP pointer,
                                   int B1_min, int B1_max,
                                   double r_shrink,
                                   int n_cand,
+                                  int mh_sweeps,
                                   bool refine,
                                   double q_max,
                                   Rcpp::Nullable<Rcpp::IntegerVector> init_blocks = R_NilValue) {
@@ -1594,94 +2061,27 @@ Rcpp::List cpp_bipartite_minimize(SEXP pointer,
         std::iota(b0.begin(), b0.end(), 0);
     }
 
-    BipartiteBlockState st(&gd, b0, degree_corrected, distributed, bp_edge_prior, true);
-
-    double best_S = BP_INF;
-    Rcpp::IntegerVector best_b = st.canonical_blocks();
-    int best_B0 = st.B_type[0], best_B1 = st.B_type[1];
-
-    auto check_best = [&]() {
-        if (st.B_type[0] >= B0_min && st.B_type[0] <= B0_max &&
-            st.B_type[1] >= B1_min && st.B_type[1] <= B1_max) {
-            double S = st.entropy();
-            if (S < best_S) {
-                best_S = S;
-                best_b = st.canonical_blocks();
-                best_B0 = st.B_type[0];
-                best_B1 = st.B_type[1];
-            }
-        }
+    auto make_state = [&](const std::vector<int>& bb) {
+        return std::make_unique<BipartiteBlockState>(&gd, bb, degree_corrected, distributed,
+                                                     bp_edge_prior, true);
     };
+    BpSearchParams sp;
+    sp.r = r_shrink;
+    sp.merge_sweeps = std::max(1, n_cand);
+    sp.mh_sweeps = std::max(0, mh_sweeps);
+    BpSearchResult found = bp_multilevel_search(b0, make_state, B0_min, B0_max, B1_min, B1_max,
+                                                init_blocks.isNull(), sp, rng);
 
-    check_best();
+    if (refine) found = bp_multilevel_refine(found, make_state, B0_min, B1_min, sp, rng);
 
-    // Agglomerative multilevel reduction alternating/jointly shrinking B0 and B1
-    while (st.B_type[0] > B0_min || st.B_type[1] > B1_min) {
-        Rcpp::checkUserInterrupt();
-        bool progressed = false;
-
-        // Shrink whichever side has more remaining headroom (or both proportionally)
-        for (int c = 0; c < 2; ++c) {
-            int Bc = st.B_type[c];
-            int Bmin_c = (c == 0) ? B0_min : B1_min;
-            if (Bc <= Bmin_c) continue;
-            int target = std::max(Bmin_c, static_cast<int>(std::floor(Bc / std::max(1.05, r_shrink))));
-            if (target >= Bc) target = Bc - 1;
-            if (st.merge_sweep_type(c, target, n_cand, rng)) {
-                progressed = true;
-            }
-        }
-
-        // Greedy single-node refinement sweeps at this scale
-        st.greedy_sweep(5, 0.5, rng, B0_min, B0_max, B1_min, B1_max);
-        check_best();
-
-        if (!progressed) break;
-    }
-
-    // Final refinement from best found state
-    if (refine) {
-        std::vector<int> b_best(gd.N);
-        for (int i = 0; i < gd.N; ++i) b_best[i] = best_b[i] - 1;
-        BipartiteBlockState st_ref(&gd, b_best, degree_corrected, distributed, bp_edge_prior, true);
-        st_ref.greedy_sweep(20, 0.5, rng, B0_min, B0_max, B1_min, B1_max);
-        // Also try strictly improving merges on each side
-        bool improved = true;
-        while (improved) {
-            improved = false;
-            for (int c = 0; c < 2; ++c) {
-                int Bmin_c = (c == 0) ? B0_min : B1_min;
-                if (st_ref.B_type[c] <= Bmin_c) continue;
-                const auto& act = st_ref.active_by_type[c];
-                int Bc = static_cast<int>(act.size());
-                double min_dS = -1e-12;
-                int br = -1, bs = -1;
-                if (Bc <= 64) {
-                    for (int i = 0; i < Bc; ++i) {
-                        for (int j = i + 1; j < Bc; ++j) {
-                            double dS = st_ref.merge_delta(act[i], act[j]);
-                            if (dS < min_dS) { min_dS = dS; br = act[i]; bs = act[j]; }
-                        }
-                    }
-                }
-                if (br >= 0 && bs >= 0) {
-                    std::vector<std::vector<int>> bv(st_ref.B_cap);
-                    for (int v = 0; v < gd.N; ++v) if (st_ref.b[v] == br) bv[br].push_back(v);
-                    st_ref.merge_blocks(br, bs, bv);
-                    st_ref.greedy_sweep(10, 0.5, rng, B0_min, B0_max, B1_min, B1_max);
-                    improved = true;
-                }
-            }
-        }
-        double S_ref = st_ref.entropy();
-        if (S_ref < best_S &&
-            st_ref.B_type[0] >= B0_min && st_ref.B_type[0] <= B0_max &&
-            st_ref.B_type[1] >= B1_min && st_ref.B_type[1] <= B1_max) {
-            best_S = S_ref;
-            best_b = st_ref.canonical_blocks();
-            best_B0 = st_ref.B_type[0];
-            best_B1 = st_ref.B_type[1];
-        }
+    double best_S = found.S;
+    Rcpp::IntegerVector best_b;
+    int best_B0, best_B1;
+    {
+        auto st = make_state(found.b);
+        best_b = st->canonical_blocks();
+        best_B0 = st->B_type[0];
+        best_B1 = st->B_type[1];
     }
 
     return Rcpp::List::create(
@@ -1720,6 +2120,8 @@ Rcpp::List cpp_bipartite_mcmc(SEXP pointer,
     double d_empty = Rcpp::as<double>(mcmc_opts["d"]);
     int niter = static_cast<int>(Rcpp::as<double>(mcmc_opts["niter"]));
     bool multiflip = Rcpp::as<bool>(mcmc_opts["multiflip"]);
+    int gibbs_sweeps = mcmc_opts.containsElementNamed("gibbs_sweeps")
+        ? std::max(1, static_cast<int>(Rcpp::as<double>(mcmc_opts["gibbs_sweeps"]))) : 10;
     int B0_min = gd.N_type[0] > 0 ? 1 : 0;
     int B0_max = gd.N_type[0];
     int B1_min = gd.N_type[1] > 0 ? 1 : 0;
@@ -1766,7 +2168,7 @@ Rcpp::List cpp_bipartite_mcmc(SEXP pointer,
     for (int sw = 1; sw <= total_sweeps; ++sw) {
         Rcpp::checkUserInterrupt();
         st.mcmc_sweep(beta, d_empty, multiflip, B0_min, B0_max, B1_min, B1_max,
-                      rng, n_attempts, n_accepted);
+                      rng, n_attempts, n_accepted, gibbs_sweeps);
         S_cur = st.entropy();
         actual_sweeps = sw;
         if (record_history) {
@@ -1862,6 +2264,7 @@ Rcpp::List cpp_nested_bipartite_minimize(SEXP pointer,
                                          Rcpp::NumericVector eweight,
                                          double r_shrink,
                                          int n_cand,
+                                         int mh_sweeps,
                                          double q_max) {
     bp_log_q().init((!std::isfinite(q_max) || q_max > 10000) ? 10000 : static_cast<size_t>(std::max(100.0, q_max)));
     const Graph& g = get_graph(pointer);
@@ -1881,6 +2284,11 @@ Rcpp::List cpp_nested_bipartite_minimize(SEXP pointer,
         );
     }
 
+    BpSearchParams sp;
+    sp.r = r_shrink;
+    sp.merge_sweeps = std::max(1, n_cand);
+    sp.mh_sweeps = std::max(0, mh_sweeps);
+
     int max_levels = 20;
     for (int l = 0; l < max_levels; ++l) {
         Rcpp::checkUserInterrupt();
@@ -1891,70 +2299,19 @@ Rcpp::List cpp_nested_bipartite_minimize(SEXP pointer,
         // Fit level l with flat bipartite minimization
         std::vector<int> b0(cur_g.N);
         std::iota(b0.begin(), b0.end(), 0);
-        BipartiteBlockState st(&cur_g, b0, (l == 0) ? degree_corrected : false,
-                               distributed, bp_edge_prior, true, l > 0);
-
-        double best_S = st.entropy();
-        Rcpp::IntegerVector best_b = st.canonical_blocks();
-        int best_B0 = st.B_type[0], best_B1 = st.B_type[1];
-
-        while (st.B_type[0] > B0_min || st.B_type[1] > B1_min) {
-            bool progressed = false;
-            for (int c = 0; c < 2; ++c) {
-                int Bc = st.B_type[c];
-                int Bmin_c = (c == 0) ? B0_min : B1_min;
-                if (Bc <= Bmin_c) continue;
-                int target = std::max(Bmin_c, static_cast<int>(std::floor(Bc / std::max(1.05, r_shrink))));
-                if (target >= Bc) target = Bc - 1;
-                if (st.merge_sweep_type(c, target, n_cand, rng)) progressed = true;
-            }
-            st.greedy_sweep(5, 0.5, rng, B0_min, N0, B1_min, N1);
-            double S = st.entropy();
-            if (S < best_S) {
-                best_S = S;
-                best_b = st.canonical_blocks();
-                best_B0 = st.B_type[0];
-                best_B1 = st.B_type[1];
-            }
-            if (!progressed) break;
-        }
-
-        // Reconstruct best state at level l and run greedy + merge refinement
-        std::vector<int> b_best(cur_g.N);
-        for (int i = 0; i < cur_g.N; ++i) b_best[i] = best_b[i] - 1;
-        BipartiteBlockState st_best(&cur_g, b_best, (l == 0) ? degree_corrected : false,
+        auto make_state = [&](const std::vector<int>& bb) {
+            return std::make_unique<BipartiteBlockState>(&cur_g, bb,
+                                                         (l == 0) ? degree_corrected : false,
+                                                         distributed, bp_edge_prior, true, l > 0);
+        };
+        BpSearchResult found = bp_multilevel_search(b0, make_state, B0_min, N0, B1_min, N1,
+                                                    true, sp, rng);
+        found = bp_multilevel_refine(found, make_state, B0_min, B1_min, sp, rng);
+        BipartiteBlockState st_best(&cur_g, found.b, (l == 0) ? degree_corrected : false,
                                     distributed, bp_edge_prior, true, l > 0);
-        st_best.greedy_sweep(20, 0.5, rng, B0_min, N0, B1_min, N1);
-        bool improved = true;
-        while (improved) {
-            improved = false;
-            for (int c = 0; c < 2; ++c) {
-                int Bmin_c = (c == 0) ? B0_min : B1_min;
-                if (st_best.B_type[c] <= Bmin_c) continue;
-                const auto& act = st_best.active_by_type[c];
-                int Bc = static_cast<int>(act.size());
-                double min_dS = -1e-12;
-                int br = -1, bs = -1;
-                if (Bc <= 64) {
-                    for (int i = 0; i < Bc; ++i) {
-                        for (int j = i + 1; j < Bc; ++j) {
-                            double dS = st_best.merge_delta(act[i], act[j]);
-                            if (dS < min_dS) { min_dS = dS; br = act[i]; bs = act[j]; }
-                        }
-                    }
-                }
-                if (br >= 0 && bs >= 0) {
-                    std::vector<std::vector<int>> bv(st_best.B_cap);
-                    for (int v = 0; v < cur_g.N; ++v) if (st_best.b[v] == br) bv[br].push_back(v);
-                    st_best.merge_blocks(br, bs, bv);
-                    st_best.greedy_sweep(10, 0.5, rng, B0_min, N0, B1_min, N1);
-                    improved = true;
-                }
-            }
-        }
-        best_b = st_best.canonical_blocks();
-        best_B0 = st_best.B_type[0];
-        best_B1 = st_best.B_type[1];
+        Rcpp::IntegerVector best_b = st_best.canonical_blocks();
+        int best_B0 = st_best.B_type[0];
+        int best_B1 = st_best.B_type[1];
 
         levels.push_back(best_b);
 

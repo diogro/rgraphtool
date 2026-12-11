@@ -1,3 +1,102 @@
+# rgraphtool 0.9.1
+
+* The bipartite minimizers (`minimize_bipartite_blockmodel_dl()`,
+  `minimize_nested_bipartite_blockmodel_dl()`) now search as graph-tool 4.2's
+  multilevel algorithm does: blocks are merged in levels that keep 90% of the
+  blocks, the single-vertex sweeps after each level keep the number of
+  blocks, every level is kept, and the number of blocks is found by
+  bisection. The result is refined by merge steps in which no merge raises
+  the description length. The earlier search halved the blocks at each level
+  and let the sweeps create blocks. On deep count data (about 100,000 UMIs
+  per cell) the sweeps re-created gene blocks as fast as the merges removed
+  them, and a fit of 400 cells by 1,000 genes did not end. With row blocks
+  fixed at two, 300 cells by 1,000 genes now take about 4 s (45 to 274 s
+  before) and reach a lower description length in each of three runs, and
+  1,000 cells take about 18 s. Fits of the same data differ from those of
+  0.9.0.
+* Bipartite MCMC (`mcmc_sweep()`, `mcmc_equilibrate()`, `sample_posterior()`
+  on a bipartite state) sampled the wrong distribution with
+  `multiflip = TRUE`, the default. The merge and split moves left the
+  probability of choosing a merge or a split out of the acceptance ratio,
+  and took the reverse of a merge to choose among all blocks where the split
+  chooses among blocks of two or more vertices. On a 3 x 4 count matrix the
+  total variation distance from the enumerated posterior was 0.28
+  (`edge_prior = "bipartite"`) and 0.08 (`"unipartite"`), with too many
+  blocks; it is now 0.014 and 0.005, the level of single-vertex moves alone.
+  Samples drawn with `multiflip = TRUE` in earlier versions should be drawn
+  again. The minimizers were not affected.
+* The bipartite merge, split and merge-split moves now propose a split as
+  graph-tool does: the vertices are placed at random or one by one, Gibbs
+  sweeps between the two blocks follow (`gibbs_sweeps`, the first half at
+  `beta = 1`), and the probability of the last sweep is the proposal
+  probability, replayed for the reverse move. The earlier uniformly random
+  split was almost never accepted for a block of more than about 20
+  vertices. On an 80 x 80 count matrix with four planted blocks per side,
+  200 sweeps from row blocks scattered over 10 blocks recover the planted
+  rows (adjusted Rand index 1.00) where single-vertex moves reach 0.63.
+* Bipartite MCMC at `beta = Inf` made 37% of the moves that lengthen the
+  description (a rejected move was coded as log probability -1). It is now
+  greedy.
+* Nested ranked MCMC (`mcmc_sweep()`, `mcmc_equilibrate()`,
+  `sample_posterior()` on a nested ranked state) never created or removed a
+  group at any level, and accepted every move that did not lengthen the
+  description whatever its proposal probabilities. Samples kept the starting
+  number of groups: on a 4-vertex graph the total variation distance from the
+  enumerated posterior was 0.87 to 0.94. It is now 0.006 to 0.019 in the
+  eight combinations of `distance`, `unique` and `degree_corrected`. The
+  sweep uses the moves of the nested weighted sampler: with probability `d` a
+  vertex splits off into a new group under the same parent, or a vertex
+  alone in its group joins a group with the same parent. A new group draws
+  its rank from the `M` ranks, or with `unique = TRUE` its place in the
+  order. Samples drawn from nested ranked states in earlier versions should
+  be drawn again.
+* The rank of a lone group can now change in ranked MCMC (flat and nested)
+  when ranks may repeat. It was fixed while there was one group.
+* Nested layered MCMC sampled a biased distribution: a vertex alone in its
+  block could move to a block under another parent, with the reverse taken
+  to be the creation of a block, and the levels above level 0 never changed
+  their number of groups. With three levels on a 4-vertex graph the total
+  variation distance from the enumerated posterior was 0.095; it is now
+  0.017, the sampling noise. It uses the same moves as the nested weighted
+  sampler. In both samplers the top level may split, as in the nested
+  weighted sampler; add a level with one group to keep a fixed root above
+  the levels of interest.
+* Flat ranked MCMC sampled a biased distribution in every mode, with
+  single-vertex moves alone too (total variation distance from the
+  enumerated posterior 0.05 to 0.24 on a 4-vertex graph). A new group took
+  whatever rank its slot last had instead of a proposed one, with
+  `unique = TRUE` sometimes a rank already in use, and a merge took the
+  reverse split to be uniform. The state is now the partition with the rank
+  of every group: a new group draws its rank from the `M` ranks, or with
+  `unique = TRUE` its place in the order, and merges and splits use
+  graph-tool's Gibbs split with a replayed reverse probability. The
+  distance is now 0.006 to 0.011. The sweep at `beta = Inf`, which the
+  minimizer uses, is unchanged. Samples drawn from ranked states in earlier
+  versions should be drawn again.
+* With `distance = TRUE` and `unique = TRUE` the order of the groups was
+  lost each time a ranked state was handed back to R. The groups are now
+  relabelled in rank order.
+* Nested overlap states came back from `overlap_mcmc_sweep()` and
+  `minimize_nested_overlap_blockmodel_dl()` with a scrambled hierarchy: the
+  upper levels listed the groups in order of first appearance among the
+  half-edges, and the half-edge labels in another order, so every group got
+  the parent of another whenever the two orders differed. The description
+  length of the returned state then differed from the one reported.
+* Nested overlap MCMC sampled a biased distribution (total variation
+  distance 0.036 on a 3-vertex path; now 0.004): a new group took the
+  parent its slot last had. It uses the split-off and absorb moves of the
+  nested weighted sampler at every level.
+* Nested weighted MCMC ignored `B_max`. It now bounds the groups of level 0.
+* `psingle`, `psplit`, `pmerge`, `pmergesplit` and `gibbs_sweeps` are read
+  by the unweighted flat and nested samplers only (the bipartite sampler
+  reads `gibbs_sweeps`). Changing one for a weighted, layered,
+  planted-partition, ranked or bipartite state now gives a warning instead
+  of doing nothing silently.
+* `control` of the bipartite minimizers: `r` is now the fraction of blocks
+  kept per level (default 0.9; a value above 1 is read as `1 / r`),
+  `merge_sweeps` replaces `n_cand`, and `mh_sweeps` is new. An unknown
+  control is an error.
+
 # rgraphtool 0.9.0
 
 * `knn_graph()` and `knn_neighbors()`: exact k-nearest-neighbour search on the

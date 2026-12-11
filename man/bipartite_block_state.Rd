@@ -124,8 +124,13 @@ compare_bipartite_models(graph, type = NULL, weights = NULL, types = NULL,
   length.}
   \item{cores}{Number of worker processes running the \code{nruns} independent starts in parallel (forked; \code{NULL} uses \code{getOption("rgraphtool.cores", 1L)}). Workers run single-threaded; results do not depend on \code{cores}. Unavailable on Windows.}
   \item{refine}{Logical; whether to perform zero-temperature refinement sweeps.}
-  \item{control}{Optional list of search controls (\code{r} shrink ratio,
-  \code{n_cand} merge candidates per block).}
+  \item{control}{Optional list of search controls, with graph-tool's
+  defaults: \code{r} (0.9), the fraction of blocks kept from one level of the
+  search to the next; \code{merge_sweeps} (10), the merge partners tried per
+  block; \code{mh_sweeps} (10), the most single-vertex sweeps after the merges
+  of a level. A smaller \code{r} is faster and finds worse fits. Before
+  0.9.1 \code{r} was the divisor (default 2), so a value above 1 is read as
+  \code{1 / r}.}
   \item{init_blocks}{Optional warm-start block assignment vector.}
   \item{state}{A bipartite or nested bipartite block state.}
   \item{level}{Hierarchy level (1-based) for nested bipartite states.}

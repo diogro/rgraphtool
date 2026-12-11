@@ -2394,6 +2394,10 @@ Rcpp::List cpp_nested_weighted_mcmc(SEXP pointer, Rcpp::List bs,
     double c = Rcpp::as<double>(mcmc_opts["c"]);
     int niter = static_cast<int>(Rcpp::as<double>(mcmc_opts["niter"]));
     size_t B_min = static_cast<size_t>(Rcpp::as<double>(mcmc_opts["B_min"]));
+    double bmax_d = mcmc_opts.containsElementNamed("B_max")
+        ? Rcpp::as<double>(mcmc_opts["B_max"]) : std::numeric_limits<double>::infinity();
+    size_t B_max = std::isinf(bmax_d) ? std::numeric_limits<size_t>::max()
+                                      : static_cast<size_t>(bmax_d);
     std::string mode = Rcpp::as<std::string>(eq_opts["mode"]);
 
     double total_dS = 0.0;
@@ -2432,6 +2436,7 @@ Rcpp::List cpp_nested_weighted_mcmc(SEXP pointer, Rcpp::List bs,
         int P = parent(r);
         double log_q_ratio;
         if (nr >= 2) {
+            if (l == 0 && static_cast<size_t>(B_l) >= B_max) return;
             bl[v] = B_l;
             if (has_up) bu.push_back(P);
             int K = 0;  // groups with parent P other than the new one (includes r)

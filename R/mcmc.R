@@ -107,6 +107,28 @@ build_mcmc_opts <- function(nested, beta = 1, niter = 1L, c = NULL, d = 0.01,
   opts
 }
 
+# The merge-split settings are read by the unweighted flat and nested
+# samplers only (the bipartite one reads gibbs_sweeps). Say so when a value
+# was changed for a sampler that will not use it.
+warn_ignored_mcmc_opts <- function(mcmc_opts, bipartite, other) {
+  if (!bipartite && !other) return(invisible())
+  changed <- c(
+    psingle = !identical(mcmc_opts$psingle, -1),
+    psplit = !identical(mcmc_opts$psplit, 1),
+    pmerge = !identical(mcmc_opts$pmerge, 1),
+    pmergesplit = !identical(mcmc_opts$pmergesplit, 1),
+    gibbs_sweeps = !bipartite && !identical(mcmc_opts$gibbs_sweeps, 10)
+  )
+  if (any(changed)) {
+    warning(sprintf(
+      "%s %s ignored by the sampler of this kind of state; it uses its own merge and split schedule",
+      paste(names(changed)[changed], collapse = ", "),
+      if (sum(changed) > 1L) "are" else "is"
+    ), call. = FALSE)
+  }
+  invisible()
+}
+
 run_native_mcmc <- function(state, mcmc_opts, eq_opts) {
   nested <- is_nested_state(state)
   weighted <- is_weighted_state(state)
@@ -116,6 +138,8 @@ run_native_mcmc <- function(state, mcmc_opts, eq_opts) {
   bipartite <- is_bipartite_state(state)
   pointer <- graph_pointer(state$graph)
   dist <- identical(state$degree_prior, "distributed")
+  warn_ignored_mcmc_opts(mcmc_opts, bipartite = bipartite,
+                         other = weighted || layered || pp || ranked)
   if (bipartite) {
     res <- cpp_bipartite_mcmc(pointer, state$type, state$blocks,
                               state$degree_corrected, dist,

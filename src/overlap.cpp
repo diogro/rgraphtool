@@ -1344,6 +1344,9 @@ public:
     int size(int r) const { return _wr[r]; }
     const std::vector<int>& occupied() const { return _occupied; }
     const std::vector<int>& blocks() const { return _b; }
+    // Group that x, a group of the level below that is empty now, will
+    // belong to when it is next filled
+    void set_absent_group(int x, int g) { _b[x] = g; }
     const std::vector<gt_hash_map<int, long>>& m_out() const { return _m_out; }
     const std::vector<gt_hash_map<int, long>>& m_in() const { return _m_in; }
     int empty_group() const { return _empty.empty() ? -1 : _empty.back(); }
@@ -1897,16 +1900,12 @@ public:
 
     // Export upper levels as contiguous 1-based R list matching level-0 group order.
     Rcpp::List external_upper_r() const {
-        // Level-0 group order matches half_edges_r() first-appearance order.
-        std::vector<int> lower;
-        gt_hash_map<int, int> seen;
-        for (int h = 0; h < _base.H(); ++h) {
-            int r = _base.group(h);
-            if (seen.find(r) == seen.end()) {
-                seen.emplace(r, static_cast<int>(lower.size()));
-                lower.push_back(r);
-            }
-        }
+        // Level-0 groups in the order of their labels in half_edges_r():
+        // sorted internal ids. (They used to be taken in order of first
+        // appearance among the half-edges, which gave every group the parent
+        // of another whenever the two orders differed.)
+        std::vector<int> lower = _base.occupied();
+        std::sort(lower.begin(), lower.end());
         Rcpp::List out(_up.size());
         for (size_t l = 0; l < _up.size(); ++l) {
             const auto& b = _up[l].blocks();
@@ -2993,98 +2992,117 @@ Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
     std::vector<double> entropies;
     double S = no.entropy();
 
+    // One sweep visits every half-edge, and every group of every level, once.
+    // With probability d the visit is a move that changes the number of
+    // groups of that level, otherwise a move between existing groups.
+    //
+    // Moves that change the number of groups, as in the nested weighted
+    // sweep:
+    //  - split-off: x, in a group r of two or more with parent P, moves to a
+    //    new group under P;
+    //  - absorb: x, alone in its group with parent P, joins one of the K other
+    //    groups with parent P, chosen uniformly; its group disappears.
+    // They are exact reverses of each other, and P always keeps a member, so
+    // no level above changes size: q_rev / q_fwd = 1/K for a split-off and K
+    // for an absorb. The groups of the top level share one implicit parent.
+    // A move between existing groups never empties one.
+    const double d_bc = (d > 0.0) ? std::min(d, 1.0) : 0.0;
+    const int L_no = no.levels();
+    auto accept_move = [&](double dS, double log_q_ratio) {
+        if (std::isnan(dS)) return false;
+        if (std::isinf(beta)) return dS < 0.0;
+        double log_a = -beta * dS + log_q_ratio;
+        return log_a >= 0.0 || rng.unif() < std::exp(log_a);
+    };
+    // groups of level l and their sizes; parent of a group of level l
+    auto occupied_at = [&](int l) -> const std::vector<int>& {
+        return (l == 0) ? no.base().occupied() : no.upper(l).occupied();
+    };
+    auto size_at = [&](int l, int g) {
+        return (l == 0) ? static_cast<int>(no.base().he_members(g).size()) : no.upper(l).size(g);
+    };
+    auto parent_of = [&](int l, int g) { return (l + 1 < L_no) ? no.upper(l + 1).group(g) : 0; };
+    auto group_at = [&](int l, int x) { return (l == 0) ? no.base().group(x) : no.upper(l).group(x); };
+    auto move_at = [&](int l, int x, int t) {
+        return (l == 0) ? no.move_he(x, t) : no.move_upper(l, x, t);
+    };
+    auto finish = [&](int l, int x, int r, double dS, double log_q_ratio) {
+        if (accept_move(dS, log_q_ratio)) {
+            total_dS += dS;
+            S += dS;
+            ++nmoves;
+        } else {
+            move_at(l, x, r);
+        }
+    };
+    auto bchange_move = [&](int l, int x) {
+        int r = group_at(l, x);
+        int P = parent_of(l, r);
+        std::vector<int> sib;  // the other groups with parent P
+        for (int g : occupied_at(l)) if (g != r && parent_of(l, g) == P) sib.push_back(g);
+        size_t B_l = occupied_at(l).size();
+        if (size_at(l, r) >= 2) {
+            if (l == 0 && B_l >= bmax) return;
+            int t = (l == 0) ? no.base().empty_group() : no.upper(l).empty_group();
+            if (t < 0) return;
+            if (l + 1 < L_no) no.upper(l + 1).set_absent_group(t, P);
+            ++nattempts;
+            double dS = move_at(l, x, t);
+            finish(l, x, r, dS, -std::log(static_cast<double>(sib.size()) + 1.0));
+        } else {
+            if (l == 0 && B_l <= static_cast<size_t>(B_min)) return;
+            if (sib.empty()) return;
+            int t = sib[rng.index(sib.size())];
+            ++nattempts;
+            double dS = move_at(l, x, t);
+            finish(l, x, r, dS, std::log(static_cast<double>(sib.size())));
+        }
+    };
+
     for (int it = 1; it <= niter; ++it) {
-        // Level-0 half-edge MH sweep under exact total nested entropy
+        // Level 0: half-edges
         rng.shuffle(hes);
         for (int h : hes) {
-            ++nattempts;
+            if (d_bc > 0.0 && rng.unif() < d_bc) {
+                bchange_move(0, h);
+                continue;
+            }
+            if (no.base().B() <= 1) continue;
             int r = no.base().group(h);
-            size_t B_cur = static_cast<size_t>(no.base().B());
-            bool can_create = (B_cur < static_cast<size_t>(no.base().H()) &&
-                               B_cur < bmax && d > 0 && no.base().empty_group() >= 0);
-            double p_new = can_create ? d : 0.0;
-            bool propose_new = (can_create && rng.unif() < p_new);
-            int s;
-            double pfwd = 0.0;
-            if (propose_new) {
-                if (no.base().he_members(r).size() == 1)
-                    continue;
-                s = no.base().empty_group();
-                pfwd = p_new;
-            } else {
-                s = no.base().sample_group(h, c, rng);
-                if (s == r)
-                    continue;
-                if (no.base().he_members(r).size() == 1 && B_cur <= static_cast<size_t>(B_min))
-                    continue;
-                pfwd = (1.0 - p_new) * no.base().move_prob(h, s, c);
-            }
-            bool empties = (no.base().he_members(r).size() == 1);
+            if (no.base().he_members(r).size() <= 1) continue;
+            int s = no.base().sample_group(h, c, rng);
+            if (s == r || no.base().he_members(s).empty()) continue;
+            ++nattempts;
+            double pfwd = no.base().move_prob(h, s, c);
+            if (pfwd <= 0.0) continue;
             double dS = no.move_he(h, s);
-            bool accept = false;
-            if (std::isinf(beta)) {
-                accept = (dS < 0);
-            } else {
-                double prev = 0.0;
-                if (empties) {
-                    prev = (d > 0) ? d : 0.0;
-                } else {
-                    size_t B_after = static_cast<size_t>(no.base().B());
-                    bool rev_can = (B_after < static_cast<size_t>(no.base().H()) &&
-                                    B_after < bmax && d > 0);
-                    double p_new_rev = rev_can ? d : 0.0;
-                    prev = (1.0 - p_new_rev) * no.base().move_prob(h, r, c);
-                }
-                if (prev > 0 && pfwd > 0) {
-                    double log_a = -beta * dS + std::log(prev) - std::log(pfwd);
-                    accept = (log_a >= 0 || rng.unif() < std::exp(log_a));
-                }
-            }
-            if (accept) {
-                total_dS += dS;
-                S += dS;
-                ++nmoves;
+            double prev = no.base().move_prob(h, r, c);
+            if (std::isinf(beta) || prev > 0.0) {
+                finish(0, h, r, dS, std::isinf(beta) ? 0.0 : std::log(prev) - std::log(pfwd));
             } else {
                 no.move_he(h, r);
             }
         }
-        // Upper-level single-node MH sweep (O(deg) incremental updates)
-        for (int l = 1; l < no.levels(); ++l) {
-            const auto& nodes = (l == 1) ? no.base().occupied() : no.upper(l - 1).occupied();
-            if (nodes.size() <= 1) continue;
-            std::vector<int> ord = nodes;
+        // Levels above: the groups of the level below, with uniform proposals
+        for (int l = 1; l < L_no; ++l) {
+            std::vector<int> ord = occupied_at(l - 1);
+            if (ord.size() <= 1) continue;
             rng.shuffle(ord);
             for (int x : ord) {
+                if (d_bc > 0.0 && rng.unif() < d_bc) {
+                    bchange_move(l, x);
+                    continue;
+                }
+                const std::vector<int>& occ = no.upper(l).occupied();
+                if (occ.size() <= 1) continue;
                 int r = no.upper(l).group(x);
-                std::vector<int> cands = no.upper(l).occupied();
-                int emp = no.upper(l).empty_group();
-                if (emp >= 0 && no.upper(l).size(r) > 1)
-                    cands.push_back(emp);
-                if (cands.size() <= 1) continue;
-                int t = cands[rng.index(cands.size())];
+                if (no.upper(l).size(r) <= 1) continue;
+                int t = occ[rng.index(occ.size())];
                 if (t == r) continue;
                 ++nattempts;
-                double pfwd = 1.0 / static_cast<double>(cands.size());
+                // the number of groups does not change: a symmetric proposal
                 double dS = no.move_upper(l, x, t);
-                bool accept = false;
-                if (std::isinf(beta)) {
-                    accept = (dS < 0);
-                } else {
-                    size_t rev_sz = no.upper(l).occupied().size() +
-                                    ((no.upper(l).empty_group() >= 0 && no.upper(l).size(t) > 1) ? 1 : 0);
-                    double prev = rev_sz > 0 ? (1.0 / static_cast<double>(rev_sz)) : 0.0;
-                    if (prev > 0 && pfwd > 0) {
-                        double log_a = -beta * dS + std::log(prev) - std::log(pfwd);
-                        accept = (log_a >= 0 || rng.unif() < std::exp(log_a));
-                    }
-                }
-                if (accept) {
-                    total_dS += dS;
-                    S += dS;
-                    ++nmoves;
-                } else {
-                    no.move_upper(l, x, r);
-                }
+                finish(l, x, r, dS, 0.0);
             }
         }
         if (collect && (it % std::max(1, thin) == 0)) {

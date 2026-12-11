@@ -2574,176 +2574,118 @@ void layered_flat_mcmc_sweep(LayeredLevel& s, LRng& rng, double beta,
 // ---------------------------------------------------------------------------
 // Finite-temperature MCMC for NestedLayeredSBM
 
+// One sweep visits every node of every level once. With probability d the
+// visit is a move that changes the number of groups of that level, otherwise
+// a move between existing groups. Every move is judged by the change of the
+// whole nested description length.
+//
+// Moves that change the number of groups, as in the nested weighted sweep:
+//  - split-off: v, in a group r of two or more nodes with parent P, moves to
+//    a new group under P;
+//  - absorb: v, alone in its group t with parent P, joins one of the K other
+//    groups with parent P, chosen uniformly; t disappears.
+// They are exact reverses of each other, and P always keeps a member, so no
+// level above changes size: q_rev / q_fwd = 1/K for a split-off and K for an
+// absorb. The groups of the top level share one implicit parent.
+//
+// A move between existing groups never empties one (a node alone in its
+// group stays), so its reverse is always a move of the same kind.
 void layered_nested_mcmc_sweep(NestedLayeredSBM& nw, LRng& rng, double beta,
                                double c, double d, size_t B_min, size_t B_max,
                                double& total_dS, size_t& nattempts,
                                size_t& nmoves) {
-    int L = nw.num_levels();
     double cur_S = nw.entropy();
+    const double d_bc = (d > 0.0) ? std::min(d, 1.0) : 0.0;
 
-    // Sweep each level from 0 up to L - 2
-    for (int l = 0; l < L; ++l) {
-        LayeredLevel& lv = nw.level(l);
-        if (lv.N() <= 1) continue;
-        if (l == L - 1 && lv.B() == 1) continue;
-        std::vector<int> vs(lv.N());
+    auto accept_move = [&](double dS, double log_q_ratio) {
+        if (std::isnan(dS)) return false;
+        if (std::isinf(beta)) return dS < 0.0;
+        double log_a = -beta * dS + log_q_ratio;
+        return log_a >= 0.0 || rng.unif() < std::exp(log_a);
+    };
+
+    auto bchange_move = [&](int l, int v) {
+        std::vector<std::vector<int>> bs_old = nw.save_bs();
+        std::vector<std::vector<int>> bs_new = bs_old;
+        std::vector<int>& bl = bs_new[l];
+        const bool has_up = (l + 1 < nw.num_levels());
+        std::vector<int> no_up;
+        std::vector<int>& bu = has_up ? bs_new[l + 1] : no_up;
+        int r = bl[v];
+        int B_l = *std::max_element(bl.begin(), bl.end()) + 1;
+        auto parent = [&](int g) { return has_up ? bu[g] : 0; };
+        int nr = 0;
+        for (int x : bl) if (x == r) ++nr;
+        int P = parent(r);
+        double log_q_ratio;
+        if (nr >= 2) {
+            if (l == 0 && static_cast<size_t>(B_l) >= B_max) return;
+            int K = 0;  // groups with parent P before the move (r is one)
+            for (int g = 0; g < B_l; ++g) if (parent(g) == P) ++K;
+            bl[v] = B_l;
+            if (has_up) bu.push_back(P);
+            log_q_ratio = -std::log(static_cast<double>(K));
+        } else {
+            if (l == 0 && static_cast<size_t>(B_l) <= B_min) return;
+            std::vector<int> cand;
+            for (int g = 0; g < B_l; ++g) if (g != r && parent(g) == P) cand.push_back(g);
+            if (cand.empty()) return;
+            bl[v] = cand[rng.index(cand.size())];
+            for (int& x : bl) if (x > r) --x;
+            if (has_up) bu.erase(bu.begin() + r);
+            log_q_ratio = std::log(static_cast<double>(cand.size()));
+        }
+        ++nattempts;
+        nw.build(bs_new);
+        double new_S = nw.entropy();
+        double dS = new_S - cur_S;
+        if (accept_move(dS, log_q_ratio)) {
+            cur_S = new_S;
+            total_dS += dS;
+            ++nmoves;
+        } else {
+            nw.build(bs_old);
+        }
+    };
+
+    for (int l = 0; l < nw.num_levels(); ++l) {
+        int N_l = nw.level(l).N();
+        if (N_l <= 1) continue;
+        std::vector<int> vs(N_l);
         std::iota(vs.begin(), vs.end(), 0);
         rng.shuffle(vs);
-
-        size_t l_bmin = (l == 0) ? B_min : 1;
-        size_t l_bmax = (l == 0) ? B_max : static_cast<size_t>(lv.N());
         double cl = c * std::pow(2.0, static_cast<double>(l));
 
         for (int v : vs) {
-            ++nattempts;
-            int r = lv.group(v);
-            size_t B_cur = static_cast<size_t>(lv.B());
-            bool can_create = (l == 0 && B_cur < static_cast<size_t>(lv.N()) &&
-                               B_cur < l_bmax && d > 0.0 && lv.empty_group() >= 0);
-            double p_new = can_create ? d : 0.0;
-            bool propose_new = (can_create && rng.unif() < p_new);
-            int t;
-            double pfwd = 0.0;
-            if (propose_new) {
-                if (lv.size(r) == 1) continue;
-                t = lv.empty_group();
-                pfwd = p_new;
-            } else {
-                t = lv.sample_group(v, cl, rng);
-                if (t == r) continue;
-                if (lv.size(r) == 1 && B_cur <= l_bmin) continue;
-                pfwd = (1.0 - p_new) * lv.move_prob(v, t, cl);
+            if (d_bc > 0.0 && rng.unif() < d_bc) {
+                bchange_move(l, v);
+                continue;
             }
+            // fetched again for every node: build() replaces the levels
+            LayeredLevel& lv = nw.level(l);
+            if (lv.B() <= 1) continue;
+            int r = lv.group(v);
+            if (lv.size(r) <= 1) continue;
+            int t = lv.sample_group(v, cl, rng);
+            if (t == r || lv.size(t) == 0) continue;
+            ++nattempts;
+            double pfwd = lv.move_prob(v, t, cl);
             if (pfwd <= 0.0) continue;
-
-            // Fast level-l pre-check for massive rejections
-            double dSl = lv.virtual_move(v, t);
-            if (!std::isinf(beta) && -beta * dSl < -40.0) continue;
-
-            bool empties = (lv.size(r) == 1);
-            bool creates = (lv.size(t) == 0);
-
-            if (!empties && !creates) {
-                // B at level l unchanged: fast exact nested delta
-                lv.apply_last_virtual_move(v, t);
-                double prev = (1.0 - p_new) * lv.move_prob(v, r, cl);
-                // Recompute upper levels (for l < L - 1) without rebuilding level 0!
-                double new_S;
-                if (l == L - 1 && nw.level(0).normal_idx().empty()) {
-                    new_S = cur_S + dSl;
-                } else {
-                    if (l < L - 1) nw.rebuild_upper_from(l);
-                    new_S = nw.entropy();
-                }
-                double dS = new_S - cur_S;
-                bool accept = false;
-                if (std::isinf(beta)) {
-                    accept = (dS < 0.0);
-                } else if (prev > 0.0) {
-                    double log_a = -beta * dS + std::log(prev) - std::log(pfwd);
-                    accept = (log_a >= 0.0 || rng.unif() < std::exp(log_a));
-                }
-                if (accept) {
-                    cur_S = new_S;
-                    total_dS += dS;
-                    ++nmoves;
-                } else {
-                    nw.level(l).move(v, r);
-                    if (l < L - 1) nw.rebuild_upper_from(l);
-                }
-            } else if (l == 0) {
-                // Creating or emptying a level-0 block: preserve upper hierarchy via parent copy/remove
-                std::vector<std::vector<int>> old_bs = nw.save_bs();
-                // Map r's parent at level 1 before move
-                Rcpp::IntegerVector eb_before = lv.external_blocks_r();
-                int r_ext = eb_before[v] - 1;
-                int parent_r = (L > 1 && r_ext < static_cast<int>(old_bs[1].size()))
-                                   ? old_bs[1][r_ext] : 0;
-
-                lv.apply_last_virtual_move(v, t);
-                Rcpp::IntegerVector eb_after = lv.external_blocks_r();
-                std::vector<int> new_b0(eb_after.size());
-                for (int i = 0; i < eb_after.size(); ++i) new_b0[i] = eb_after[i] - 1;
-
-                // Map old level-0 external groups to new level-0 external groups
-                int new_B0 = lv.B();
-                std::vector<int> new_b1(new_B0, parent_r);
-                if (L > 1) {
-                    for (int u = 0; u < lv.N(); ++u) {
-                        if (u == v && creates) continue;
-                        int old_g = eb_before[u] - 1;
-                        int new_g = new_b0[u];
-                        if (old_g < static_cast<int>(old_bs[1].size()))
-                            new_b1[new_g] = old_bs[1][old_g];
-                    }
-                    // Ensure new_b1 is contiguous 0..B1-1
-                    lt_hash_map<int, int> rm;
-                    int nxt = 0;
-                    for (int& x : new_b1) {
-                        auto it = rm.find(x);
-                        if (it == rm.end()) it = rm.emplace(x, nxt++).first;
-                        x = it->second;
-                    }
-                }
-                std::vector<std::vector<int>> cand_bs;
-                cand_bs.push_back(new_b0);
-                if (L > 1) {
-                    cand_bs.push_back(new_b1);
-                    int prev_B = *std::max_element(new_b1.begin(), new_b1.end()) + 1;
-                    for (int ll = 2; ll < L; ++ll) {
-                        if (prev_B == static_cast<int>(old_bs[ll].size())) {
-                            cand_bs.push_back(old_bs[ll]);
-                            prev_B = *std::max_element(old_bs[ll].begin(), old_bs[ll].end()) + 1;
-                        } else {
-                            cand_bs.push_back(std::vector<int>(prev_B, 0));
-                            break;
-                        }
-                    }
-                }
-                if (cand_bs.back().size() > 1 &&
-                    *std::max_element(cand_bs.back().begin(), cand_bs.back().end()) > 0) {
-                    int topB = *std::max_element(cand_bs.back().begin(), cand_bs.back().end()) + 1;
-                    cand_bs.push_back(std::vector<int>(topB, 0));
-                }
-
-                nw.build(cand_bs);
-                double new_S = nw.entropy();
-                double dS = new_S - cur_S;
-                double prev = 0.0;
-                if (empties) {
-                    prev = (d > 0.0) ? d : 0.0;
-                } else {
-                    size_t B_after = static_cast<size_t>(nw.level(0).B());
-                    bool rev_can = (B_after < static_cast<size_t>(nw.level(0).N()) &&
-                                    B_after < l_bmax && d > 0.0);
-                    double p_new_rev = rev_can ? d : 0.0;
-                    int r_after = nw.level(0).group(v == 0 ? 1 : 0);
-                    // Find block holding former neighbors of r
-                    for (int u = 0; u < nw.level(0).N(); ++u) {
-                        if (u != v && eb_before[u] == eb_before[v]) {
-                            r_after = nw.level(0).group(u);
-                            break;
-                        }
-                    }
-                    prev = (1.0 - p_new_rev) * nw.level(0).move_prob(v, r_after, cl);
-                }
-                bool accept = false;
-                if (std::isinf(beta)) {
-                    accept = (dS < 0.0);
-                } else if (prev > 0.0) {
-                    double log_a = -beta * dS + std::log(prev) - std::log(pfwd);
-                    accept = (log_a >= 0.0 || rng.unif() < std::exp(log_a));
-                }
-                if (accept) {
-                    cur_S = new_S;
-                    total_dS += dS;
-                    ++nmoves;
-                    L = nw.num_levels();
-                    break;  // level count or size changed
-                } else {
-                    nw.build(old_bs);
-                    L = nw.num_levels();
-                }
+            lv.move(v, t);
+            double prev = lv.move_prob(v, r, cl);
+            if (l + 1 < nw.num_levels()) nw.rebuild_upper_from(l);
+            double new_S = nw.entropy();
+            double dS = new_S - cur_S;
+            bool accept = std::isinf(beta)
+                ? (dS < 0.0)
+                : (prev > 0.0 && accept_move(dS, std::log(prev) - std::log(pfwd)));
+            if (accept) {
+                cur_S = new_S;
+                total_dS += dS;
+                ++nmoves;
+            } else {
+                nw.level(l).move(v, r);
+                if (l + 1 < nw.num_levels()) nw.rebuild_upper_from(l);
             }
         }
     }

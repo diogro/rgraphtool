@@ -221,6 +221,8 @@ public:
     int group(int v) const { return _b[v]; }
     int size(int r) const { return _wr[r]; }
     long rank_of(int r) const { return _u[r]; }
+    // Rank an empty group will have when it is next filled
+    void set_empty_rank(int r, long new_u) { if (_wr[r] == 0) _u[r] = new_u; }
     const std::vector<int>& occupied() const { return _occupied; }
     const std::vector<int>& members(int r) const { return _members[r]; }
     const std::vector<int>& blocks() const { return _b; }
@@ -1342,7 +1344,9 @@ void ranked_optimize_u(RankedState& st, RKRng& rng, int max_passes = 8) {
 void ranked_label_mcmc_sweep(RankedState& st, RKRng& rng, double beta,
                              double& total_dS, size_t& nattempts, size_t& nmoves) {
     std::vector<int> occ = st.occupied();
-    if (occ.size() <= 1) return;
+    // A single group has no other to swap ranks with, but if ranks may
+    // repeat its own rank still moves over the M values.
+    if (occ.empty() || (occ.size() == 1 && (st.unique() || st.M() <= 1))) return;
     rng.shuffle(occ);
 
     for (int r : occ) {
@@ -1536,10 +1540,351 @@ double ranked_minimize_flat(RankedState& st, RKRng& rng, size_t B_min, size_t B_
     return st.entropy();
 }
 
+// ---------------------------------------------------------------------------
+// Flat ranked MCMC at finite beta.
+//
+// The state is the partition together with the rank of every group, and the
+// target is exp(-beta * S) over such states. A move that creates a group must
+// therefore propose its rank, and that probability enters the acceptance:
+//  - if ranks may repeat, the rank is drawn uniformly from the M ranks;
+//  - if ranks are unique only their order matters (and with distances they
+//    are 0, ..., B - 1), so the ranks are kept at 0, ..., B - 1, the new group
+//    is inserted at one of the B + 1 places of the order, chosen uniformly,
+//    and a group that empties leaves the order. The ranks that shift are part
+//    of the move and of its description length change.
+//
+// Merges and splits follow graph-tool's MergeSplit: a split places the
+// vertices at random, runs Gibbs sweeps between the two groups (the first
+// half at beta = 1) to get a launch state that depends only on the set of
+// vertices, and proposes with one more Gibbs sweep whose probability is the
+// proposal probability. A merge replays that sweep from a fresh launch state
+// to get the probability of the reverse split.
+
+const int RK_MS_GIBBS = 4;  // Gibbs sweeps of a split, the last one the proposal
+
+inline double rk_lse(double a, double b) {
+    if (a == -RK_INF) return b;
+    if (b == -RK_INF) return a;
+    double m = std::max(a, b);
+    return m + std::log(std::exp(a - m) + std::exp(b - m));
+}
+
+inline std::vector<int> rk_groups_by_rank(const RankedState& s) {
+    std::vector<int> occ = s.occupied();
+    std::sort(occ.begin(), occ.end(), [&](int x, int y) {
+        return s.rank_of(x) != s.rank_of(y) ? s.rank_of(x) < s.rank_of(y) : x < y;
+    });
+    return occ;
+}
+
+// Unique ranks: make them 0, ..., B - 1 in the same order.
+inline double rk_compact_ranks(RankedState& s) {
+    std::vector<int> occ = rk_groups_by_rank(s);
+    bool compact = true;
+    for (size_t i = 0; i < occ.size(); ++i)
+        if (s.rank_of(occ[i]) != static_cast<long>(i)) { compact = false; break; }
+    if (compact) return 0.0;
+    double dS = 0.0;
+    for (size_t i = 0; i < occ.size(); ++i)
+        dS += s.relabel_group(occ[i], -1000000 - static_cast<long>(i));
+    for (size_t i = 0; i < occ.size(); ++i)
+        dS += s.relabel_group(occ[i], static_cast<long>(i));
+    return dS;
+}
+
+// Unique compact ranks: open place k of the order for the empty group t.
+inline double rk_insert_rank(RankedState& s, int t, long k) {
+    std::vector<int> occ = rk_groups_by_rank(s);
+    double dS = 0.0;
+    for (size_t i = occ.size(); i-- > 0;) {
+        long u = s.rank_of(occ[i]);
+        if (u < k) break;
+        dS += s.relabel_group(occ[i], u + 1);
+    }
+    s.set_empty_rank(t, k);
+    return dS;
+}
+
+// Unique ranks: close place k of the order, left by a group that emptied.
+inline double rk_close_rank(RankedState& s, long k) {
+    std::vector<int> occ = rk_groups_by_rank(s);
+    double dS = 0.0;
+    for (int g : occ) {
+        long u = s.rank_of(g);
+        if (u > k) dS += s.relabel_group(g, u - 1);
+    }
+    return dS;
+}
+
+// With distance = TRUE and unique = TRUE the rank of a group is its label
+// (set_partition() enforces it): relabel the groups in rank order, so that
+// the order survives the next set_partition().
+inline void rk_labels_to_ranks(RankedState& s) {
+    auto [eb, eu] = s.external_blocks_and_u();
+    size_t B = eu.size();
+    std::vector<int> by_rank(B);
+    std::iota(by_rank.begin(), by_rank.end(), 0);
+    std::stable_sort(by_rank.begin(), by_rank.end(),
+                     [&](int x, int y) { return eu[x] < eu[y]; });
+    bool same = true;
+    for (size_t i = 0; i < B; ++i)
+        if (by_rank[i] != static_cast<int>(i) || eu[i] != static_cast<double>(i)) { same = false; break; }
+    if (same) return;
+    std::vector<int> perm(B);
+    for (size_t i = 0; i < B; ++i) perm[by_rank[i]] = static_cast<int>(i);
+    std::vector<int> b(eb.size());
+    for (int v = 0; v < eb.size(); ++v) b[v] = perm[eb[v] - 1];
+    std::vector<long> u(B);
+    std::iota(u.begin(), u.end(), 0L);
+    s.set_partition(b, &u);
+}
+
+// One Gibbs step of v between r and t. With target < 0 the group is sampled,
+// otherwise v is put in group `target`. Returns the log probability of the
+// outcome; a vertex alone in its group stays.
+inline double rk_ms_gibbs(RankedState& s, int v, int r, int t, double beta,
+                          int target, RKRng& rng, double& acc) {
+    int cur = s.group(v);
+    int oth = (cur == r) ? t : r;
+    if (s.size(cur) <= 1) return (target == oth) ? -RK_INF : 0.0;
+    double dS = s.virtual_move(v, oth);
+    double x = -beta * dS;  // log odds of the other group
+    double lp_oth = (x > 0) ? -std::log1p(std::exp(-x)) : x - std::log1p(std::exp(x));
+    double lp_cur = (x > 0) ? -x - std::log1p(std::exp(-x)) : -std::log1p(std::exp(x));
+    bool go = (target < 0) ? (rng.unif() < std::exp(lp_oth)) : (target == oth);
+    if (go) {
+        if (!std::isfinite(dS)) return -RK_INF;
+        s.apply_last_virtual_move(v, oth);
+        acc += dS;
+        return lp_oth;
+    }
+    return lp_cur;
+}
+
+// Put the vertices with `in_t` set in t and the others in r.
+inline void rk_ms_set(RankedState& s, const std::vector<int>& vs,
+                      const std::vector<char>& in_t, int r, int t, double& acc) {
+    for (int v : vs) if (s.group(v) != r) acc += s.move(v, r);
+    for (size_t i = 0; i < vs.size(); ++i) if (in_t[i]) acc += s.move(vs[i], t);
+}
+
+// Launch state of a split of vs (all in r, at least two) into r and the empty
+// group t. Shuffles vs, which fixes the order of the sweeps.
+inline void rk_ms_launch(RankedState& s, std::vector<int>& vs, int r, int t,
+                         double beta, std::vector<char>& launch, RKRng& rng,
+                         double& acc) {
+    rng.shuffle(vs);
+    acc += s.move(vs[1], t);
+    for (size_t i = 2; i < vs.size(); ++i)
+        if (rng.unif() < 0.5) acc += s.move(vs[i], t);
+    for (int sw = 1; sw < RK_MS_GIBBS; ++sw) {
+        double bsw = (sw <= (RK_MS_GIBBS - 1) / 2) ? 1.0 : beta;
+        for (int v : vs) rk_ms_gibbs(s, v, r, t, bsw, -1, rng, acc);
+    }
+    launch.resize(vs.size());
+    for (size_t i = 0; i < vs.size(); ++i) launch[i] = (s.group(vs[i]) == t);
+}
+
+// Log probability that the last sweep, from the launch state, gives the
+// division `target` (its swap, with flip).
+inline double rk_ms_scan_prob(RankedState& s, const std::vector<int>& vs,
+                              const std::vector<char>& launch,
+                              const std::vector<char>& target, bool flip,
+                              int r, int t, double beta, RKRng& rng, double& acc) {
+    rk_ms_set(s, vs, launch, r, t, acc);
+    double lp = 0.0;
+    for (size_t i = 0; i < vs.size(); ++i) {
+        bool to_t = flip ? !target[i] : target[i];
+        lp += rk_ms_gibbs(s, vs[i], r, t, beta, to_t ? t : r, rng, acc);
+        if (lp == -RK_INF) break;
+    }
+    return lp;
+}
+
+void ranked_flat_exact_sweep(RankedState& s, RKRng& rng, double beta, double c,
+                             double d, bool multiflip, size_t B_min, size_t B_max,
+                             double& total_dS, size_t& nattempts, size_t& nmoves) {
+    const bool uniq = s.unique();
+    const double M = static_cast<double>(s.M());
+    const size_t N = static_cast<size_t>(s.N());
+    if (uniq) total_dS += rk_compact_ranks(s);
+
+    auto accept_move = [&](double dS, double log_q_ratio) {
+        if (std::isnan(dS) || std::isnan(log_q_ratio)) return false;
+        double log_a = -beta * dS + log_q_ratio;
+        return log_a >= 0.0 || std::log(rng.unif()) < log_a;
+    };
+    // log probability of the rank given to a new group among B groups
+    auto log_rank_prob = [&](size_t B) {
+        return uniq ? -std::log(static_cast<double>(B) + 1.0) : -std::log(M);
+    };
+    auto can_create = [&](size_t B) {
+        return B < N && B < B_max && d > 0.0 && s.empty_group() >= 0;
+    };
+    // gives the empty group t its rank; returns the description length change
+    auto draw_rank = [&](int t, size_t B) {
+        if (uniq) return rk_insert_rank(s, t, static_cast<long>(rng.index(B + 1)));
+        s.set_empty_rank(t, static_cast<long>(rng.index(static_cast<size_t>(s.M()))));
+        return 0.0;
+    };
+
+    // 1. Single-vertex moves
+    std::vector<int> vs(s.N());
+    std::iota(vs.begin(), vs.end(), 0);
+    rng.shuffle(vs);
+    for (int v : vs) {
+        ++nattempts;
+        int r = s.group(v);
+        size_t B = static_cast<size_t>(s.B());
+        double p_new = can_create(B) ? std::min(d, 1.0) : 0.0;
+        if (p_new > 0.0 && rng.unif() < p_new) {
+            // v opens a new group
+            if (s.size(r) == 1) continue;
+            int t = s.empty_group();
+            double dS = draw_rank(t, B);
+            long k = s.rank_of(t);
+            dS += s.move(v, t);
+            // reverse: v, alone in t, moves back to r and t empties
+            double p_new_rev = can_create(B + 1) ? std::min(d, 1.0) : 0.0;
+            double prev = (1.0 - p_new_rev) * s.move_prob(v, r, c);
+            bool ok = (B + 1 > B_min) && prev > 0.0 &&
+                accept_move(dS, std::log(prev) - std::log(p_new) - log_rank_prob(B));
+            if (ok) { total_dS += dS; ++nmoves; }
+            else {
+                s.move(v, r);
+                if (uniq) rk_close_rank(s, k);
+            }
+            continue;
+        }
+        int t = s.sample_group(v, c, rng);
+        if (t == r || s.size(t) == 0) continue;
+        bool empties = (s.size(r) == 1);
+        if (empties && B <= B_min) continue;
+        double pfwd = (1.0 - p_new) * s.move_prob(v, t, c);
+        if (pfwd <= 0.0) continue;
+        long k = s.rank_of(r);
+        double dS = s.move(v, t);
+        double prev;
+        if (empties) {
+            if (uniq) dS += rk_close_rank(s, k);
+            // reverse: v opens a new group with the rank r had
+            double p_new_rev = can_create(B - 1) ? std::min(d, 1.0) : 0.0;
+            prev = p_new_rev * std::exp(log_rank_prob(B - 1));
+        } else {
+            prev = (1.0 - p_new) * s.move_prob(v, r, c);
+        }
+        if (prev > 0.0 && accept_move(dS, std::log(prev) - std::log(pfwd))) {
+            total_dS += dS;
+            ++nmoves;
+        } else {
+            if (empties) {
+                if (uniq) rk_insert_rank(s, r, k);
+                else s.set_empty_rank(r, k);
+            }
+            s.move(v, r);
+        }
+    }
+
+    // 2. Ranks of the groups
+    ranked_label_mcmc_sweep(s, rng, beta, total_dS, nattempts, nmoves);
+
+    // 3. Merges and splits: a number of attempts that does not depend on the
+    //    state, each a split or a merge with equal probability
+    if (!multiflip) return;
+    size_t n_ms = std::max<size_t>(1, static_cast<size_t>(std::ceil(std::sqrt(static_cast<double>(N)))));
+    for (size_t step = 0; step < n_ms; ++step) {
+        ++nattempts;
+        size_t B = static_cast<size_t>(s.B());
+        if (rng.unif() < 0.5) {
+            // split r into r and a new group t
+            if (B >= B_max || B >= N || s.empty_group() < 0) continue;
+            int r = s.random_occupied(rng);
+            if (s.size(r) < 2) continue;
+            std::vector<int> mem = s.members(r);
+            int t = s.empty_group();
+            double dS = draw_rank(t, B);
+            long k = s.rank_of(t);
+            bool same_rank = (!uniq && k == s.rank_of(r));
+            std::vector<char> launch, prop(mem.size());
+            rk_ms_launch(s, mem, r, t, beta, launch, rng, dS);
+            double lp = 0.0;
+            for (size_t i = 0; i < mem.size(); ++i) {
+                lp += rk_ms_gibbs(s, mem[i], r, t, beta, -1, rng, dS);
+                prop[i] = (s.group(mem[i]) == t);
+            }
+            double dS_prop = dS;
+            if (same_rank) {
+                // the swapped division is the same state
+                lp = rk_lse(lp, rk_ms_scan_prob(s, mem, launch, prop, true, r, t, beta, rng, dS));
+                rk_ms_set(s, mem, prop, r, t, dS);
+            }
+            double log_fwd = -std::log(static_cast<double>(B)) + log_rank_prob(B) + lp;
+            // reverse: the merge draws both groups uniformly, so a pair in a
+            // given order has probability 1 / (B + 1)^2; either order gives
+            // this state if the two groups have the same rank
+            double log_rev = -2.0 * std::log(static_cast<double>(B + 1)) +
+                             (same_rank ? RK_LOG2 : 0.0);
+            if (accept_move(dS_prop, log_rev - log_fwd)) {
+                total_dS += dS_prop;
+                ++nmoves;
+            } else {
+                for (int v : mem) if (s.group(v) != r) s.move(v, r);
+                if (uniq) rk_close_rank(s, k);
+            }
+        } else {
+            // merge: group a dissolves into group b, which keeps its rank
+            if (B < 2 || B <= B_min) continue;
+            int a = s.random_occupied(rng);
+            int b = s.random_occupied(rng);
+            if (a == b) continue;
+            std::vector<int> mem = s.members(a);
+            std::vector<int> first = mem;
+            for (int v : s.members(b)) mem.push_back(v);
+            long k = s.rank_of(a);
+            bool same_rank = (!uniq && k == s.rank_of(b));
+            double dS = 0.0;
+            for (int v : first) dS += s.move(v, b);
+            if (uniq) dS += rk_close_rank(s, k);
+            double dS_merge = dS;
+            // reverse split: b is chosen, the new group gets the rank of a,
+            // and the last sweep gives back the two groups
+            if (uniq) dS += rk_insert_rank(s, a, k);
+            else s.set_empty_rank(a, k);
+            std::vector<char> launch, orig(mem.size());
+            rk_ms_launch(s, mem, b, a, beta, launch, rng, dS);
+            rk_hash_set<int> in_a(first.begin(), first.end());
+            for (size_t i = 0; i < mem.size(); ++i) orig[i] = in_a.count(mem[i]) > 0;
+            double lp = rk_ms_scan_prob(s, mem, launch, orig, false, b, a, beta, rng, dS);
+            if (same_rank)
+                lp = rk_lse(lp, rk_ms_scan_prob(s, mem, launch, orig, true, b, a, beta, rng, dS));
+            double log_rev = -std::log(static_cast<double>(B - 1)) + log_rank_prob(B - 1) + lp;
+            // a uniform, b uniform: a pair in a given order has probability
+            // 1 / B^2 (a == b is a rejected attempt)
+            double log_fwd = -2.0 * std::log(static_cast<double>(B)) + (same_rank ? RK_LOG2 : 0.0);
+            if (accept_move(dS_merge, log_rev - log_fwd)) {
+                for (int v : mem) if (s.group(v) != b) s.move(v, b);
+                if (uniq) rk_close_rank(s, k);
+                total_dS += dS_merge;
+                ++nmoves;
+            } else {
+                double tmp = 0.0;
+                rk_ms_set(s, mem, orig, b, a, tmp);
+            }
+        }
+    }
+}
+
 void ranked_flat_mcmc_sweep(RankedState& s, RKRng& rng, double beta, double c,
                             double d, bool multiflip, size_t B_min, size_t B_max,
                             double& total_dS, size_t& nattempts, size_t& nmoves) {
     if (s.N() <= 1 || s.E() == 0) return;
+    if (!std::isinf(beta)) {
+        ranked_flat_exact_sweep(s, rng, beta, c, d, multiflip, B_min, B_max,
+                                total_dS, nattempts, nmoves);
+        if (s.distance() && s.unique()) rk_labels_to_ranks(s);
+        return;
+    }
+    // beta = Inf: greedy moves, used by the minimizer
     std::vector<int> vs(s.N());
     std::iota(vs.begin(), vs.end(), 0);
     rng.shuffle(vs);
@@ -1919,49 +2264,187 @@ public:
         (void)epsilon;
     }
 
+    // Ranks of the level-0 groups, by group label
+    std::vector<long> save_u() const {
+        auto [eb0, eu0] = _base.external_blocks_and_u();
+        (void)eb0;
+        std::vector<long> u(eu0.size());
+        for (int i = 0; i < eu0.size(); ++i) u[i] = static_cast<long>(eu0[i]);
+        return u;
+    }
+
+    // With distance = TRUE and unique = TRUE the rank of a group is its label
+    // (set_partition() enforces it). Relabels the groups of level 0 in rank
+    // order, and the nodes of level 1 with them, so that the hierarchy can be
+    // rebuilt or handed back to R without losing the order.
+    static void labels_to_ranks(std::vector<std::vector<int>>& bs, std::vector<long>& u) {
+        size_t B = u.size();
+        std::vector<int> by_rank(B);
+        std::iota(by_rank.begin(), by_rank.end(), 0);
+        std::stable_sort(by_rank.begin(), by_rank.end(),
+                         [&](int x, int y) { return u[x] < u[y]; });
+        std::vector<int> perm(B);
+        for (size_t i = 0; i < B; ++i) perm[by_rank[i]] = static_cast<int>(i);
+        for (int& x : bs[0]) x = perm[x];
+        if (bs.size() > 1) {
+            std::vector<int> b1(B);
+            for (size_t g = 0; g < B; ++g) b1[perm[g]] = bs[1][g];
+            bs[1] = std::move(b1);
+        }
+        for (size_t g = 0; g < B; ++g) u[g] = static_cast<long>(g);
+    }
+
+    void canonicalize() {
+        if (!(_base.distance() && _base.unique())) return;
+        std::vector<std::vector<int>> bs = save_bs();
+        std::vector<long> u = save_u();
+        labels_to_ranks(bs, u);
+        build(bs, &u);
+    }
+
+    // One sweep visits every node of every level once. With probability d the
+    // visit is a move that changes the number of groups of that level,
+    // otherwise a move between existing groups; the ranks of the level-0
+    // groups get a sweep of their own. Every move is judged by the change of
+    // the whole nested description length.
+    //
+    // Moves that change the number of groups, as in the nested weighted
+    // sweep:
+    //  - split-off: v, in a group r of two or more nodes with parent P, moves
+    //    to a new group under P;
+    //  - absorb: v, alone in its group t with parent P, joins one of the K
+    //    other groups with parent P, chosen uniformly; t disappears.
+    // They are exact reverses of each other, and P always keeps a member, so
+    // no level above changes size. The groups of the top level share one
+    // implicit parent.
+    //
+    // A new group of level 0 also needs a rank. If ranks may repeat it is
+    // drawn uniformly from the M ranks. If they are unique only their order
+    // enters the description length (and, with distances, the ranks are
+    // 0, ..., B - 1), so the new group is inserted at one of the B + 1 places
+    // in the order, chosen uniformly, and an absorbed group leaves the order.
+    //
+    // A move between existing groups never empties one (a node alone in its
+    // group stays), so its reverse is always a move of the same kind.
     void mcmc_sweep(RKRng& rng, double beta, double c, double d,
                     size_t B_min, size_t B_max, double& total_dS,
                     size_t& nattempts, size_t& nmoves) {
+        canonicalize();
         double cur_S = entropy();
-        // 1. Level-0 single-node moves (fixed-B and empty/create)
-        std::vector<int> vs(_base.N());
-        std::iota(vs.begin(), vs.end(), 0);
-        rng.shuffle(vs);
-        for (int v : vs) {
-            ++nattempts;
-            int r = _base.group(v);
-            size_t B_cur = static_cast<size_t>(_base.B());
-            bool can_create = (B_cur < static_cast<size_t>(_base.N()) &&
-                               B_cur < B_max && d > 0.0 && _base.empty_group() >= 0);
-            double p_new = can_create ? d : 0.0;
-            bool propose_new = (can_create && rng.unif() < p_new);
-            int t;
-            double pfwd = 0.0;
-            if (propose_new) {
-                if (_base.size(r) == 1) continue;
-                t = _base.empty_group();
-                pfwd = p_new;
-            } else {
-                t = _base.sample_group(v, c, rng);
-                if (t == r) continue;
-                if (_base.size(r) == 1 && B_cur <= B_min) continue;
-                pfwd = (1.0 - p_new) * _base.move_prob(v, t, c);
-            }
-            if (pfwd <= 0.0) continue;
-            double d0 = _base.virtual_move(v, t);
-            if (!std::isinf(beta) && -beta * d0 < -40.0) continue;
+        const double d_bc = (d > 0.0) ? std::min(d, 1.0) : 0.0;
+        const bool uniq = _base.unique();
+        const bool label_is_rank = _base.distance() && uniq;
 
-            bool empties = (_base.size(r) == 1);
-            bool creates = (_base.size(t) == 0);
-            if (!empties && !creates) {
-                _base.apply_last_virtual_move(v, t);
-                double prev = (1.0 - p_new) * _base.move_prob(v, r, c);
+        auto accept_move = [&](double dS, double log_q_ratio) {
+            if (std::isnan(dS)) return false;
+            if (std::isinf(beta)) return dS < 0.0;
+            double log_a = -beta * dS + log_q_ratio;
+            return log_a >= 0.0 || rng.unif() < std::exp(log_a);
+        };
+
+        // ranks 0, ..., B - 1 in the order of u
+        auto compress = [](std::vector<long>& u) {
+            std::vector<int> ord(u.size());
+            std::iota(ord.begin(), ord.end(), 0);
+            std::stable_sort(ord.begin(), ord.end(),
+                             [&](int x, int y) { return u[x] < u[y]; });
+            for (size_t i = 0; i < ord.size(); ++i) u[ord[i]] = static_cast<long>(i);
+        };
+
+        auto bchange_move = [&](int l, int v) {
+            std::vector<std::vector<int>> bs_old = save_bs();
+            std::vector<long> u_old = save_u();
+            std::vector<std::vector<int>> bs_new = bs_old;
+            std::vector<long> u_new = u_old;
+            std::vector<int>& bl = bs_new[l];
+            const bool has_up = (l + 1 < num_levels());
+            std::vector<int> no_up;
+            std::vector<int>& bu = has_up ? bs_new[l + 1] : no_up;
+            int r = bl[v];
+            int B_l = *std::max_element(bl.begin(), bl.end()) + 1;
+            auto parent = [&](int g) { return has_up ? bu[g] : 0; };
+            int nr = 0;
+            for (int x : bl) if (x == r) ++nr;
+            int P = parent(r);
+            double log_q_ratio;
+            if (nr >= 2) {
+                if (l == 0 && static_cast<size_t>(B_l) >= B_max) return;
+                int K = 0;  // groups with parent P before the move (r is one)
+                for (int g = 0; g < B_l; ++g) if (parent(g) == P) ++K;
+                bl[v] = B_l;
+                if (has_up) bu.push_back(P);
+                log_q_ratio = -std::log(static_cast<double>(K));
+                if (l == 0) {
+                    if (uniq) {
+                        compress(u_new);
+                        long k = static_cast<long>(rng.index(static_cast<size_t>(B_l) + 1));
+                        for (long& x : u_new) if (x >= k) ++x;
+                        u_new.push_back(k);
+                        log_q_ratio += std::log(static_cast<double>(B_l) + 1.0);
+                    } else {
+                        u_new.push_back(static_cast<long>(rng.index(static_cast<size_t>(_base.M()))));
+                        log_q_ratio += std::log(static_cast<double>(_base.M()));
+                    }
+                }
+            } else {
+                if (l == 0 && static_cast<size_t>(B_l) <= B_min) return;
+                std::vector<int> cand;
+                for (int g = 0; g < B_l; ++g) if (g != r && parent(g) == P) cand.push_back(g);
+                if (cand.empty()) return;
+                bl[v] = cand[rng.index(cand.size())];
+                for (int& x : bl) if (x > r) --x;
+                if (has_up) bu.erase(bu.begin() + r);
+                log_q_ratio = std::log(static_cast<double>(cand.size()));
+                if (l == 0) {
+                    u_new.erase(u_new.begin() + r);
+                    if (uniq) {
+                        compress(u_new);
+                        log_q_ratio -= std::log(static_cast<double>(B_l));
+                    } else {
+                        log_q_ratio -= std::log(static_cast<double>(_base.M()));
+                    }
+                }
+            }
+            if (l == 0 && label_is_rank) labels_to_ranks(bs_new, u_new);
+            ++nattempts;
+            build(bs_new, &u_new);
+            double new_S = entropy();
+            double dS = new_S - cur_S;
+            if (accept_move(dS, log_q_ratio)) {
+                cur_S = new_S;
+                total_dS += dS;
+                ++nmoves;
+            } else {
+                build(bs_old, &u_old);
+            }
+        };
+
+        // 1. Level 0
+        if (_base.N() > 1) {
+            std::vector<int> vs(_base.N());
+            std::iota(vs.begin(), vs.end(), 0);
+            rng.shuffle(vs);
+            for (int v : vs) {
+                if (d_bc > 0.0 && rng.unif() < d_bc) {
+                    bchange_move(0, v);
+                    continue;
+                }
+                if (_base.B() <= 1) continue;
+                int r = _base.group(v);
+                if (_base.size(r) <= 1) continue;
+                int t = _base.sample_group(v, c, rng);
+                if (t == r || _base.size(t) == 0) continue;
+                ++nattempts;
+                double pfwd = _base.move_prob(v, t, c);
+                if (pfwd <= 0.0) continue;
+                _base.move(v, t);
+                double prev = _base.move_prob(v, r, c);
                 rebuild_upper_keep_bs();
                 double new_S = entropy();
                 double dS = new_S - cur_S;
                 bool accept = std::isinf(beta)
-                                  ? (dS < 0.0)
-                                  : (prev > 0.0 && (dS <= 0.0 || rng.unif() < std::exp(-beta * dS + std::log(prev) - std::log(pfwd))));
+                    ? (dS < 0.0)
+                    : (prev > 0.0 && accept_move(dS, std::log(prev) - std::log(pfwd)));
                 if (accept) {
                     cur_S = new_S;
                     total_dS += dS;
@@ -1973,40 +2456,50 @@ public:
             }
         }
 
-        // 2. Group rank label sweep (doesn't change undirected block graph -> O(deg_bg)!)
+        // 2. Ranks of the level-0 groups (the undirected block graph, and so
+        //    every level above, does not depend on them)
         ranked_label_mcmc_sweep(_base, rng, beta, total_dS, nattempts, nmoves);
+        canonicalize();
         cur_S = entropy();
 
-        // 3. Upper-level undirected moves
-        for (size_t ui = 0; ui < _upper.size(); ++ui) {
-            DenseUndirLevel& ulv = _upper[ui];
-            if (ulv.N() <= 1 || (ui + 1 == _upper.size() && ulv.B() == 1)) continue;
-            std::vector<int> uvs(ulv.N());
+        // 3. Levels above
+        for (int l = 1; l < num_levels(); ++l) {
+            int N_l = _upper[l - 1].N();
+            if (N_l <= 1) continue;
+            std::vector<int> uvs(N_l);
             std::iota(uvs.begin(), uvs.end(), 0);
             rng.shuffle(uvs);
-            double cl = c * std::pow(2.0, static_cast<double>(ui + 1));
+            double cl = c * std::pow(2.0, static_cast<double>(l));
             for (int v : uvs) {
-                ++nattempts;
+                if (d_bc > 0.0 && rng.unif() < d_bc) {
+                    bchange_move(l, v);
+                    continue;
+                }
+                // fetched again for every node: build() replaces the levels
+                DenseUndirLevel& ulv = _upper[l - 1];
+                if (ulv.B() <= 1) continue;
                 int r = ulv.group(v);
+                if (ulv.size(r) <= 1) continue;
                 int t = ulv.sample_group(v, cl, rng);
-                if (t == r || ulv.size(r) == 1) continue;
+                if (t == r || ulv.size(t) == 0) continue;
+                ++nattempts;
                 double pfwd = ulv.move_prob(v, t, cl);
                 if (pfwd <= 0.0) continue;
                 ulv.move(v, t);
                 double prev = ulv.move_prob(v, r, cl);
-                if (ui + 1 < _upper.size()) rebuild_upper_keep_bs();
+                if (l + 1 < num_levels()) rebuild_upper_keep_bs();
                 double new_S = entropy();
                 double dS = new_S - cur_S;
                 bool accept = std::isinf(beta)
-                                  ? (dS < 0.0)
-                                  : (prev > 0.0 && (dS <= 0.0 || rng.unif() < std::exp(-beta * dS + std::log(prev) - std::log(pfwd))));
+                    ? (dS < 0.0)
+                    : (prev > 0.0 && accept_move(dS, std::log(prev) - std::log(pfwd)));
                 if (accept) {
                     cur_S = new_S;
                     total_dS += dS;
                     ++nmoves;
                 } else {
-                    _upper[ui].move(v, r);
-                    if (ui + 1 < _upper.size()) rebuild_upper_keep_bs();
+                    _upper[l - 1].move(v, r);
+                    if (l + 1 < num_levels()) rebuild_upper_keep_bs();
                 }
             }
         }
