@@ -56,13 +56,13 @@ cmp_cont <- compare_weight_models(
 print(cmp_cont)
 #> <weighted SBM model comparison (nested, DC, posterior/variational)>
 #>             model B description_length jacobian_adj posterior_entropy
-#>        log-normal 7           1154.496      205.164            22.721
-#>       real-normal 6           1215.565        0.000             9.510
-#>  real-exponential 5           1257.086        0.000            13.640
+#>        log-normal 7           1147.174      205.164            25.391
+#>       real-normal 6           1216.891        0.000            17.935
+#>  real-exponential 5           1257.086        0.000            18.516
 #>  neg_log_evidence   delta posterior_weight
-#>          1141.351   0.000         1.00e+00
-#>          1201.649  60.298         6.50e-27
-#>          1251.998 110.648         8.84e-49
+#>          1130.037   0.000         1.00e+00
+#>          1194.289  64.252         1.25e-28
+#>          1243.866 113.829         3.67e-50
 #> Best weight model: log-normal
 
 best_w <- cmp_disc$best_state
@@ -124,10 +124,10 @@ cmp_l_map <- compare_layered_models(
 print(cmp_l_map)
 #> <layered SBM model comparison (nested, 17 layers, MAP)>
 #>                   model B description_length   delta posterior_weight
-#>     edge_covariates_ndc 7           1208.898   0.000         1.00e+00
-#>      edge_covariates_dc 4           1217.173   8.275         2.55e-04
-#>   independent_layers_dc 2           1480.218 271.320        1.47e-118
-#>  independent_layers_ndc 3           1491.546 282.648        1.77e-123
+#>     edge_covariates_ndc 7           1191.433   0.000         1.00e+00
+#>      edge_covariates_dc 4           1211.407  19.974         2.12e-09
+#>   independent_layers_dc 2           1480.218 288.785        3.82e-126
+#>  independent_layers_ndc 3           1491.546 300.113        4.60e-131
 #> Best layered model: edge_covariates_ndc
 
 set.seed(42)
@@ -144,11 +144,11 @@ cmp_l_post <- compare_layered_models(
 print(cmp_l_post)
 #> <layered SBM model comparison (nested, 17 layers, posterior/variational)>
 #>               model B description_length posterior_entropy neg_log_evidence
-#>     edge_covariates 4           1222.992            13.891         1205.811
-#>  independent_layers 2           1489.481            11.578         1477.561
-#>   delta posterior_weight
-#>    0.00         1.00e+00
-#>  271.75        9.56e-119
+#>     edge_covariates 4           1211.407            32.101         1193.358
+#>  independent_layers 2           1486.479            34.587         1463.221
+#>    delta posterior_weight
+#>    0.000         1.00e+00
+#>  269.863        6.31e-118
 #> Best layered model: edge_covariates
 
 best_l <- cmp_l_post$best_state

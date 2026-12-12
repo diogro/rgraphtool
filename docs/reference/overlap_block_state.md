@@ -26,7 +26,8 @@ minimize_nested_overlap_blockmodel_dl(graph, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"), gen_overlap = TRUE,
   B_min = 1L, B_max = Inf, refine = TRUE, epsilon = 1e-3)
 overlap_mcmc_sweep(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
-  thin = 1L, collect = FALSE, B_min = 1L, B_max = Inf)
+  thin = 1L, collect = FALSE, B_min = 1L, B_max = Inf, multiflip = TRUE,
+  gibbs_sweeps = 10L)
 ```
 
 ## Arguments
@@ -93,7 +94,22 @@ overlap_mcmc_sweep(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
 
 - c, d:
 
-  Proposal mixing parameter and empty-group proposal probability.
+  Proposal mixing parameter and empty-group proposal probability. A
+  group for a half-edge is proposed through a half-edge drawn uniformly
+  among those of its vertex and their opposite ends: a group in
+  proportion to its edges to the group of that half-edge plus `c`
+  (`c = Inf`: any group uniformly).
+
+- multiflip:
+
+  If `TRUE` (the default), every sweep also makes three attempts (per
+  level of a nested state) to split a group, merge two groups, or merge
+  two groups and split them again.
+
+- gibbs_sweeps:
+
+  Number of Gibbs sweeps between the two groups of a proposed split, the
+  last of which is the proposal.
 
 - thin:
 
@@ -118,6 +134,20 @@ memberships returned by `overlap_groups(state)$matrix` can be plotted
 directly as pie-chart nodes via
 [`plot_marginals`](https://diogro.github.io/rgraphtool/reference/plot_marginals.md).
 
+`overlap_mcmc_sweep()` moves one half-edge at a time and, with
+`multiflip = TRUE`, whole groups, after graph-tool's merge-split
+algorithm (Peixoto 2020). A split places the half-edges of a group in
+two groups from scratch (at random, or one by one from one or from many
+new groups), runs `gibbs_sweeps` Gibbs sweeps between the two, and
+counts the probability of the last sweep as that of the proposal. The
+group to split is drawn uniformly. The partner of a merge is the group
+proposed for a half-edge of a group drawn uniformly. In a nested state
+groups are merged only under one parent, the two halves of a split keep
+the parent, and at the levels above the first the pair to merge is drawn
+uniformly. With finite `beta` the moves leave the posterior distribution
+invariant: on graphs small enough to enumerate, the sampled frequencies
+of the partitions match \\\exp(-\beta \Sigma)\\.
+
 ## Value
 
 `overlap_block_state()` and `minimize_overlap_blockmodel_dl()` return a
@@ -129,14 +159,20 @@ directly as pie-chart nodes via
 `out_degrees`, `in_degrees`, `total_degrees`, half-edge count `matrix`,
 `majority` group vector, and occupied group count `B`.
 `overlap_mcmc_sweep()` returns a list with updated `state`, `entropy`,
-`dS`, `nattempts`, `nmoves`, and (when `collect = TRUE`)
-`majority_samples` and `entropies`.
+`dS`, `nattempts`, `nmoves`, `multiflip_attempts` and
+`multiflip_accepted` (the numbers of split, merge and merge-split moves
+attempted and accepted, which `nattempts` and `nmoves` include), and
+(when `collect = TRUE`) `majority_samples` and `entropies`.
 
 ## References
 
 Peixoto, T. P. (2015). Model selection and hypothesis testing for
 large-scale network models with overlapping groups. *Physical Review X*
 5, 011033. doi:10.1103/PhysRevX.5.011033
+
+Peixoto, T. P. (2020). Merge-split Markov chain Monte Carlo for
+community detection. *Physical Review E* 102, 012305.
+doi:10.1103/PhysRevE.102.012305
 
 ## See also
 

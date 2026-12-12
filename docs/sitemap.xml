@@ -45,6 +45,7 @@
 <url><loc>https://diogro.github.io/rgraphtool/reference/overlap_block_state.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/parallel_starts.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/partition_mode_state.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/reference/partition_overlap_center.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/plot_bipartite.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/plot_graph.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/plot_graph_map.html</loc></url>
@@ -64,6 +65,7 @@
 <url><loc>https://diogro.github.io/rgraphtool/reference/simulate_dynamics.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/topology.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/uncertain_block_state.html</loc></url>
+<url><loc>https://diogro.github.io/rgraphtool/reference/variation_information.html</loc></url>
 <url><loc>https://diogro.github.io/rgraphtool/reference/weighted_block_state.html</loc></url>
 </urlset>
 

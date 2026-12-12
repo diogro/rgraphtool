@@ -21,7 +21,7 @@ detection, and declarative L1 regularization path sweeps."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -159,16 +159,17 @@ detection, and declarative L1 regularization path sweeps.</p>
 <span>  degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>, degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>,</span>
 <span>  self_loops <span class="op">=</span> <span class="cn">FALSE</span>, q_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu">dynamics_description_length</span><span class="op">(</span><span class="va">state</span>, sbm <span class="op">=</span> <span class="cn">NULL</span>, latent_edges <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  density <span class="op">=</span> <span class="cn">FALSE</span>, aE <span class="op">=</span> <span class="fl">1</span>, xdist <span class="op">=</span> <span class="cn">NULL</span>, tdist <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  xdist_uniform <span class="op">=</span> <span class="cn">FALSE</span>, tdist_uniform <span class="op">=</span> <span class="cn">FALSE</span>, xl1 <span class="op">=</span> <span class="cn">NULL</span>, tl1 <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  normal <span class="op">=</span> <span class="cn">FALSE</span>, mu <span class="op">=</span> <span class="fl">0</span>, sigma <span class="op">=</span> <span class="fl">1</span>, breakdown <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span><span class="fu">dynamics_description_length</span><span class="op">(</span><span class="va">state</span>, sbm <span class="op">=</span> <span class="cn">NULL</span>, latent_edges <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  density <span class="op">=</span> <span class="cn">NULL</span>, aE <span class="op">=</span> <span class="cn">NULL</span>, xdist <span class="op">=</span> <span class="cn">NULL</span>, tdist <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  xdist_uniform <span class="op">=</span> <span class="cn">NULL</span>, tdist_uniform <span class="op">=</span> <span class="cn">NULL</span>, xl1 <span class="op">=</span> <span class="cn">NULL</span>, tl1 <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  normal <span class="op">=</span> <span class="cn">NULL</span>, mu <span class="op">=</span> <span class="cn">NULL</span>, sigma <span class="op">=</span> <span class="cn">NULL</span>, breakdown <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">reconstruct_dynamics</span><span class="op">(</span><span class="va">state</span>, niter <span class="op">=</span> <span class="fl">25L</span>, nsamples <span class="op">=</span> <span class="fl">0L</span>, burnin <span class="op">=</span> <span class="fl">50L</span>,</span>
 <span>  thin <span class="op">=</span> <span class="fl">2L</span>, beta <span class="op">=</span> <span class="cn">Inf</span>, k_cand <span class="op">=</span> <span class="fl">20L</span>, w_step <span class="op">=</span> <span class="fl">0.25</span>, t_step <span class="op">=</span> <span class="fl">0.25</span>,</span>
 <span>  tol <span class="op">=</span> <span class="fl">1e-4</span>, threshold <span class="op">=</span> <span class="fl">0.5</span>, sbm <span class="op">=</span> <span class="cn">NULL</span>, xdist <span class="op">=</span> <span class="cn">NULL</span>, tdist <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  xl1 <span class="op">=</span> <span class="cn">NULL</span>, tl1 <span class="op">=</span> <span class="cn">NULL</span>, normal <span class="op">=</span> <span class="cn">FALSE</span>, mu <span class="op">=</span> <span class="fl">0</span>, sigma <span class="op">=</span> <span class="fl">1</span>,</span>
-<span>  refresh_every <span class="op">=</span> <span class="fl">3L</span>, merge_split <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span>  xl1 <span class="op">=</span> <span class="cn">NULL</span>, tl1 <span class="op">=</span> <span class="cn">NULL</span>, normal <span class="op">=</span> <span class="cn">NULL</span>, mu <span class="op">=</span> <span class="cn">NULL</span>, sigma <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  refresh_every <span class="op">=</span> <span class="fl">3L</span>, merge_split <span class="op">=</span> <span class="cn">TRUE</span>, pold <span class="op">=</span> <span class="fl">0.5</span>, bisection <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  pxu <span class="op">=</span> <span class="fl">0.1</span>, ptu <span class="op">=</span> <span class="fl">0.1</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">reconstruct_l1_path</span><span class="op">(</span><span class="va">state</span>, xl1_values <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.25</span>, <span class="fl">0.5</span>, <span class="fl">1</span>, <span class="fl">2</span>, <span class="fl">5</span>, <span class="fl">10</span><span class="op">)</span>,</span>
 <span>  tl1 <span class="op">=</span> <span class="fl">0.1</span>, sbm <span class="op">=</span> <span class="cn">FALSE</span>, niter <span class="op">=</span> <span class="fl">20L</span>, truth <span class="op">=</span> <span class="cn">NULL</span>, k_cand <span class="op">=</span> <span class="fl">20L</span>,</span>
@@ -304,6 +305,53 @@ detection, and declarative L1 regularization path sweeps.</p>
 
   <dt id="arg-merge-split">merge_split<a class="anchor" aria-label="anchor" href="#arg-merge-split"></a></dt>
 <dd><p>If <code>TRUE</code> and <code>sbm = TRUE</code>, perform multilevel merge-split sweeps inside <code>DynBlockPrior</code> during greedy MAP optimization.</p></dd>
+
+  <dt id="arg-pold">pold<a class="anchor" aria-label="anchor" href="#arg-pold"></a></dt>
+<dd><p>Probability, between 0 and 1, that a finite-temperature
+  proposal for a weight or a node parameter takes one of the values already
+  in use, drawn uniformly, instead of a random-walk step (for an added edge,
+  instead of a uniform draw from the weight window). It applies only to
+  values under the histogram prior (<code>xdist</code>, <code>tdist</code>), where
+  values that are shared cost less; the proposal probability enters the
+  acceptance, so every <code>pold</code> below 1 samples the same posterior (at
+  1 a new value only appears through the sweeps that move all the edges or
+  nodes of a value together, or as the weight of the first edge). It
+  corresponds to <code>pold / (pold + pnew)</code> in graph-tool, whose default
+  is also one half.</p></dd>
+
+  <dt id="arg-bisection">bisection<a class="anchor" aria-label="anchor" href="#arg-bisection"></a></dt>
+<dd><p>If <code>TRUE</code>, finite-temperature sampling also uses
+  graph-tool's bisection sampler. It locates the minimum of the part of the
+  description length that depends on one weight or node parameter, and
+  draws a new value from an approximation of the conditional distribution
+  built from the points evaluated on the way. Each weight and node
+  parameter then gets two proposals per sweep, the random-walk step and a
+  draw from the sampler, and an added edge draws its weight from the
+  sampler instead of the uniform window. The sampled posterior is the same
+  either way; only the mixing and the cost change. Each sampler takes about
+  12 evaluations of the likelihood of the end nodes, so a sweep took 5.6
+  times longer on a pseudo-Ising example with 30 nodes and 500 samples, 3.3
+  times on a pseudo-normal one with 100 nodes and 300 samples, and 8 to 15
+  times on models of 20 nodes. It is worth this when the random walk
+  seldom has a new value accepted (0.001 of the proposals in the
+  pseudo-normal example, against 0.06 to 0.07 from the sampler), or when
+  the weights start farther from their posterior than steps of
+  <code>w_step</code> can cover in the sweeps available. It is not worth it when
+  only the edge probabilities and the partition are wanted: in the
+  pseudo-Ising example these agreed between chains without it, and the
+  number of distinct weights mixed slowly with and without it. The default
+  <code>FALSE</code> builds no sampler. The number built is returned as
+  <code>nbisect</code>.</p></dd>
+
+  <dt id="arg-pxu-ptu">pxu, ptu<a class="anchor" aria-label="anchor" href="#arg-pxu-ptu"></a></dt>
+<dd><p>Used only with <code>bisection = TRUE</code> (changing them
+  without it gives a warning). Probability, between 0 and 1, that a value
+  in use proposed alongside the bisection sampler (see <code>pold</code>) is
+  drawn uniformly from the values in use (<code>pxu</code> for weights,
+  <code>ptu</code> for node parameters); otherwise it is the value in use
+  nearest to a draw from the sampler. Alongside the random walk the value
+  in use is always drawn uniformly. The names and the default of 0.1 are
+  graph-tool's.</p></dd>
 
   <dt id="arg-threshold">threshold<a class="anchor" aria-label="anchor" href="#arg-threshold"></a></dt>
 <dd><p>Marginal edge-probability threshold for the returned

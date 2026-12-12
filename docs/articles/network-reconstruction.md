@@ -50,9 +50,9 @@ st_meas <- measured_block_state(
 rec_meas <- reconstruct_network(st_meas, nsamples = 120L, burnin = 100L, thin = 2L)
 print(rec_meas)
 #> <rgraphtool_reconstruction (measured)>
-#>   Marginal edges observed: 384 | Consensus edges (p >= 0.50): 197
-#>   Final description length: 1186.7550 | Moves: 13245 / 108951
-#>   Posterior mean FN rate (p): 0.1959 | FP rate (q): 0.0501
+#>   Marginal edges observed: 337 | Consensus edges (p >= 0.50): 202
+#>   Final description length: 1150.5123 | Moves: 22541 / 118618
+#>   Posterior mean FN rate (p): 0.1897 | FP rate (q): 0.0520
 
 ek <- function(u, v) paste0(pmin(u, v), ":", pmax(u, v))
 idx <- match(ek(all_pairs[, 1L], all_pairs[, 2L]),
@@ -138,7 +138,7 @@ cat(sprintf(
   mean(res_tc$edges$closure_prob[!is_closure]),
   ev_tc$roc_auc
 ))
-#> Mean closure_prob: true closures = 0.912 vs. substrate = 0.016 | ROC-AUC = 1.0000
+#> Mean closure_prob: true closures = 0.941 vs. substrate = 0.006 | ROC-AUC = 1.0000
 ```
 
 ## 3. Reconstruction from synthetic dynamics (Ising, epidemics, Gaussian, Potts)

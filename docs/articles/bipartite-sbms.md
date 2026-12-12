@@ -65,29 +65,28 @@ fit_bip <- minimize_bipartite_blockmodel_dl(
 )
 fit_bip
 #> <bipartite block state (degree-corrected, unweighted, edge_prior = bipartite)>
-#>   fungus: 154 vertices -> 4 blocks
-#>   tree: 51 vertices -> 3 blocks
-#>   edges: 543 | description length: 1694.9149 nats
+#>   fungus: 154 vertices -> 3 blocks
+#>   tree: 51 vertices -> 2 blocks
+#>   edges: 543 | description length: 1672.6786 nats
 
 # Separate 1-based block memberships for fungi and trees (with species names)
 mem <- bipartite_membership(fit_bip)
 table(fungus_block = mem$fungus)
 #> fungus_block
-#>  1  2  3  4 
-#> 92 20  4 38
+#>  1  2  3 
+#> 91 55  8
 table(tree_block = mem$tree)
 #> tree_block
-#>  1  2  3 
-#>  7 27 17
+#>  1  2 
+#> 23 28
 
 # Rectangular B_fungus x B_tree interaction density matrix
 round(bipartite_block_matrix(fit_bip, normalize = "density"), 3)
 #>           tree
-#> fungus     tree_1 tree_2 tree_3
-#>   fungus_1  0.006  0.083  0.004
-#>   fungus_2  0.014  0.000  0.241
-#>   fungus_3  0.536  0.343  0.294
-#>   fungus_4  0.342  0.015  0.099
+#> fungus     tree_1 tree_2
+#>   fungus_1  0.004  0.079
+#>   fungus_2  0.163  0.001
+#>   fungus_3  0.370  0.259
 
 # Reordered incidence matrix ("data" view) and mesoscale block diagram ("meso" view)
 old_par <- graphics::par(mfrow = c(1L, 2L), mar = c(4, 4, 3, 1))
@@ -121,18 +120,18 @@ cmp <- compare_bipartite_models(
 cmp
 #> <bipartite block model comparison>
 #>       model nested degree_corrected B_row B_col description_length  delta_dl
-#>   nested_dc   TRUE             TRUE     5     3           1691.244  0.000000
-#>     flat_dc  FALSE             TRUE     4     3           1694.915  3.670718
-#>  nested_ndc   TRUE            FALSE     4     3           1723.624 32.379500
-#>    flat_ndc  FALSE            FALSE     2     2           1778.705 87.461150
-#> Best model: nested_dc
+#>     flat_dc  FALSE             TRUE     3     2           1672.679  0.000000
+#>   nested_dc   TRUE             TRUE     3     2           1674.470  1.791759
+#>    flat_ndc  FALSE            FALSE     5     5           1696.827 24.148130
+#>  nested_ndc   TRUE            FALSE     5     6           1697.553 24.874414
+#> Best model: flat_dc
 
 # Finite-temperature MCMC posterior sampling around the MAP bipartite state
 set.seed(42)
 post <- sample_posterior(fit_bip, nsamples = 50L, burnin = 25L, thin = 2L)
 summary(post$entropies)
 #>    Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
-#>    1691    1699    1705    1707    1716    1731
+#>    1675    1696    1711    1713    1730    1759
 ```
 
 ## 4. Simple & covariate-weighted SBMs on the tree–tree network

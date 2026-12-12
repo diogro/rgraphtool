@@ -23,7 +23,7 @@ directional flow (upstream, lateral, and downstream edges)."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -93,7 +93,7 @@ directional flow (upstream, lateral, and downstream edges).</p>
 <span><span class="fu">minimize_ranked_blockmodel_dl</span><span class="op">(</span><span class="va">graph</span>, distance <span class="op">=</span> <span class="cn">FALSE</span>, unique <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  M <span class="op">=</span> <span class="cn">NULL</span>, degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>, B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>,</span>
-<span>  refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span><span class="op">)</span></span>
+<span>  refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span>, control <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu">nested_ranked_block_state</span><span class="op">(</span><span class="va">graph</span>, levels <span class="op">=</span> <span class="cn">NULL</span>, u <span class="op">=</span> <span class="cn">NULL</span>, distance <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  unique <span class="op">=</span> <span class="cn">FALSE</span>, M <span class="op">=</span> <span class="cn">NULL</span>, degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span><span class="op">)</span></span>
@@ -102,7 +102,7 @@ directional flow (upstream, lateral, and downstream edges).</p>
 <span><span class="fu">minimize_nested_ranked_blockmodel_dl</span><span class="op">(</span><span class="va">graph</span>, distance <span class="op">=</span> <span class="cn">FALSE</span>, unique <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  M <span class="op">=</span> <span class="cn">NULL</span>, degree_corrected <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>, B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>,</span>
-<span>  refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span><span class="op">)</span></span>
+<span>  refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span>, control <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu">ranked_vertex_order</span><span class="op">(</span><span class="va">state</span>, normalize <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="fu">ranked_edge_directions</span><span class="op">(</span><span class="va">state</span><span class="op">)</span></span>
 <span><span class="fu">ranked_edge_counts</span><span class="op">(</span><span class="va">state</span><span class="op">)</span></span>
@@ -170,11 +170,15 @@ directional flow (upstream, lateral, and downstream edges).</p>
 <dd><p>Minimum and maximum number of level-0 occupied groups.</p></dd>
 
   <dt id="arg-refine">refine<a class="anchor" aria-label="anchor" href="#arg-refine"></a></dt>
-<dd><p>Whether to run greedy refinement and rank-optimization sweeps
-  after merge-split minimization.</p></dd>
+<dd><p>Whether to run the greedy refinement sweeps after the
+  multilevel search and after the annealing.</p></dd>
 
   <dt id="arg-epsilon">epsilon<a class="anchor" aria-label="anchor" href="#arg-epsilon"></a></dt>
 <dd><p>Stopping tolerance in nats for greedy refinement.</p></dd>
+
+  <dt id="arg-control">control<a class="anchor" aria-label="anchor" href="#arg-control"></a></dt>
+<dd><p>Named list of search settings of the minimizers; see
+  Details.</p></dd>
 
   <dt id="arg-normalize">normalize<a class="anchor" aria-label="anchor" href="#arg-normalize"></a></dt>
 <dd><p>If <code>TRUE</code>, rescale vertex ranks to \([0, 1]\).</p></dd>
@@ -213,6 +217,28 @@ between groups \(r\) and \(s\) are governed by their relative ranks
 canonicalizes distinct group ranks into contiguous integers \(0, \dots, K-1\)
 oriented so that upstream edges (\(u_r &lt; u_s\)) outnumber downstream edges
 (\(u_r &gt; u_s\)) without altering the exact description length.</p>
+<p>The minimizers search in two stages. The first is graph-tool's multilevel
+search: starting from one group per vertex, merge sweeps in levels that keep a
+fraction <code>r</code> of the groups, each followed by single-vertex sweeps at a
+fixed number of groups, and a bisection over the number of groups. Unlike
+graph-tool, the groups are also placed in the rank order after every level.
+The second stage is an annealing that starts from that result: sweeps of
+single-vertex moves, rank moves, and merges and splits of whole groups, at an
+inverse temperature that rises from <code>beta_start</code> to <code>beta_end</code>,
+followed by greedy sweeps. The better of the two results is returned. The
+reported description length is that of the returned state. The search draws
+from R's random number generator, so <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> makes it reproducible.</p>
+<p><code>control</code> accepts <code>anneal_sweeps</code> (400; <code>0</code> returns the result
+of the multilevel search, which is several times faster and gives longer
+description lengths), <code>beta_start</code> (1), <code>beta_end</code> (4),
+<code>quench_sweeps</code> (40, the most greedy sweeps after the annealing),
+<code>starts</code> (1, the number of independent searches, of which the best is
+kept), <code>verbose</code> (<code>FALSE</code>), and the multilevel settings <code>r</code>
+(0.9), <code>merge_sweeps</code> (10), <code>mh_sweeps</code> (10), <code>init_r</code> (0.99),
+<code>init_min_iter</code> (8), <code>init_min_iter_beta</code> (4), <code>init_beta</code> (1),
+<code>c</code> (0.5) and <code>max_refine</code> (1000), which mean what they do in
+<code><a href="minimize_blockmodel_dl.html">minimize_blockmodel_dl</a></code>. For a more thorough search raise
+<code>anneal_sweeps</code> or <code>starts</code>; the time grows in proportion.</p>
 <p>Flat and nested ranked states integrate with <code><a href="block_state.html">block_membership</a></code>,
 <code><a href="block_state.html">block_sizes</a></code>, <code><a href="minimize_nested_blockmodel_dl.html">nested_levels</a></code>,
 <code><a href="minimize_nested_blockmodel_dl.html">nested_project</a></code>, <code><a href="minimize_nested_blockmodel_dl.html">nested_summary</a></code>,

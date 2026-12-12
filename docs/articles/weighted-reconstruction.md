@@ -103,12 +103,12 @@ rec <- reconstruct_network(st, nsamples = 150L, burnin = 150L)
 mm <- multiplicity_marginals(rec)
 head(mm)
 #>   from to p_edge   mean_w     sd_w
-#> 1    1 25      1 5.026667 2.388714
-#> 2    2 25      1 4.920000 1.675391
-#> 3    3 25      1 2.560000 1.298615
-#> 4    4 25      1 4.793333 1.528819
-#> 5    5 25      1 4.020000 2.333724
-#> 6    6 25      1 2.426667 1.002308
+#> 1    1 25      1 4.706667 2.034852
+#> 2    2 25      1 5.326667 1.520950
+#> 3    3 25      1 2.480000 1.273944
+#> 4    4 25      1 4.826667 1.499985
+#> 5    5 25      1 3.813333 1.845306
+#> 6    6 25      1 2.840000 1.316966
 ```
 
 The block model lets a dyad borrow from the dyads of the same groups.
@@ -123,7 +123,7 @@ c(auc_posterior = evaluate_edge_prediction(mm$p_edge, as.integer(w > 0))$roc_auc
   auc_recorded = evaluate_edge_prediction(as.numeric(N > 0), as.integer(w > 0))$roc_auc,
   rmse_posterior = rmse(mm$mean_w), rmse_raw_rate = rmse(N / E))
 #>  auc_posterior   auc_recorded rmse_posterior  rmse_raw_rate 
-#>      0.9716473      0.8988669      0.7586727      0.9839123
+#>      0.9817253      0.8988669      0.6645387      0.9839123
 ```
 
 The posterior mean pulls the largest weights towards the mean of their
@@ -135,7 +135,7 @@ an unlinked one with the same empty record.
 
 c(linked = mean(mm$p_edge[w > 0 & N == 0]), unlinked = mean(mm$p_edge[w == 0 & N == 0]))
 #>     linked   unlinked 
-#> 0.31714286 0.09657738
+#> 0.42095238 0.04075893
 ```
 
 ``` r
@@ -173,7 +173,7 @@ cdf <- t(apply(pm, 1L, cumsum))
 lo <- apply(cdf, 1L, function(x) which(x >= 0.05)[1L] - 1L)
 hi <- apply(cdf, 1L, function(x) which(x >= 0.95)[1L] - 1L)
 mean(w >= lo & w <= hi)
-#> [1] 0.9791667
+#> [1] 0.9819444
 ```
 
 ## 4. Parameters of the measurement in an outer loop
@@ -202,7 +202,7 @@ for (it in seq_along(phi)) {
 }
 c(start = 6, posterior_median = median(phi[21:60]), true = phi_true)
 #>            start posterior_median             true 
-#>         6.000000         1.349515         1.500000
+#>         6.000000         1.339745         1.500000
 ```
 
 The same loop serves models in which the exposures depend on covariates

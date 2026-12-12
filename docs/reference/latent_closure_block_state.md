@@ -20,7 +20,7 @@ closure_description_length(state, breakdown = FALSE)
 infer_triadic_closure(state, nsamples = 200L, burnin = 100L, thin = 1L,
   beta = 1, pedges = 0.5, c = 1, d = 0.01,
   sample_loops = TRUE, init_sbm = TRUE,
-  collect_partitions = FALSE)
+  collect_partitions = FALSE, merge_split = TRUE)
 ```
 
 ## Arguments
@@ -118,6 +118,14 @@ infer_triadic_closure(state, nsamples = 200L, burnin = 100L, thin = 1L,
 
   If `TRUE`, return sampled substrate SBM partitions in `partitions`.
 
+- merge_split:
+
+  If `TRUE`, each partition sweep ends with three proposals to merge two
+  groups, split one, or merge two and split them again, as in
+  graph-tool's `multiflip_mcmc_sweep()`. They sample the same posterior
+  as the single-vertex moves. They are not made when `d = 0`. Counts of
+  proposals and acceptances are returned in `merge_split`.
+
 ## Value
 
 `latent_closure_block_state()` returns a
@@ -152,12 +160,12 @@ set.seed(1)
 res <- infer_triadic_closure(st, nsamples = 40L, burnin = 30L, init_sbm = FALSE)
 res$edges
 #>   from to substrate_prob closure_prob gen_0 gen_1
-#> 1    1  2          0.900        0.100 0.900 0.100
-#> 2    1  3          0.900        0.100 0.900 0.100
-#> 3    2  3          1.000        0.000 1.000 0.000
-#> 4    3  4          1.000        0.000 1.000 0.000
-#> 5    3  5          0.875        0.125 0.875 0.125
-#> 6    4  5          1.000        0.000 1.000 0.000
+#> 1    1  2          1.000        0.000 1.000 0.000
+#> 2    1  3          0.850        0.150 0.850 0.150
+#> 3    2  3          0.525        0.475 0.525 0.475
+#> 4    3  4          0.950        0.050 0.950 0.050
+#> 5    3  5          0.850        0.150 0.850 0.150
+#> 6    4  5          0.950        0.050 0.950 0.050
 #> 7    5  6          1.000        0.000 1.000 0.000
 #> 8    1  6          1.000        0.000 1.000 0.000
 ```

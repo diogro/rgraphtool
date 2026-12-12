@@ -17,7 +17,7 @@ ranked_description_length(state, label_dl = TRUE, degree_prior = NULL)
 minimize_ranked_blockmodel_dl(graph, distance = FALSE, unique = FALSE,
   M = NULL, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"), B_min = 1L, B_max = Inf,
-  refine = TRUE, epsilon = 1e-3)
+  refine = TRUE, epsilon = 1e-3, control = list())
 nested_ranked_block_state(graph, levels = NULL, u = NULL, distance = FALSE,
   unique = FALSE, M = NULL, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"))
@@ -26,7 +26,7 @@ nested_ranked_description_length(state, degree_prior = NULL)
 minimize_nested_ranked_blockmodel_dl(graph, distance = FALSE, unique = FALSE,
   M = NULL, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"), B_min = 1L, B_max = Inf,
-  refine = TRUE, epsilon = 1e-3)
+  refine = TRUE, epsilon = 1e-3, control = list())
 ranked_vertex_order(state, normalize = FALSE)
 ranked_edge_directions(state)
 ranked_edge_counts(state)
@@ -106,12 +106,16 @@ compare_ordered_models(graph,
 
 - refine:
 
-  Whether to run greedy refinement and rank-optimization sweeps after
-  merge-split minimization.
+  Whether to run the greedy refinement sweeps after the multilevel
+  search and after the annealing.
 
 - epsilon:
 
   Stopping tolerance in nats for greedy refinement.
+
+- control:
+
+  Named list of search settings of the minimizers; see Details.
 
 - normalize:
 
@@ -160,6 +164,33 @@ groups \\r\\ and \\s\\ are governed by their relative ranks \\u_r\\ and
 group ranks into contiguous integers \\0, \dots, K-1\\ oriented so that
 upstream edges (\\u_r \< u_s\\) outnumber downstream edges (\\u_r \>
 u_s\\) without altering the exact description length.
+
+The minimizers search in two stages. The first is graph-tool's
+multilevel search: starting from one group per vertex, merge sweeps in
+levels that keep a fraction `r` of the groups, each followed by
+single-vertex sweeps at a fixed number of groups, and a bisection over
+the number of groups. Unlike graph-tool, the groups are also placed in
+the rank order after every level. The second stage is an annealing that
+starts from that result: sweeps of single-vertex moves, rank moves, and
+merges and splits of whole groups, at an inverse temperature that rises
+from `beta_start` to `beta_end`, followed by greedy sweeps. The better
+of the two results is returned. The reported description length is that
+of the returned state. The search draws from R's random number
+generator, so [`set.seed()`](https://rdrr.io/r/base/Random.html) makes
+it reproducible.
+
+`control` accepts `anneal_sweeps` (400; `0` returns the result of the
+multilevel search, which is several times faster and gives longer
+description lengths), `beta_start` (1), `beta_end` (4), `quench_sweeps`
+(40, the most greedy sweeps after the annealing), `starts` (1, the
+number of independent searches, of which the best is kept), `verbose`
+(`FALSE`), and the multilevel settings `r` (0.9), `merge_sweeps` (10),
+`mh_sweeps` (10), `init_r` (0.99), `init_min_iter` (8),
+`init_min_iter_beta` (4), `init_beta` (1), `c` (0.5) and `max_refine`
+(1000), which mean what they do in
+[`minimize_blockmodel_dl`](https://diogro.github.io/rgraphtool/reference/minimize_blockmodel_dl.md).
+For a more thorough search raise `anneal_sweeps` or `starts`; the time
+grows in proportion.
 
 Flat and nested ranked states integrate with
 [`block_membership`](https://diogro.github.io/rgraphtool/reference/block_state.md),

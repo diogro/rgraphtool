@@ -1,5 +1,339 @@
 # Changelog
 
+## rgraphtool 0.10.0
+
+- The bipartite minimizers
+  ([`minimize_bipartite_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/bipartite_block_state.md),
+  [`minimize_nested_bipartite_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/bipartite_block_state.md))
+  now search as graph-tool 4.2’s multilevel algorithm does: blocks are
+  merged in levels that keep 90% of the blocks, the single-vertex sweeps
+  after each level keep the number of blocks, every level is kept, and
+  the number of blocks is found by bisection. The result is refined by
+  merge steps in which no merge raises the description length. The
+  earlier search halved the blocks at each level and let the sweeps
+  create blocks. On deep count data (about 100,000 UMIs per cell) the
+  sweeps re-created gene blocks as fast as the merges removed them, and
+  a fit of 400 cells by 1,000 genes did not end. With row blocks fixed
+  at two, 300 cells by 1,000 genes now take about 4 s (45 to 274 s
+  before) and reach a lower description length in each of three runs,
+  and 1,000 cells take about 18 s. Fits of the same data differ from
+  those of 0.9.0.
+- Bipartite MCMC
+  ([`mcmc_sweep()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md),
+  [`mcmc_equilibrate()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md),
+  [`sample_posterior()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md)
+  on a bipartite state) sampled the wrong distribution with
+  `multiflip = TRUE`, the default. The merge and split moves left the
+  probability of choosing a merge or a split out of the acceptance
+  ratio, and took the reverse of a merge to choose among all blocks
+  where the split chooses among blocks of two or more vertices. On a 3 x
+  4 count matrix the total variation distance from the enumerated
+  posterior was 0.28 (`edge_prior = "bipartite"`) and 0.08
+  (`"unipartite"`), with too many blocks; it is now 0.014 and 0.005, the
+  level of single-vertex moves alone. Samples drawn with
+  `multiflip = TRUE` in earlier versions should be drawn again. The
+  minimizers were not affected.
+- The bipartite merge, split and merge-split moves now propose a split
+  as graph-tool does: the vertices are placed at random or one by one,
+  Gibbs sweeps between the two blocks follow (`gibbs_sweeps`, the first
+  half at `beta = 1`), and the probability of the last sweep is the
+  proposal probability, replayed for the reverse move. The earlier
+  uniformly random split was almost never accepted for a block of more
+  than about 20 vertices. On an 80 x 80 count matrix with four planted
+  blocks per side, 200 sweeps from row blocks scattered over 10 blocks
+  recover the planted rows (adjusted Rand index 1.00) where
+  single-vertex moves reach 0.63.
+- Bipartite MCMC at `beta = Inf` made 37% of the moves that lengthen the
+  description (a rejected move was coded as log probability -1). It is
+  now greedy.
+- Nested ranked MCMC
+  ([`mcmc_sweep()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md),
+  [`mcmc_equilibrate()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md),
+  [`sample_posterior()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md)
+  on a nested ranked state) never created or removed a group at any
+  level, and accepted every move that did not lengthen the description
+  whatever its proposal probabilities. Samples kept the starting number
+  of groups: on a 4-vertex graph the total variation distance from the
+  enumerated posterior was 0.87 to 0.94. It is now 0.006 to 0.019 in the
+  eight combinations of `distance`, `unique` and `degree_corrected`. The
+  sweep uses the moves of the nested weighted sampler: with probability
+  `d` a vertex splits off into a new group under the same parent, or a
+  vertex alone in its group joins a group with the same parent. A new
+  group draws its rank from the `M` ranks, or with `unique = TRUE` its
+  place in the order. Samples drawn from nested ranked states in earlier
+  versions should be drawn again.
+- The rank of a lone group can now change in ranked MCMC (flat and
+  nested) when ranks may repeat. It was fixed while there was one group.
+- Nested layered MCMC sampled a biased distribution: a vertex alone in
+  its block could move to a block under another parent, with the reverse
+  taken to be the creation of a block, and the levels above level 0
+  never changed their number of groups. With three levels on a 4-vertex
+  graph the total variation distance from the enumerated posterior was
+  0.095; it is now 0.017, the sampling noise. It uses the same moves as
+  the nested weighted sampler. In both samplers the top level may split,
+  as in the nested weighted sampler; add a level with one group to keep
+  a fixed root above the levels of interest.
+- Flat ranked MCMC sampled a biased distribution in every mode, with
+  single-vertex moves alone too (total variation distance from the
+  enumerated posterior 0.05 to 0.24 on a 4-vertex graph). A new group
+  took whatever rank its slot last had instead of a proposed one, with
+  `unique = TRUE` sometimes a rank already in use, and a merge took the
+  reverse split to be uniform. The state is now the partition with the
+  rank of every group: a new group draws its rank from the `M` ranks, or
+  with `unique = TRUE` its place in the order, and merges and splits use
+  graph-tool’s Gibbs split with a replayed reverse probability. The
+  distance is now 0.006 to 0.011. The sweep at `beta = Inf`, which the
+  minimizer uses, is unchanged. Samples drawn from ranked states in
+  earlier versions should be drawn again.
+- With `distance = TRUE` and `unique = TRUE` the order of the groups was
+  lost each time a ranked state was handed back to R. The groups are now
+  relabelled in rank order.
+- Nested overlap states came back from
+  [`overlap_mcmc_sweep()`](https://diogro.github.io/rgraphtool/reference/overlap_block_state.md)
+  and
+  [`minimize_nested_overlap_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/overlap_block_state.md)
+  with a scrambled hierarchy: the upper levels listed the groups in
+  order of first appearance among the half-edges, and the half-edge
+  labels in another order, so every group got the parent of another
+  whenever the two orders differed. The description length of the
+  returned state then differed from the one reported.
+- Nested overlap MCMC sampled a biased distribution (total variation
+  distance 0.036 on a 3-vertex path; now 0.004): a new group took the
+  parent its slot last had. It uses the split-off and absorb moves of
+  the nested weighted sampler at every level.
+- Nested weighted MCMC ignored `B_max`. It now bounds the groups of
+  level 0.
+- `psingle`, `psplit`, `pmerge`, `pmergesplit` and `gibbs_sweeps` are
+  read by the unweighted flat and nested samplers only (the bipartite
+  sampler reads `gibbs_sweeps`). Changing one for a weighted, layered,
+  planted-partition, ranked or bipartite state now gives a warning
+  instead of doing nothing silently.
+- `control` of the bipartite minimizers: `r` is now the fraction of
+  blocks kept per level (default 0.9; a value above 1 is read as
+  `1 / r`), `merge_sweeps` replaces `n_cand`, and `mh_sweeps` is new. An
+  unknown control is an error.
+- [`reconstruct_dynamics()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
+  with `nsamples > 0` sampled networks with far too few edges. The
+  description length gives a weight the probability of a grid cell of
+  width `xdelta`, but the sampler drew weights from a continuous range,
+  so each edge was short of a factor `xdelta` (about 18 nats at the
+  default `1e-8`). On three vertices with a prior that puts 32% on at
+  least one edge, 20,000 samples held none. Weights and node parameters
+  now move in whole grid steps, and an added edge draws its weight from
+  the grid cells of the proposal window. With a coarse grid the sampler
+  matches enumeration (total variation 0.01). Posterior edge
+  probabilities from earlier versions should be computed again. The
+  greedy fit (`nsamples = 0`) was not affected.
+- [`dynamics_description_length()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
+  had defaults of its own for `normal`, `mu`, `sigma`, `latent_edges`,
+  `density`, `aE`, `xdist_uniform` and `tdist_uniform`, which replaced
+  the settings stored in the state. The description length of a
+  reconstruction’s state then differed from the one the reconstruction
+  reported. These arguments now default to `NULL`, which keeps the
+  state’s settings, as do `normal`, `mu` and `sigma` of
+  [`reconstruct_dynamics()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md).
+- [`reconstruct_dynamics()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
+  warns when `normal = TRUE` is given with `xdist = TRUE`, where it has
+  no effect.
+- The heat-bath update of a latent Poisson state left out the edge-count
+  prior of
+  [`set_edge_count_prior()`](https://diogro.github.io/rgraphtool/reference/set_edge_count_prior.md),
+  so it and the Metropolis moves sampled different distributions (total
+  variation 0.13 from enumeration with `heat_bath = 1`, 0.08 at the
+  default 0.5; now 0.005). The same term was missing from
+  [`edge_probabilities()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  and
+  [`edge_multiplicity_probabilities()`](https://diogro.github.io/rgraphtool/reference/latent_poisson_block_state.md)
+  of such a state. States without an edge-count prior, the default, were
+  not affected.
+- A directed overlap state with `degree_corrected = TRUE`,
+  `degree_prior = "distributed"` and `gen_overlap = FALSE` had two
+  description lengths for one partition: a newly built state counted a
+  vertex that is in a group only through its in-edges (or only its
+  out-edges) apart from the vertices outside the group, and a state
+  reached by moves did not. The sampler was biased by it (total
+  variation 0.16 from enumeration, now 0.015). Such vertices are now
+  always counted with the others of degree 0, so the description length
+  of these states differs from 0.9.0.
+- The nested ranked, layered and weighted samplers now propose merges,
+  splits and merge-splits of groups at every level, as graph-tool’s
+  nested states do: only groups with the same parent merge, and the two
+  halves of a split keep the parent. Each level gets three attempts per
+  sweep. `multiflip = FALSE` gives single-node moves only. Against exact
+  enumeration of 2- and 3-level hierarchies (154 to 1,915 states, 60,000
+  samples) the total variation distance is 0.002 to 0.029, the same as
+  with single-node moves alone. From a one-group start on a 200-vertex
+  graph with four planted groups the samplers recover the groups in 10
+  to 45 sweeps. With single-node moves they stayed at one group for
+  1,000 sweeps.
+- These samplers no longer rebuild the hierarchy for every proposal. A
+  move at level l costs the degree of the moved nodes plus the size of
+  the block graphs above l. On a 2,000-vertex graph, 20 sweeps of
+  single-node moves take 0.14 s (ranked), 0.17 s (layered) and 0.10 s
+  (weighted), against 0.65 s, 1.94 s and 0.84 s before. With `d = 0.3`
+  the times are 0.29 s, 0.36 s and 0.18 s against 5.0 s, 48 s and 20 s.
+- The nested weighted sampler now uses `c * 2^l` at level l, like the
+  other nested samplers and graph-tool, and all three accept a per-level
+  vector for `c`. They sweep the levels from the bottom up and warn if
+  `ls_shuffle = FALSE`. Results carry `multiflip_accepted`, the accepted
+  splits, merges and merge-splits.
+- A nested layered state whose level-0 labels were not in order of first
+  appearance was read with its level-1 partition assigned to the wrong
+  groups, so a hierarchy returned by
+  [`mcmc_sweep()`](https://diogro.github.io/rgraphtool/reference/mcmc_sweep.md)
+  could change when passed back in. Labels now keep their order.
+- [`overlap_mcmc_sweep()`](https://diogro.github.io/rgraphtool/reference/overlap_block_state.md)
+  now also splits a group, merges two groups, or merges two and splits
+  them again, after graph-tool’s merge-split algorithm, for flat and
+  nested overlap states (`multiflip = TRUE`, the default, and
+  `gibbs_sweeps`). Each sweep makes three such attempts per level,
+  counted in `multiflip_attempts` and `multiflip_accepted`. On graphs of
+  two or three edges the total variation distance from the enumerated
+  posterior is 0.002 to 0.02 at 40,000 samples, as with single half-edge
+  moves. On a graph of 36 vertices in three planted groups, each cut in
+  two at the start, sweeps at `beta = Inf` reach the planted partition
+  in 2 to 10 sweeps in 10 of 10 runs (description length 353.4 to
+  311.8). Single moves do not in 100 sweeps. A sweep takes about 2 ms
+  where it took 0.5 ms (130 edges). Chains with a fixed seed differ from
+  those of 0.9.0.
+- A group for a half-edge is now proposed as in graph-tool: through a
+  half-edge drawn among those of its vertex and their opposite ends,
+  where only the opposite end of the half-edge itself was used.
+- [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md)
+  and
+  [`infer_triadic_closure()`](https://diogro.github.io/rgraphtool/reference/latent_closure_block_state.md)
+  end each partition sweep with three proposals to merge two groups,
+  split one, or merge two and split them again (`merge_split = TRUE`),
+  as graph-tool’s `multiflip_mcmc_sweep()` does: the split is built by
+  Gibbs sweeps between the two groups and the merge partner is drawn
+  through the edges. They sample the same posterior as the single-vertex
+  moves (total variation 0.003 to 0.014 from the enumerated partition
+  posterior at 60,000 samples, as without them). On a measured network
+  of 200 vertices with four planted groups, a chain started from one
+  group reaches an adjusted Rand index of 0.95 in 20 to 60 sweeps. With
+  single-vertex moves it was still in one group after 3,000.
+- New option `sbm_proposals` of
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md),
+  off by default. With `sbm_proposals = TRUE` the edge sweeps choose the
+  dyad that gains an edge as graph-tool’s edge sampler does: a dyad that
+  holds an edge, a uniformly random dyad, or a dyad drawn from the
+  current block model. One step in five draws the new multiplicity from
+  a geometric distribution, so it can change by more than one. It helps
+  on sparse networks with many groups: on a planted network of 600
+  vertices in 20 groups with 30% of the edges unobserved, 14.8% of the
+  proposed new edges were accepted (6.1% with uniform dyads) and 588 of
+  the 735 hidden edges were visited in 600 sweeps (466 without). On a
+  dense network it only adds time, about 6% on a bipartite network of
+  14,300 dyads with 96% of them linked. The posterior is the same (total
+  variation 0.011 to 0.035 from the enumerated joint posterior, 0.014 to
+  0.036 without).
+- A latent Poisson state with a forbidden multiplicity between two
+  allowed ones (a `"table"` measurement with `-Inf` at one edge and a
+  finite value at two) is not sampled correctly with `heat_bath = 0`:
+  steps of one edge cannot pass the forbidden value (total variation
+  0.043). The geometric steps of `sbm_proposals = TRUE` pass it (0.004).
+  The default heat bath is not affected.
+- [`reconstruct_dynamics()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
+  with `nsamples > 0` has the moves of graph-tool’s sampler that it
+  lacked. Under the histogram priors (`xdist`, `tdist`) a proposal for a
+  weight or a node parameter takes, with probability `pold` (new
+  argument, default 0.5), one of the values already in use. All the
+  edges (nodes) of one value move together (graph-tool’s `xvals_sweep`,
+  `tvals_sweep`). An edge can move to another dyad, or two edges
+  exchange ends or weights, without being deleted first
+  (`swap_mcmc_sweep`). New values are still random-walk steps on the
+  grid, not draws from graph-tool’s bisection sampler. Before, two edges
+  came to share a weight only by chance, one grid cell in
+  `2 * w_step / xdelta`. On 30 vertices with 60 edges of equal weight,
+  chains started from the greedy fit (45 distinct weights) and from the
+  truth (1) stayed at 42 and 2 distinct weights over 2,000 sweeps. With
+  `pold = 0.5` both move over the same range (9 to 60). A sweep takes
+  about twice as long. On coarse grids the sampler matches enumeration
+  at `pold` 0, 0.5 and 0.9, with the SBM, and for the exchange moves in
+  undirected and directed graphs (total variation 0.005 to 0.05 over 729
+  to 4,096 states at 40,000 samples, the level of independent draws).
+  With `sbm = FALSE` and `xdist = TRUE` at the default `xdelta` the
+  sampler now reaches networks with many more edges of a shared small
+  weight and a lower description length, which the earlier sampler did
+  not find.
+- [`reconstruct_dynamics()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md)
+  with `nsamples > 0` also ends each sweep with three proposals to
+  merge, split or merge and split groups of the SBM
+  (`merge_split = TRUE`), the moves of
+  [`reconstruct_network()`](https://diogro.github.io/rgraphtool/reference/uncertain_block_state.md).
+  With single-vertex moves the sampled partitions stayed where the chain
+  started. On a pseudo-normal model of 100 variables, a chain started
+  from a fit with two groups kept two groups in every one of 400 samples
+  (4,000 sweeps) while three chains started from one group kept one, and
+  the co-clustering probabilities of two chains differed by 0.40 on
+  average. With the new moves the four chains agree (0.012 or less).
+  Edge probabilities and mean weights agreed between chains before and
+  after.
+- New option `bisection` of
+  [`reconstruct_dynamics()`](https://diogro.github.io/rgraphtool/reference/dynamics_block_state.md),
+  off by default. With `bisection = TRUE`, sampling (`nsamples > 0`)
+  also proposes new weights and node parameters from graph-tool’s
+  bisection sampler, which approximates the conditional distribution of
+  a value from the points evaluated while its minimum is located, and an
+  added edge draws its weight from the same sampler instead of a uniform
+  window. `pxu` and `ptu` (0.1, as in graph-tool) are then the
+  probabilities that a proposed value already in use is drawn uniformly,
+  and otherwise it is the one nearest to a draw from the sampler. It
+  helps when the random walk seldom has a new value accepted (0.001 of
+  the proposals on a 100-node pseudo-normal example, against 0.06 to
+  0.07 from the sampler). A sweep costs 3.3 times more on that example
+  and 5.6 times more on a 30-node pseudo-Ising one, and edge
+  probabilities and partitions agree between chains without it. The
+  sampled posterior is the same: on 14 enumerable models the total
+  variation distance to the exact posterior stays at the level of
+  independent samples. The default gives the same output as before for
+  the same seed.
+- [`minimize_ranked_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/ranked_block_state.md)
+  and
+  [`minimize_nested_ranked_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/ranked_block_state.md)
+  are about 10 times faster and find shorter description lengths. On
+  the C. elegans neural network (297 vertices) a fit takes 0.15 s
+  instead of 1.5 s and the mean description length over 10 seeds falls
+  from 8623.9 to 8587.3 nats (8656.9 to 8638.0 with degree correction).
+  On the political blogs network (1490 vertices) a fit takes 1.2 s
+  instead of 14 s, with means of 64021.7 against 64033.7 and, with
+  degree correction, 61714.8 against 61906.4. The search is now
+  graph-tool’s multilevel search, with the groups placed in the rank
+  order after every level, followed by an annealing from its result.
+  Single-vertex moves no longer allocate memory, and merging two groups
+  costs the number of groups next to them, not their vertices. With
+  `distance = TRUE` the gain is 5 to 6 times. Fits with a fixed seed
+  differ from earlier versions.
+- Both functions gain `control`, a list of search settings:
+  `anneal_sweeps` (400; 0 returns the multilevel result, about 4 times
+  faster), `beta_start`, `beta_end`, `quench_sweeps`, `starts` and the
+  multilevel settings of
+  [`minimize_blockmodel_dl()`](https://diogro.github.io/rgraphtool/reference/minimize_blockmodel_dl.md).
+- With `distance = TRUE` and `unique = TRUE` the ranked minimizers
+  reported a description length that differed from
+  [`description_length()`](https://diogro.github.io/rgraphtool/reference/description_length.md)
+  of the returned state (by up to 28 nats on the C. elegans network).
+  They now agree. The greedy sweeps could also give a new group a rank
+  already in use when `unique = TRUE`.
+- New functions compare two partitions of the same items:
+  [`variation_information()`](https://diogro.github.io/rgraphtool/reference/variation_information.md),
+  [`mutual_information()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  (normalised or adjusted for chance),
+  [`reduced_mutual_information()`](https://diogro.github.io/rgraphtool/reference/variation_information.md),
+  [`rand_index()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  (plain, or the adjusted Rand index with `adjusted = TRUE`) and
+  [`split_join_distance()`](https://diogro.github.io/rgraphtool/reference/variation_information.md).
+  They accept arbitrary integer, character or factor labels, use only
+  the nonzero cells of the contingency table, and return the values of
+  graph-tool 4.2.
+  [`contingency_graph()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  returns the contingency table as a bipartite graph.
+  [`partition_overlap_center()`](https://diogro.github.io/rgraphtool/reference/partition_overlap_center.md)
+  and
+  [`nested_partition_overlap_center()`](https://diogro.github.io/rgraphtool/reference/partition_overlap_center.md)
+  find the partition with the largest overlap with a set of partitions,
+  and the fraction of labels that disagree with it.
+
 ## rgraphtool 0.9.0
 
 - [`knn_graph()`](https://diogro.github.io/rgraphtool/reference/knn_graph.md)

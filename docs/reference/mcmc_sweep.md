@@ -173,6 +173,15 @@ level \\l\\ is restricted to groups sharing the same parent, while moves
 at level \\l + 1\\ reassign groups across parents. This maintains
 ergodicity and exact detailed balance over unlabelled hierarchies.
 
+The nested weighted, layered and ranked samplers follow the same scheme
+at every level. With `multiflip = TRUE` each sweep of a level adds three
+merge, split or merge-split attempts, with a fixed ten Gibbs sweeps per
+split; for a level-0 group of the ranked model the rank of a new group
+is part of the proposal. They read `c` per level, sweep the levels from
+the bottom up whatever `ls_shuffle` says, and return the accepted merges
+and splits as `multiflip_accepted`. A move at level \\l\\ costs the
+degree of the moved nodes plus the size of the block graphs above \\l\\.
+
 Unlike Python's mutating methods, these R functions treat states as
 immutable and return the updated state in the `$state` element of the
 result. All random draws use R's RNG, so
@@ -185,10 +194,11 @@ global mixing across well-separated modes.
 
 `mcmc_sweep()`, `mcmc_equilibrate()`, and `mcmc_anneal()` return a list
 with the updated `state`, final `entropy`, cumulative `dS`, `nattempts`,
-`nmoves`, `niter`, and optionally `history` and `samples`.
-`sample_posterior()` returns a list with final `state`, `samples` (list
-of 1-based partitions or nested hierarchies), `nested`, `equilibration`,
-and `sampling`.
+`nmoves`, `niter`, and optionally `history` and `samples` (and
+`multiflip_accepted` for the nested weighted, layered and ranked
+samplers). `sample_posterior()` returns a list with final `state`,
+`samples` (list of 1-based partitions or nested hierarchies), `nested`,
+`equilibration`, and `sampling`.
 
 ## References
 

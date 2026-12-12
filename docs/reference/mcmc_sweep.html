@@ -23,7 +23,7 @@ mcmc_anneal()."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -225,6 +225,15 @@ emptying a singleton group or merging two groups at level \(l\) is restricted
 to groups sharing the same parent, while moves at level \(l + 1\) reassign
 groups across parents. This maintains ergodicity and exact detailed balance over
 unlabelled hierarchies.</p>
+<p>The nested weighted, layered and ranked samplers follow the same scheme at
+every level. With <code>multiflip = TRUE</code> each sweep of a level adds three
+merge, split or merge-split attempts, with a fixed ten Gibbs sweeps per split;
+for a level-0 group of the ranked model the rank of a new group is part of the
+proposal. They read
+<code>c</code> per level, sweep the levels from the bottom up whatever
+<code>ls_shuffle</code> says, and return the accepted merges and splits as
+<code>multiflip_accepted</code>. A move at level \(l\) costs the degree of the
+moved nodes plus the size of the block graphs above \(l\).</p>
 <p>Unlike Python's mutating methods, these R functions treat states as immutable and
 return the updated state in the <code>$state</code> element of the result. All random
 draws use R's RNG, so <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> reproduces trajectories. As with any
@@ -236,7 +245,8 @@ heuristic and does not guarantee global mixing across well-separated modes.</p>
     <p><code>mcmc_sweep()</code>, <code>mcmc_equilibrate()</code>, and <code>mcmc_anneal()</code> return
 a list with the updated <code>state</code>, final <code>entropy</code>, cumulative <code>dS</code>,
 <code>nattempts</code>, <code>nmoves</code>, <code>niter</code>, and optionally <code>history</code> and
-<code>samples</code>. <code>sample_posterior()</code> returns a list with final <code>state</code>,
+<code>samples</code> (and <code>multiflip_accepted</code> for the nested weighted, layered
+and ranked samplers). <code>sample_posterior()</code> returns a list with final <code>state</code>,
 <code>samples</code> (list of 1-based partitions or nested hierarchies), <code>nested</code>,
 <code>equilibration</code>, and <code>sampling</code>.</p>
     </div>

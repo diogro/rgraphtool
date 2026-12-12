@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -226,12 +226,12 @@ listed dyad, in the order of <code>m$dyads</code>.</p>
 <span><span class="va">mm</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/latent_poisson_block_state.html">multiplicity_marginals</a></span><span class="op">(</span><span class="va">rec</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">mm</span><span class="op">)</span></span>
 <span><span class="co">#&gt;   from to p_edge   mean_w     sd_w</span></span>
-<span><span class="co">#&gt; 1    1 25      1 5.026667 2.388714</span></span>
-<span><span class="co">#&gt; 2    2 25      1 4.920000 1.675391</span></span>
-<span><span class="co">#&gt; 3    3 25      1 2.560000 1.298615</span></span>
-<span><span class="co">#&gt; 4    4 25      1 4.793333 1.528819</span></span>
-<span><span class="co">#&gt; 5    5 25      1 4.020000 2.333724</span></span>
-<span><span class="co">#&gt; 6    6 25      1 2.426667 1.002308</span></span></code></pre></div>
+<span><span class="co">#&gt; 1    1 25      1 4.706667 2.034852</span></span>
+<span><span class="co">#&gt; 2    2 25      1 5.326667 1.520950</span></span>
+<span><span class="co">#&gt; 3    3 25      1 2.480000 1.273944</span></span>
+<span><span class="co">#&gt; 4    4 25      1 4.826667 1.499985</span></span>
+<span><span class="co">#&gt; 5    5 25      1 3.813333 1.845306</span></span>
+<span><span class="co">#&gt; 6    6 25      1 2.840000 1.316966</span></span></code></pre></div>
 <p>The block model lets a dyad borrow from the dyads of the same groups.
 The posterior separates links from non-links better than whether the
 dyad was ever recorded, and its mean weight is closer to the truth than
@@ -242,7 +242,7 @@ the raw rate, events over exposure.</p>
 <span>  auc_recorded <span class="op">=</span> <span class="fu"><a href="../reference/predict_edges.html">evaluate_edge_prediction</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="va">N</span> <span class="op">&gt;</span> <span class="fl">0</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer</a></span><span class="op">(</span><span class="va">w</span> <span class="op">&gt;</span> <span class="fl">0</span><span class="op">)</span><span class="op">)</span><span class="op">$</span><span class="va">roc_auc</span>,</span>
 <span>  rmse_posterior <span class="op">=</span> <span class="fu">rmse</span><span class="op">(</span><span class="va">mm</span><span class="op">$</span><span class="va">mean_w</span><span class="op">)</span>, rmse_raw_rate <span class="op">=</span> <span class="fu">rmse</span><span class="op">(</span><span class="va">N</span> <span class="op">/</span> <span class="va">E</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt;  auc_posterior   auc_recorded rmse_posterior  rmse_raw_rate </span></span>
-<span><span class="co">#&gt;      0.9716473      0.8988669      0.7586727      0.9839123</span></span></code></pre></div>
+<span><span class="co">#&gt;      0.9817253      0.8988669      0.6645387      0.9839123</span></span></code></pre></div>
 <p>The posterior mean pulls the largest weights towards the mean of
 their groups, which is the price of the smaller error overall. A linked
 dyad that was never recorded keeps a much higher probability of a link
@@ -250,7 +250,7 @@ than an unlinked one with the same empty record.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>linked <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">mm</span><span class="op">$</span><span class="va">p_edge</span><span class="op">[</span><span class="va">w</span> <span class="op">&gt;</span> <span class="fl">0</span> <span class="op">&amp;</span> <span class="va">N</span> <span class="op">==</span> <span class="fl">0</span><span class="op">]</span><span class="op">)</span>, unlinked <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">mm</span><span class="op">$</span><span class="va">p_edge</span><span class="op">[</span><span class="va">w</span> <span class="op">==</span> <span class="fl">0</span> <span class="op">&amp;</span> <span class="va">N</span> <span class="op">==</span> <span class="fl">0</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt;     linked   unlinked </span></span>
-<span><span class="co">#&gt; 0.31714286 0.09657738</span></span></code></pre></div>
+<span><span class="co">#&gt; 0.42095238 0.04075893</span></span></code></pre></div>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">op</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/graphics/par.html" class="external-link">par</a></span><span class="op">(</span>mfrow <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">2</span><span class="op">)</span>, mar <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">4</span>, <span class="fl">4</span>, <span class="fl">2</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">lim</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0</span>, <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="va">w</span>, <span class="va">N</span> <span class="op">/</span> <span class="va">E</span><span class="op">)</span><span class="op">)</span></span>
@@ -275,7 +275,7 @@ integers.</p>
 <span><span class="va">lo</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/apply.html" class="external-link">apply</a></span><span class="op">(</span><span class="va">cdf</span>, <span class="fl">1L</span>, <span class="kw">function</span><span class="op">(</span><span class="va">x</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/which.html" class="external-link">which</a></span><span class="op">(</span><span class="va">x</span> <span class="op">&gt;=</span> <span class="fl">0.05</span><span class="op">)</span><span class="op">[</span><span class="fl">1L</span><span class="op">]</span> <span class="op">-</span> <span class="fl">1L</span><span class="op">)</span></span>
 <span><span class="va">hi</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/apply.html" class="external-link">apply</a></span><span class="op">(</span><span class="va">cdf</span>, <span class="fl">1L</span>, <span class="kw">function</span><span class="op">(</span><span class="va">x</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/which.html" class="external-link">which</a></span><span class="op">(</span><span class="va">x</span> <span class="op">&gt;=</span> <span class="fl">0.95</span><span class="op">)</span><span class="op">[</span><span class="fl">1L</span><span class="op">]</span> <span class="op">-</span> <span class="fl">1L</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">w</span> <span class="op">&gt;=</span> <span class="va">lo</span> <span class="op">&amp;</span> <span class="va">w</span> <span class="op">&lt;=</span> <span class="va">hi</span><span class="op">)</span></span>
-<span><span class="co">#&gt; [1] 0.9791667</span></span></code></pre></div>
+<span><span class="co">#&gt; [1] 0.9819444</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="parameters-of-the-measurement-in-an-outer-loop">4. Parameters of the measurement in an outer loop<a class="anchor" aria-label="anchor" href="#parameters-of-the-measurement-in-an-outer-loop"></a>
@@ -302,7 +302,7 @@ shape.</p>
 <span><span class="op">}</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>start <span class="op">=</span> <span class="fl">6</span>, posterior_median <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/median.html" class="external-link">median</a></span><span class="op">(</span><span class="va">phi</span><span class="op">[</span><span class="fl">21</span><span class="op">:</span><span class="fl">60</span><span class="op">]</span><span class="op">)</span>, true <span class="op">=</span> <span class="va">phi_true</span><span class="op">)</span></span>
 <span><span class="co">#&gt;            start posterior_median             true </span></span>
-<span><span class="co">#&gt;         6.000000         1.349515         1.500000</span></span></code></pre></div>
+<span><span class="co">#&gt;         6.000000         1.339745         1.500000</span></span></code></pre></div>
 <p>The same loop serves models in which the exposures depend on
 covariates fitted elsewhere: recompute them and pass
 <code>exposure =</code>.</p>

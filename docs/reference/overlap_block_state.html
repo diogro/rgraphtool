@@ -21,7 +21,7 @@ multiple communities simultaneously."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -100,7 +100,8 @@ multiple communities simultaneously.</p>
 <span>  degree_prior <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"distributed"</span>, <span class="st">"uniform"</span><span class="op">)</span>, gen_overlap <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>, refine <span class="op">=</span> <span class="cn">TRUE</span>, epsilon <span class="op">=</span> <span class="fl">1e-3</span><span class="op">)</span></span>
 <span><span class="fu">overlap_mcmc_sweep</span><span class="op">(</span><span class="va">state</span>, beta <span class="op">=</span> <span class="fl">1</span>, niter <span class="op">=</span> <span class="fl">1L</span>, c <span class="op">=</span> <span class="fl">0.5</span>, d <span class="op">=</span> <span class="fl">0.01</span>,</span>
-<span>  thin <span class="op">=</span> <span class="fl">1L</span>, collect <span class="op">=</span> <span class="cn">FALSE</span>, B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span></code></pre></div>
+<span>  thin <span class="op">=</span> <span class="fl">1L</span>, collect <span class="op">=</span> <span class="cn">FALSE</span>, B_min <span class="op">=</span> <span class="fl">1L</span>, B_max <span class="op">=</span> <span class="cn">Inf</span>, multiflip <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  gibbs_sweeps <span class="op">=</span> <span class="fl">10L</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -153,7 +154,20 @@ multiple communities simultaneously.</p>
 <dd><p>Number of sweeps to perform.</p></dd>
 
   <dt id="arg-c-d">c, d<a class="anchor" aria-label="anchor" href="#arg-c-d"></a></dt>
-<dd><p>Proposal mixing parameter and empty-group proposal probability.</p></dd>
+<dd><p>Proposal mixing parameter and empty-group proposal probability.
+  A group for a half-edge is proposed through a half-edge drawn uniformly
+  among those of its vertex and their opposite ends: a group in proportion to
+  its edges to the group of that half-edge plus <code>c</code> (<code>c = Inf</code>: any
+  group uniformly).</p></dd>
+
+  <dt id="arg-multiflip">multiflip<a class="anchor" aria-label="anchor" href="#arg-multiflip"></a></dt>
+<dd><p>If <code>TRUE</code> (the default), every sweep also makes three
+  attempts (per level of a nested state) to split a group, merge two groups,
+  or merge two groups and split them again.</p></dd>
+
+  <dt id="arg-gibbs-sweeps">gibbs_sweeps<a class="anchor" aria-label="anchor" href="#arg-gibbs-sweeps"></a></dt>
+<dd><p>Number of Gibbs sweeps between the two groups of a
+  proposed split, the last of which is the proposal.</p></dd>
 
   <dt id="arg-thin">thin<a class="anchor" aria-label="anchor" href="#arg-thin"></a></dt>
 <dd><p>Keep every <code>thin</code>-th sweep when <code>collect = TRUE</code>.</p></dd>
@@ -174,6 +188,19 @@ agglomeration, sequential bridge-group dissolution, and greedy half-edge,
 vertex, and edge-coupled refinement sweeps. Per-vertex mixed memberships
 returned by <code>overlap_groups(state)$matrix</code> can be plotted directly as
 pie-chart nodes via <code><a href="plot_marginals.html">plot_marginals</a></code>.</p>
+<p><code>overlap_mcmc_sweep()</code> moves one half-edge at a time and, with
+<code>multiflip = TRUE</code>, whole groups, after graph-tool's merge-split
+algorithm (Peixoto 2020). A split places the half-edges of a group in two
+groups from scratch (at random, or one by one from one or from many new
+groups), runs <code>gibbs_sweeps</code> Gibbs sweeps between the two, and counts
+the probability of the last sweep as that of the proposal. The group to
+split is drawn uniformly. The partner of a merge is the group proposed for a
+half-edge of a group drawn uniformly. In a nested state groups are merged
+only under one parent, the two halves of a split keep the parent, and at the
+levels above the first the pair to merge is drawn uniformly. With finite
+<code>beta</code> the moves leave the posterior distribution invariant: on graphs
+small enough to enumerate, the sampled frequencies of the partitions match
+\(\exp(-\beta \Sigma)\).</p>
     </div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -186,7 +213,10 @@ a <code>rgraphtool_overlap_block_state</code> object containing <code>half_edges
 <code>out_degrees</code>, <code>in_degrees</code>, <code>total_degrees</code>, half-edge count
 <code>matrix</code>, <code>majority</code> group vector, and occupied group count <code>B</code>.
 <code>overlap_mcmc_sweep()</code> returns a list with updated <code>state</code>,
-<code>entropy</code>, <code>dS</code>, <code>nattempts</code>, <code>nmoves</code>, and (when
+<code>entropy</code>, <code>dS</code>, <code>nattempts</code>, <code>nmoves</code>,
+<code>multiflip_attempts</code> and <code>multiflip_accepted</code> (the numbers of
+split, merge and merge-split moves attempted and accepted, which
+<code>nattempts</code> and <code>nmoves</code> include), and (when
 <code>collect = TRUE</code>) <code>majority_samples</code> and <code>entropies</code>.</p>
     </div>
     <div class="section level2">
@@ -194,6 +224,9 @@ a <code>rgraphtool_overlap_block_state</code> object containing <code>half_edges
     <p>Peixoto, T. P. (2015). Model selection and hypothesis testing for large-scale
 network models with overlapping groups. <em>Physical Review X</em> 5, 011033.
 doi:10.1103/PhysRevX.5.011033</p>
+<p>Peixoto, T. P. (2020). Merge-split Markov chain Monte Carlo for community
+detection. <em>Physical Review E</em> 102, 012305.
+doi:10.1103/PhysRevE.102.012305</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

@@ -220,6 +220,16 @@
   [`mode_summary()`](https://diogro.github.io/rgraphtool/reference/partition_mode_state.md)
   : Partition label alignment, vertex marginals, consensus, and
   posterior modes
+- [`partition_overlap_center()`](https://diogro.github.io/rgraphtool/reference/partition_overlap_center.md)
+  [`nested_partition_overlap_center()`](https://diogro.github.io/rgraphtool/reference/partition_overlap_center.md)
+  : Maximum-overlap centre of a set of partitions
+- [`variation_information()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  [`mutual_information()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  [`reduced_mutual_information()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  [`rand_index()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  [`split_join_distance()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  [`contingency_graph()`](https://diogro.github.io/rgraphtool/reference/variation_information.md)
+  : Compare two partitions of the same items
 - [`predict_edges()`](https://diogro.github.io/rgraphtool/reference/predict_edges.md)
   [`evaluate_edge_prediction()`](https://diogro.github.io/rgraphtool/reference/predict_edges.md)
   : Bayesian missing and spurious edge prediction and evaluation

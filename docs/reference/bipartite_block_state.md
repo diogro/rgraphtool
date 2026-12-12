@@ -190,8 +190,12 @@ print(x, ...)
 
 - control:
 
-  Optional list of search controls (`r` shrink ratio, `n_cand` merge
-  candidates per block).
+  Optional list of search controls, with graph-tool's defaults: `r`
+  (0.9), the fraction of blocks kept from one level of the search to the
+  next; `merge_sweeps` (10), the merge partners tried per block;
+  `mh_sweeps` (10), the most single-vertex sweeps after the merges of a
+  level. A smaller `r` is faster and finds worse fits. Before 0.10.0 `r`
+  was the divisor (default 2), so a value above 1 is read as `1 / r`.
 
 - init_blocks:
 
@@ -268,18 +272,19 @@ M[7:12, 1:6] <- rbinom(36, 1, 0.05)
 fit <- minimize_bipartite_blockmodel_dl(M, dim_labels = c("plant", "pollinator"))
 fit
 #> <bipartite block state (degree-corrected, unweighted, edge_prior = bipartite)>
-#>   plant: 12 vertices -> 1 blocks
-#>   pollinator: 12 vertices -> 1 blocks
-#>   edges: 68 | description length: 132.3837 nats
+#>   plant: 12 vertices -> 2 blocks
+#>   pollinator: 12 vertices -> 2 blocks
+#>   edges: 68 | description length: 126.9220 nats
 bipartite_membership(fit)
 #> $plant
-#>  [1] 1 1 1 1 1 1 1 1 1 1 1 1
+#>  [1] 1 1 1 1 1 1 2 2 2 2 2 2
 #> 
 #> $pollinator
-#>  [1] 1 1 1 1 1 1 1 1 1 1 1 1
+#>  [1] 1 1 1 1 1 1 2 2 2 2 2 2
 #> 
 bipartite_block_matrix(fit, normalize = "density")
 #>          pollinator
-#> plant     pollinator_1
-#>   plant_1    0.4722222
+#> plant     pollinator_1 pollinator_2
+#>   plant_1   0.83333333   0.05555556
+#>   plant_2   0.08333333   0.91666667
 ```

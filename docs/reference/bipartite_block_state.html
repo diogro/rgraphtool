@@ -17,7 +17,7 @@ multi-threaded C++23."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -236,8 +236,13 @@ multi-threaded C++23.</p>
 <dd><p>Logical; whether to perform zero-temperature refinement sweeps.</p></dd>
 
   <dt id="arg-control">control<a class="anchor" aria-label="anchor" href="#arg-control"></a></dt>
-<dd><p>Optional list of search controls (<code>r</code> shrink ratio,
-  <code>n_cand</code> merge candidates per block).</p></dd>
+<dd><p>Optional list of search controls, with graph-tool's
+  defaults: <code>r</code> (0.9), the fraction of blocks kept from one level of the
+  search to the next; <code>merge_sweeps</code> (10), the merge partners tried per
+  block; <code>mh_sweeps</code> (10), the most single-vertex sweeps after the merges
+  of a level. A smaller <code>r</code> is faster and finds worse fits. Before
+  0.10.0 <code>r</code> was the divisor (default 2), so a value above 1 is read as
+  <code>1 / r</code>.</p></dd>
 
   <dt id="arg-init-blocks">init_blocks<a class="anchor" aria-label="anchor" href="#arg-init-blocks"></a></dt>
 <dd><p>Optional warm-start block assignment vector.</p></dd>
@@ -307,20 +312,21 @@ memberships for the two modes.</p>
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">minimize_bipartite_blockmodel_dl</span><span class="op">(</span><span class="va">M</span>, dim_labels <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"plant"</span>, <span class="st">"pollinator"</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">fit</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> &lt;bipartite block state (degree-corrected, unweighted, edge_prior = bipartite)&gt;</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   plant: 12 vertices -&gt; 1 blocks</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   pollinator: 12 vertices -&gt; 1 blocks</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   edges: 68 | description length: 132.3837 nats</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   plant: 12 vertices -&gt; 2 blocks</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   pollinator: 12 vertices -&gt; 2 blocks</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   edges: 68 | description length: 126.9220 nats</span>
 <span class="r-in"><span><span class="fu">bipartite_membership</span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $plant</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [1] 1 1 1 1 1 1 1 1 1 1 1 1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [1] 1 1 1 1 1 1 2 2 2 2 2 2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> $pollinator</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [1] 1 1 1 1 1 1 1 1 1 1 1 1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [1] 1 1 1 1 1 1 2 2 2 2 2 2</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-in"><span><span class="fu">bipartite_block_matrix</span><span class="op">(</span><span class="va">fit</span>, normalize <span class="op">=</span> <span class="st">"density"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>          pollinator</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> plant     pollinator_1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   plant_1    0.4722222</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> plant     pollinator_1 pollinator_2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   plant_1   0.83333333   0.05555556</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   plant_2   0.08333333   0.91666667</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

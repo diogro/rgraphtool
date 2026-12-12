@@ -126,8 +126,8 @@ print(cmp_ord)
 #> <ordered (ranked) vs. unordered SBM comparison (DC, MAP)>
 #>             model  B description_length   delta posterior_weight
 #>  unordered_nested 18           8574.948   0.000         1.00e+00
-#>     ranked_nested 13           8637.489  62.540         6.91e-28
-#>       ranked_flat 15           8647.665  72.716         2.63e-32
+#>     ranked_nested 20           8593.320  18.372         1.05e-08
+#>       ranked_flat 22           8623.151  48.202         1.16e-21
 #>    unordered_flat 14           8723.277 148.328         3.82e-65
 #> Best model: unordered_nested
 
@@ -140,7 +140,7 @@ cat(sprintf(
   ec$lateral, 100 * ec$lateral / ec_tot,
   ec$downstream, 100 * ec$downstream / ec_tot
 ))
-#> Nested ranked SBM flow: 1207 upstream (51.2%), 994 lateral (42.1%), 158 downstream (6.7%)
+#> Nested ranked SBM flow: 1460 upstream (61.9%), 704 lateral (29.8%), 195 downstream (8.3%)
 
 old_par <- graphics::par(mfrow = c(1L, 2L), mar = c(8, 4, 3, 1))
 tab_o <- cmp_ord$summary

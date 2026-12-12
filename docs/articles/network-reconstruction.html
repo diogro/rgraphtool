@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -143,9 +143,9 @@ multigraph inference (<code><a href="../reference/uncertain_block_state.html">la
 <span><span class="va">rec_meas</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/uncertain_block_state.html">reconstruct_network</a></span><span class="op">(</span><span class="va">st_meas</span>, nsamples <span class="op">=</span> <span class="fl">120L</span>, burnin <span class="op">=</span> <span class="fl">100L</span>, thin <span class="op">=</span> <span class="fl">2L</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">rec_meas</span><span class="op">)</span></span>
 <span><span class="co">#&gt; &lt;rgraphtool_reconstruction (measured)&gt;</span></span>
-<span><span class="co">#&gt;   Marginal edges observed: 384 | Consensus edges (p &gt;= 0.50): 197</span></span>
-<span><span class="co">#&gt;   Final description length: 1186.7550 | Moves: 13245 / 108951</span></span>
-<span><span class="co">#&gt;   Posterior mean FN rate (p): 0.1959 | FP rate (q): 0.0501</span></span>
+<span><span class="co">#&gt;   Marginal edges observed: 337 | Consensus edges (p &gt;= 0.50): 202</span></span>
+<span><span class="co">#&gt;   Final description length: 1150.5123 | Moves: 22541 / 118618</span></span>
+<span><span class="co">#&gt;   Posterior mean FN rate (p): 0.1897 | FP rate (q): 0.0520</span></span>
 <span></span>
 <span><span class="va">ek</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">u</span>, <span class="va">v</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmin</a></span><span class="op">(</span><span class="va">u</span>, <span class="va">v</span><span class="op">)</span>, <span class="st">":"</span>, <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">pmax</a></span><span class="op">(</span><span class="va">u</span>, <span class="va">v</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">idx</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/match.html" class="external-link">match</a></span><span class="op">(</span><span class="fu">ek</span><span class="op">(</span><span class="va">all_pairs</span><span class="op">[</span>, <span class="fl">1L</span><span class="op">]</span>, <span class="va">all_pairs</span><span class="op">[</span>, <span class="fl">2L</span><span class="op">]</span><span class="op">)</span>,</span>
@@ -224,7 +224,7 @@ PRX).</p>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">res_tc</span><span class="op">$</span><span class="va">edges</span><span class="op">$</span><span class="va">closure_prob</span><span class="op">[</span><span class="op">!</span><span class="va">is_closure</span><span class="op">]</span><span class="op">)</span>,</span>
 <span>  <span class="va">ev_tc</span><span class="op">$</span><span class="va">roc_auc</span></span>
 <span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Mean closure_prob: true closures = 0.912 vs. substrate = 0.016 | ROC-AUC = 1.0000</span></span></code></pre></div>
+<span><span class="co">#&gt; Mean closure_prob: true closures = 0.941 vs. substrate = 0.006 | ROC-AUC = 1.0000</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="reconstruction-from-synthetic-dynamics-ising-epidemics-gaussian-potts">3. Reconstruction from synthetic dynamics (Ising, epidemics,

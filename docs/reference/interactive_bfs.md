@@ -110,7 +110,7 @@ res <- interactive_bfs(g, pos = pos, source = 1L, max_dist = 3L,
                        mode = "html", output = tempfile(fileext = ".html"))
 print(res)
 #> rgraphtool interactive BFS visualization
-#>   mode: html -> /var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T//RtmpK8Ern4/file6e57ca0f577.html
+#>   mode: html -> /var/folders/ph/fmqmjzln2h15bm5bstsgpng80000gn/T//Rtmp5pqtr8/file2289702e84e0.html
 #> rgraphtool BFS traversal
 #>   source: 1 (undirected, max_dist = 3)
 #>   reached: 8 / 10 vertices (max distance = 3, tree edges = 7)

@@ -26,7 +26,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">rgraphtool</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.9.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.10.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -155,29 +155,28 @@ penalties from impossible intra-type edges:</p>
 <span><span class="op">)</span></span>
 <span><span class="va">fit_bip</span></span>
 <span><span class="co">#&gt; &lt;bipartite block state (degree-corrected, unweighted, edge_prior = bipartite)&gt;</span></span>
-<span><span class="co">#&gt;   fungus: 154 vertices -&gt; 4 blocks</span></span>
-<span><span class="co">#&gt;   tree: 51 vertices -&gt; 3 blocks</span></span>
-<span><span class="co">#&gt;   edges: 543 | description length: 1694.9149 nats</span></span>
+<span><span class="co">#&gt;   fungus: 154 vertices -&gt; 3 blocks</span></span>
+<span><span class="co">#&gt;   tree: 51 vertices -&gt; 2 blocks</span></span>
+<span><span class="co">#&gt;   edges: 543 | description length: 1672.6786 nats</span></span>
 <span></span>
 <span><span class="co"># Separate 1-based block memberships for fungi and trees (with species names)</span></span>
 <span><span class="va">mem</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/bipartite_block_state.html">bipartite_membership</a></span><span class="op">(</span><span class="va">fit_bip</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span>fungus_block <span class="op">=</span> <span class="va">mem</span><span class="op">$</span><span class="va">fungus</span><span class="op">)</span></span>
 <span><span class="co">#&gt; fungus_block</span></span>
-<span><span class="co">#&gt;  1  2  3  4 </span></span>
-<span><span class="co">#&gt; 92 20  4 38</span></span>
+<span><span class="co">#&gt;  1  2  3 </span></span>
+<span><span class="co">#&gt; 91 55  8</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/table.html" class="external-link">table</a></span><span class="op">(</span>tree_block <span class="op">=</span> <span class="va">mem</span><span class="op">$</span><span class="va">tree</span><span class="op">)</span></span>
 <span><span class="co">#&gt; tree_block</span></span>
-<span><span class="co">#&gt;  1  2  3 </span></span>
-<span><span class="co">#&gt;  7 27 17</span></span>
+<span><span class="co">#&gt;  1  2 </span></span>
+<span><span class="co">#&gt; 23 28</span></span>
 <span></span>
 <span><span class="co"># Rectangular B_fungus x B_tree interaction density matrix</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="../reference/bipartite_block_state.html">bipartite_block_matrix</a></span><span class="op">(</span><span class="va">fit_bip</span>, normalize <span class="op">=</span> <span class="st">"density"</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span></span>
 <span><span class="co">#&gt;           tree</span></span>
-<span><span class="co">#&gt; fungus     tree_1 tree_2 tree_3</span></span>
-<span><span class="co">#&gt;   fungus_1  0.006  0.083  0.004</span></span>
-<span><span class="co">#&gt;   fungus_2  0.014  0.000  0.241</span></span>
-<span><span class="co">#&gt;   fungus_3  0.536  0.343  0.294</span></span>
-<span><span class="co">#&gt;   fungus_4  0.342  0.015  0.099</span></span>
+<span><span class="co">#&gt; fungus     tree_1 tree_2</span></span>
+<span><span class="co">#&gt;   fungus_1  0.004  0.079</span></span>
+<span><span class="co">#&gt;   fungus_2  0.163  0.001</span></span>
+<span><span class="co">#&gt;   fungus_3  0.370  0.259</span></span>
 <span></span>
 <span><span class="co"># Reordered incidence matrix ("data" view) and mesoscale block diagram ("meso" view)</span></span>
 <span><span class="va">old_par</span> <span class="op">&lt;-</span> <span class="fu">graphics</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/graphics/par.html" class="external-link">par</a></span><span class="op">(</span>mfrow <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1L</span>, <span class="fl">2L</span><span class="op">)</span>, mar <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">4</span>, <span class="fl">4</span>, <span class="fl">3</span>, <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span>
@@ -206,18 +205,18 @@ bipartite SBMs by exact description length:</p>
 <span><span class="va">cmp</span></span>
 <span><span class="co">#&gt; &lt;bipartite block model comparison&gt;</span></span>
 <span><span class="co">#&gt;       model nested degree_corrected B_row B_col description_length  delta_dl</span></span>
-<span><span class="co">#&gt;   nested_dc   TRUE             TRUE     5     3           1691.244  0.000000</span></span>
-<span><span class="co">#&gt;     flat_dc  FALSE             TRUE     4     3           1694.915  3.670718</span></span>
-<span><span class="co">#&gt;  nested_ndc   TRUE            FALSE     4     3           1723.624 32.379500</span></span>
-<span><span class="co">#&gt;    flat_ndc  FALSE            FALSE     2     2           1778.705 87.461150</span></span>
-<span><span class="co">#&gt; Best model: nested_dc</span></span>
+<span><span class="co">#&gt;     flat_dc  FALSE             TRUE     3     2           1672.679  0.000000</span></span>
+<span><span class="co">#&gt;   nested_dc   TRUE             TRUE     3     2           1674.470  1.791759</span></span>
+<span><span class="co">#&gt;    flat_ndc  FALSE            FALSE     5     5           1696.827 24.148130</span></span>
+<span><span class="co">#&gt;  nested_ndc   TRUE            FALSE     5     6           1697.553 24.874414</span></span>
+<span><span class="co">#&gt; Best model: flat_dc</span></span>
 <span></span>
 <span><span class="co"># Finite-temperature MCMC posterior sampling around the MAP bipartite state</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">42</span><span class="op">)</span></span>
 <span><span class="va">post</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/mcmc_sweep.html">sample_posterior</a></span><span class="op">(</span><span class="va">fit_bip</span>, nsamples <span class="op">=</span> <span class="fl">50L</span>, burnin <span class="op">=</span> <span class="fl">25L</span>, thin <span class="op">=</span> <span class="fl">2L</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">post</span><span class="op">$</span><span class="va">entropies</span><span class="op">)</span></span>
 <span><span class="co">#&gt;    Min. 1st Qu.  Median    Mean 3rd Qu.    Max. </span></span>
-<span><span class="co">#&gt;    1691    1699    1705    1707    1716    1731</span></span></code></pre></div>
+<span><span class="co">#&gt;    1675    1696    1711    1713    1730    1759</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="simple-covariate-weighted-sbms-on-the-treetree-network">4. Simple &amp; covariate-weighted SBMs on the tree–tree
