@@ -22,7 +22,7 @@ ranked_description_length(state, label_dl = TRUE, degree_prior = NULL)
 minimize_ranked_blockmodel_dl(graph, distance = FALSE, unique = FALSE,
   M = NULL, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"), B_min = 1L, B_max = Inf,
-  refine = TRUE, epsilon = 1e-3)
+  refine = TRUE, epsilon = 1e-3, control = list())
 nested_ranked_block_state(graph, levels = NULL, u = NULL, distance = FALSE,
   unique = FALSE, M = NULL, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"))
@@ -31,7 +31,7 @@ nested_ranked_description_length(state, degree_prior = NULL)
 minimize_nested_ranked_blockmodel_dl(graph, distance = FALSE, unique = FALSE,
   M = NULL, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"), B_min = 1L, B_max = Inf,
-  refine = TRUE, epsilon = 1e-3)
+  refine = TRUE, epsilon = 1e-3, control = list())
 ranked_vertex_order(state, normalize = FALSE)
 ranked_edge_directions(state)
 ranked_edge_counts(state)
@@ -71,9 +71,11 @@ compare_ordered_models(graph,
   \item{label_dl}{Whether to include the rank-label prior term
   \eqn{\ln \binom{M + B - 1}{B}} (when \code{unique = FALSE}).}
   \item{B_min, B_max}{Minimum and maximum number of level-0 occupied groups.}
-  \item{refine}{Whether to run greedy refinement and rank-optimization sweeps
-  after merge-split minimization.}
+  \item{refine}{Whether to run the greedy refinement sweeps after the
+  multilevel search and after the annealing.}
   \item{epsilon}{Stopping tolerance in nats for greedy refinement.}
+  \item{control}{Named list of search settings of the minimizers; see
+  Details.}
   \item{normalize}{If \code{TRUE}, rescale vertex ranks to \eqn{[0, 1]}.}
   \item{models}{Character vector naming a subset of \code{"unordered_flat"},
   \code{"unordered_nested"}, \code{"ranked_flat"}, \code{"ranked_nested"},
@@ -104,6 +106,30 @@ between groups \eqn{r} and \eqn{s} are governed by their relative ranks
 canonicalizes distinct group ranks into contiguous integers \eqn{0, \dots, K-1}
 oriented so that upstream edges (\eqn{u_r < u_s}) outnumber downstream edges
 (\eqn{u_r > u_s}) without altering the exact description length.
+
+The minimizers search in two stages. The first is graph-tool's multilevel
+search: starting from one group per vertex, merge sweeps in levels that keep a
+fraction \code{r} of the groups, each followed by single-vertex sweeps at a
+fixed number of groups, and a bisection over the number of groups. Unlike
+graph-tool, the groups are also placed in the rank order after every level.
+The second stage is an annealing that starts from that result: sweeps of
+single-vertex moves, rank moves, and merges and splits of whole groups, at an
+inverse temperature that rises from \code{beta_start} to \code{beta_end},
+followed by greedy sweeps. The better of the two results is returned. The
+reported description length is that of the returned state. The search draws
+from R's random number generator, so \code{set.seed()} makes it reproducible.
+
+\code{control} accepts \code{anneal_sweeps} (400; \code{0} returns the result
+of the multilevel search, which is several times faster and gives longer
+description lengths), \code{beta_start} (1), \code{beta_end} (4),
+\code{quench_sweeps} (40, the most greedy sweeps after the annealing),
+\code{starts} (1, the number of independent searches, of which the best is
+kept), \code{verbose} (\code{FALSE}), and the multilevel settings \code{r}
+(0.9), \code{merge_sweeps} (10), \code{mh_sweeps} (10), \code{init_r} (0.99),
+\code{init_min_iter} (8), \code{init_min_iter_beta} (4), \code{init_beta} (1),
+\code{c} (0.5) and \code{max_refine} (1000), which mean what they do in
+\code{\link{minimize_blockmodel_dl}}. For a more thorough search raise
+\code{anneal_sweeps} or \code{starts}; the time grows in proportion.
 
 Flat and nested ranked states integrate with \code{\link{block_membership}},
 \code{\link{block_sizes}}, \code{\link{nested_levels}},

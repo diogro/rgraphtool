@@ -1768,7 +1768,7 @@ public:
                     const PriorOpts& opts, double w_step, double t_step,
                     bool update_sbm,
                     double& total_dS, size_t& nattempts, size_t& nmoves,
-                    double p_old = 0.5) {
+                    double p_old = 0.5, bool merge_split = true) {
         // The description length charges a weight (and a node parameter) the
         // probability of a cell of width xdelta (tdelta), so the state that
         // is sampled lives on that grid: every proposal is a whole number of
@@ -2200,6 +2200,12 @@ public:
         // 4. SBM partition sweep
         if (opts.sbm && update_sbm && _N > 1) {
             _prior.mcmc_sweep(rng, beta, 1.0, 0.01, total_dS, nattempts, nmoves);
+            // Merges and splits of groups, as in the other reconstruction
+            // samplers: single-vertex moves almost never change the number
+            // of groups of a partition that starts with too few.
+            if (merge_split) {
+                _prior.merge_split_mcmc(rng, beta, 1.0, 3, 10, total_dS, nattempts, nmoves);
+            }
         }
     }
 
@@ -2772,13 +2778,13 @@ Rcpp::List cpp_dynamics_reconstruct(
     if (nsamples > 0) {
         double beta_samp = std::isinf(beta) ? 1.0 : beta;
         for (int b = 0; b < burnin; ++b) {
-            eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold);
+            eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold, merge_split);
             if ((b & 7) == 0) Rcpp::checkUserInterrupt();
         }
         int thin_n = std::max(1, thin);
         for (int s = 0; s < nsamples; ++s) {
             for (int t = 0; t < thin_n; ++t) {
-                eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold);
+                eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold, merge_split);
             }
             for (const auto& [k, w] : eng.weights()) {
                 edge_cnt[k] += 1;

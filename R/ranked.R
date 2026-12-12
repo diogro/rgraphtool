@@ -101,17 +101,41 @@ ranked_description_length <- function(state, label_dl = TRUE, degree_prior = NUL
                      isTRUE(label_dl), q_cache_max())
 }
 
+# Options of the ranked minimizers (see ?minimize_ranked_blockmodel_dl)
+validate_ranked_control <- function(control) {
+  if (!is.list(control) || (length(control) && is.null(names(control)))) {
+    stop("control must be a named list", call. = FALSE)
+  }
+  known <- c("r", "merge_sweeps", "mh_sweeps", "init_r", "init_min_iter",
+             "init_min_iter_beta", "init_beta", "c", "max_refine",
+             "anneal_sweeps", "beta_start", "beta_end", "quench_sweeps", "starts",
+             "verbose")
+  bad <- setdiff(names(control), known)
+  if (length(bad)) {
+    stop("unknown control option(s): ", paste(bad, collapse = ", "), call. = FALSE)
+  }
+  for (nm in names(control)) {
+    x <- control[[nm]]
+    if (length(x) != 1L || is.na(x) || !(is.numeric(x) || is.logical(x))) {
+      stop(sprintf("control$%s must be a single number or TRUE/FALSE", nm), call. = FALSE)
+    }
+  }
+  control
+}
+
 #' @noRd
 #' @export
 minimize_ranked_blockmodel_dl <- function(graph, distance = FALSE, unique = FALSE,
                                           M = NULL, degree_corrected = TRUE,
                                           degree_prior = c("distributed", "uniform"),
                                           B_min = 1L, B_max = Inf,
-                                          refine = TRUE, epsilon = 1e-3) {
+                                          refine = TRUE, epsilon = 1e-3,
+                                          control = list()) {
   pointer <- graph_pointer(graph)
   if (!isTRUE(graph$directed)) {
     stop("minimize_ranked_blockmodel_dl() requires a directed graph", call. = FALSE)
   }
+  control <- validate_ranked_control(control)
   degree_prior <- match.arg(degree_prior)
   if (!is.logical(distance) || length(distance) != 1L || is.na(distance)) {
     stop("distance must be TRUE or FALSE", call. = FALSE)
@@ -135,7 +159,8 @@ minimize_ranked_blockmodel_dl <- function(graph, distance = FALSE, unique = FALS
                              degree_corrected, degree_prior == "distributed",
                              as.integer(floor(B_min)),
                              if (is.finite(B_max)) floor(B_max) else Inf,
-                             isTRUE(refine), as.numeric(epsilon), q_cache_max())
+                             isTRUE(refine), as.numeric(epsilon), q_cache_max(),
+                             control)
   new_ranked_state(graph, res$blocks, res$u, distance, unique, M_val,
                    degree_corrected, degree_prior,
                    fit = list(description_length = res$entropy))
@@ -259,12 +284,14 @@ minimize_nested_ranked_blockmodel_dl <- function(graph, distance = FALSE,
                                                  degree_corrected = TRUE,
                                                  degree_prior = c("distributed", "uniform"),
                                                  B_min = 1L, B_max = Inf,
-                                                 refine = TRUE, epsilon = 1e-3) {
+                                                 refine = TRUE, epsilon = 1e-3,
+                                                 control = list()) {
   pointer <- graph_pointer(graph)
   if (!isTRUE(graph$directed)) {
     stop("minimize_nested_ranked_blockmodel_dl() requires a directed graph",
          call. = FALSE)
   }
+  control <- validate_ranked_control(control)
   degree_prior <- match.arg(degree_prior)
   if (graph_num_vertices(graph) < 1L) {
     stop("nested ranked states need at least one vertex", call. = FALSE)
@@ -292,7 +319,7 @@ minimize_nested_ranked_blockmodel_dl <- function(graph, distance = FALSE,
                                     as.integer(floor(B_min)),
                                     if (is.finite(B_max)) floor(B_max) else Inf,
                                     isTRUE(refine), as.numeric(epsilon),
-                                    q_cache_max())
+                                    q_cache_max(), control)
   new_nested_ranked_state(graph, res$bs, res$u, distance, unique, M_val,
                           degree_corrected, degree_prior,
                           fit = list(description_length = res$entropy,

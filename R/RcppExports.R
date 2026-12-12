@@ -353,16 +353,16 @@ cpp_ranked_check_moves <- function(pointer, blocks, u, distance, unique, M_pos, 
     .Call(`_rgraphtool_cpp_ranked_check_moves`, pointer, blocks, u, distance, unique, M_pos, degree_corrected, distributed, nmoves, q_max)
 }
 
-cpp_ranked_minimize <- function(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max) {
-    .Call(`_rgraphtool_cpp_ranked_minimize`, pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max)
+cpp_ranked_minimize <- function(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max, control) {
+    .Call(`_rgraphtool_cpp_ranked_minimize`, pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max, control)
 }
 
 cpp_nested_ranked_entropy <- function(pointer, bs, u, distance, unique, M_pos, degree_corrected, distributed, q_max) {
     .Call(`_rgraphtool_cpp_nested_ranked_entropy`, pointer, bs, u, distance, unique, M_pos, degree_corrected, distributed, q_max)
 }
 
-cpp_nested_ranked_minimize <- function(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max) {
-    .Call(`_rgraphtool_cpp_nested_ranked_minimize`, pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max)
+cpp_nested_ranked_minimize <- function(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max, control) {
+    .Call(`_rgraphtool_cpp_nested_ranked_minimize`, pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max, control)
 }
 
 cpp_ranked_mcmc <- function(pointer, blocks, u, distance, unique, M_pos, degree_corrected, distributed, mcmc_opts, eq_opts, q_max) {
@@ -481,7 +481,7 @@ cpp_group_sum <- function(x, g, n_groups) {
     .Call(`_rgraphtool_cpp_group_sum`, x, g, n_groups)
 }
 
-cpp_uncertain_reconstruct <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas = NULL, heat_bath = 0.0, hb_epsilon = 1e-8, edge_prior = NULL, merge_split = 3L, sbm_proposals = TRUE, gibbs_sweeps = 10L) {
+cpp_uncertain_reconstruct <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas = NULL, heat_bath = 0.0, hb_epsilon = 1e-8, edge_prior = NULL, merge_split = 3L, sbm_proposals = FALSE, gibbs_sweeps = 10L) {
     .Call(`_rgraphtool_cpp_uncertain_reconstruct`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas, heat_bath, hb_epsilon, edge_prior, merge_split, sbm_proposals, gibbs_sweeps)
 }
 

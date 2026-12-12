@@ -1682,7 +1682,7 @@ Rcpp::List cpp_uncertain_reconstruct(
     Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
     double heat_bath = 0.0, double hb_epsilon = 1e-8,
     Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue,
-    int merge_split = 3, bool sbm_proposals = true, int gibbs_sweeps = 10) {
+    int merge_split = 3, bool sbm_proposals = false, int gibbs_sweeps = 10) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
         hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);

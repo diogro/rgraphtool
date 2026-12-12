@@ -183,21 +183,25 @@
   groups, a chain started from one group reaches an adjusted Rand index of
   0.95 in 20 to 60 sweeps. With single-vertex moves it was still in one
   group after 3,000.
-* The edge sweeps of `reconstruct_network()` choose the dyad that gains an
-  edge as graph-tool's edge sampler does (`sbm_proposals = TRUE`): a dyad
-  that holds an edge, a uniformly random dyad, or a dyad drawn from the
-  current block model. One step in five draws the new multiplicity from a
-  geometric distribution, so it can change by more than one. On a planted
-  network of 600 vertices in 20 groups with 30% of the edges unobserved,
-  14.8% of the proposed new edges were accepted (6.1% with uniform dyads)
-  and 588 of the 735 hidden edges were visited in 600 sweeps (466 before).
-  The posterior is the same (total variation 0.011 to 0.035 from the
-  enumerated joint posterior, 0.014 to 0.036 before).
+* New option `sbm_proposals` of `reconstruct_network()`, off by default.
+  With `sbm_proposals = TRUE` the edge sweeps choose the dyad that gains an
+  edge as graph-tool's edge sampler does: a dyad that holds an edge, a
+  uniformly random dyad, or a dyad drawn from the current block model. One
+  step in five draws the new multiplicity from a geometric distribution, so
+  it can change by more than one. It helps on sparse networks with many
+  groups: on a planted network of 600 vertices in 20 groups with 30% of the
+  edges unobserved, 14.8% of the proposed new edges were accepted (6.1%
+  with uniform dyads) and 588 of the 735 hidden edges were visited in 600
+  sweeps (466 without). On a dense network it only adds time, about 6% on a
+  bipartite network of 14,300 dyads with 96% of them linked. The posterior
+  is the same (total variation 0.011 to 0.035 from the enumerated joint
+  posterior, 0.014 to 0.036 without).
 * A latent Poisson state with a forbidden multiplicity between two allowed
   ones (a `"table"` measurement with `-Inf` at one edge and a finite value
-  at two) was not sampled correctly with `heat_bath = 0`: steps of one edge
-  could not pass the forbidden value (total variation 0.043). The geometric
-  steps pass it (0.004).
+  at two) is not sampled correctly with `heat_bath = 0`: steps of one edge
+  cannot pass the forbidden value (total variation 0.043). The geometric
+  steps of `sbm_proposals = TRUE` pass it (0.004). The default heat bath is
+  not affected.
 * `reconstruct_dynamics()` with `nsamples > 0` has the moves of graph-tool's
   sampler that it lacked. Under the histogram priors (`xdist`, `tdist`) a
   proposal for a weight or a node parameter takes, with probability `pold`
@@ -219,6 +223,49 @@
   `xdelta` the sampler now reaches networks with many more edges of a
   shared small weight and a lower description length, which the earlier
   sampler did not find.
+* `reconstruct_dynamics()` with `nsamples > 0` also ends each sweep with
+  three proposals to merge, split or merge and split groups of the SBM
+  (`merge_split = TRUE`), the moves of `reconstruct_network()`. With
+  single-vertex moves the sampled partitions stayed where the chain
+  started. On a pseudo-normal model of 100 variables, a chain started from
+  a fit with two groups kept two groups in every one of 400 samples (4,000
+  sweeps) while three chains started from one group kept one, and the
+  co-clustering probabilities of two chains differed by 0.40 on average.
+  With the new moves the four chains agree (0.012 or less). Edge
+  probabilities and mean weights agreed between chains before and after.
+* `minimize_ranked_blockmodel_dl()` and
+  `minimize_nested_ranked_blockmodel_dl()` are about 10 times faster and
+  find shorter description lengths. On the C. elegans neural network (297
+  vertices) a fit takes 0.15 s instead of 1.5 s and the mean description
+  length over 10 seeds falls from 8623.9 to 8587.3 nats (8656.9 to 8638.0
+  with degree correction). On the political blogs network (1490 vertices) a
+  fit takes 1.2 s instead of 14 s, with means of 64021.7 against 64033.7
+  and, with degree correction, 61714.8 against 61906.4. The search is now
+  graph-tool's multilevel search, with the groups placed in the rank order
+  after every level, followed by an annealing from its result. Single-vertex
+  moves no longer allocate memory, and merging two groups costs the number
+  of groups next to them, not their vertices. With `distance = TRUE` the
+  gain is 5 to 6 times. Fits with a fixed seed differ from earlier versions.
+* Both functions gain `control`, a list of search settings: `anneal_sweeps`
+  (400; 0 returns the multilevel result, about 4 times faster),
+  `beta_start`, `beta_end`, `quench_sweeps`, `starts` and the multilevel
+  settings of `minimize_blockmodel_dl()`.
+* With `distance = TRUE` and `unique = TRUE` the ranked minimizers reported
+  a description length that differed from `description_length()` of the
+  returned state (by up to 28 nats on the C. elegans network). They now
+  agree. The greedy sweeps could also give a new group a rank already in
+  use when `unique = TRUE`.
+* New functions compare two partitions of the same items:
+  `variation_information()`, `mutual_information()` (normalised or adjusted
+  for chance), `reduced_mutual_information()`, `rand_index()` (plain, or the
+  adjusted Rand index with `adjusted = TRUE`) and `split_join_distance()`.
+  They accept arbitrary integer, character or factor labels, use only the
+  nonzero cells of the contingency table, and return the values of
+  graph-tool 4.2. `contingency_graph()` returns the contingency table as a
+  bipartite graph. `partition_overlap_center()` and
+  `nested_partition_overlap_center()` find the partition with the largest
+  overlap with a set of partitions, and the fraction of labels that
+  disagree with it.
 
 # rgraphtool 0.9.0
 

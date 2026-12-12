@@ -32,6 +32,7 @@ value pinned in the package tests and `DIFF` otherwise. All three report no
 | `edge_count_prior.py`, `.R` | The priors of `set_edge_count_prior()` against the entropy argument `edge_count_dl`: description lengths and edge probabilities of a measured network. The two outputs must be identical |
 | `layered_weighted.py`, `.R` | Layered states with edge covariates, split into the graph and covariate parts. The covariate part is equal for independent layers and differs otherwise (see the main README) |
 | `topology_small.py`, `.R`, `topology_random.py`, `.R`, `topology_vectors.py` | Centrality, clustering, components and assortativity on small and random graphs |
+| `partition_distances.py` | Writes the fixture `tests/testthat/fixtures/partition_distances_gt42.txt`: the variation of information, the mutual information (normalized and adjusted), the reduced mutual information, the Rand indices and the split-join distance of pairs of partitions, a contingency graph, and overlap centres of flat and nested partitions. Takes the output file |
 | `api_signatures.py` | Signatures of the inference classes, to diff between versions |
 
 ## Offsets the scripts apply

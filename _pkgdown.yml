@@ -83,6 +83,8 @@ reference:
   - minimize_nested_blockmodel_dl
   - mcmc_sweep
   - partition_mode_state
+  - partition_overlap_center
+  - variation_information
   - predict_edges
   - shrinkage_covariance
   - shrink_pcor

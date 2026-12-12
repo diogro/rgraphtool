@@ -138,7 +138,8 @@ test_that("merge-split and SBM-informed proposals sample the exact joint posteri
     expect_lt(ex$shell, 2e-3, label = paste("truncated mass,", nm))
     set.seed(11L)
     rec <- reconstruct_network(st, nsamples = 30000L, burnin = 300L, thin = 2L, pedges = 0.5,
-                               d = 0.3, init_sbm = FALSE, collect_partitions = TRUE)
+                               d = 0.3, init_sbm = FALSE, collect_partitions = TRUE,
+                               sbm_proposals = TRUE)
     cmp <- .rp_compare(ex, rec, st$directed)
     if (nzchar(Sys.getenv("RP_VERBOSE"))) {
       message(sprintf("%s: TV %.4f, edge %.4f, weight %.4f, shell %.1e", nm, cmp$tv, cmp$edge,
@@ -189,7 +190,11 @@ test_that("the proposals can be turned off, and d = 0 keeps the number of groups
                              merge_split = FALSE, sbm_proposals = FALSE)
   expect_equal(sum(off$merge_split$attempts), 0)
   expect_equal(sum(off$edge_proposals$attempts), 0)
-  on <- reconstruct_network(st, nsamples = 50L, burnin = 10L, init_sbm = FALSE)
+  def <- reconstruct_network(st, nsamples = 50L, burnin = 10L, init_sbm = FALSE)
+  expect_gt(sum(def$merge_split$attempts), 0)
+  expect_equal(sum(def$edge_proposals$attempts), 0)   # informed proposals are off by default
+  on <- reconstruct_network(st, nsamples = 50L, burnin = 10L, init_sbm = FALSE,
+                            sbm_proposals = TRUE)
   expect_gt(sum(on$merge_split$attempts), 0)
   expect_gt(sum(on$edge_proposals$attempts), 0)
   fixed <- reconstruct_network(st, nsamples = 50L, burnin = 10L, init_sbm = FALSE, d = 0,

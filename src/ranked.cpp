@@ -11,14 +11,18 @@
 #include <Rcpp.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <numeric>
-#include <unordered_map>
-#include <unordered_set>
+#include <map>
+#include <queue>
 #include <utility>
 #include <vector>
+
+#include <boost/unordered/unordered_flat_map.hpp>
+#include <boost/unordered/unordered_flat_set.hpp>
 
 #include "graph_types.h"
 #include "logq.h"
@@ -30,9 +34,9 @@ constexpr double RK_INF = std::numeric_limits<double>::infinity();
 constexpr double RK_LOG2 = 0.693147180559945309417232121458176568;
 
 template <class K, class V>
-using rk_hash_map = std::unordered_map<K, V>;
+using rk_hash_map = boost::unordered_flat_map<K, V>;
 template <class K>
-using rk_hash_set = std::unordered_set<K>;
+using rk_hash_set = boost::unordered_flat_set<K>;
 
 struct RKMath {
     std::vector<double> lgam;
@@ -176,9 +180,10 @@ public:
           _b(_N, 0), _u(_cap, 0), _wr(_cap, 0), _ep(_cap, 0), _em(_cap, 0),
           _occ_pos(_cap, -1), _empty_pos(_cap, -1),
           _members(_cap), _pos(_N, 0),
-          _m_out(_cap), _m_in(_cap),
+          _m(_cap),
           _h_out(dc && dist ? _cap : 0),
-          _h_in(dc && dist ? _cap : 0) {
+          _h_in(dc && dist ? _cap : 0),
+          _sc_out(_cap, 0), _sc_in(_cap, 0), _sc_mark(_cap, 0) {
         if (!graph.directed)
             Rcpp::stop("RankedBlockState can only be used with directed graphs");
         _empty.reserve(_cap);
@@ -222,6 +227,8 @@ public:
     int group(int v) const { return _b[v]; }
     int size(int r) const { return _wr[r]; }
     long rank_of(int r) const { return _u[r]; }
+    long out_degree(int v) const { return _kout[v]; }
+    long in_degree(int v) const { return _kin[v]; }
     // Rank an empty group will have when it is next filled
     void set_empty_rank(int r, long new_u) { if (_wr[r] == 0) _u[r] = new_u; }
     const std::vector<int>& occupied() const { return _occupied; }
@@ -229,24 +236,26 @@ public:
     const std::vector<int>& blocks() const { return _b; }
     const std::vector<long>& ranks() const { return _u; }
     const std::array<long, 4>& Es() const { return _Es; }
-    const rk_hash_map<uint64_t, long>& dir_pairs() const { return _dir_pairs; }
     int empty_group() const { return _empty.empty() ? -1 : _empty.back(); }
     int random_occupied(RKRng& rng) const { return _occupied[rng.index(_occupied.size())]; }
 
     long get_mrs(int r, int s) const {
-        auto it = _dir_pairs.find(rk_pack(r, s));
-        return (it == _dir_pairs.end()) ? 0 : it->second;
+        auto it = _m[r].find(s);
+        return (it == _m[r].end()) ? 0 : it->second.out;
     }
 
-    void set_partition(const std::vector<int>& b, const std::vector<long>* u_in = nullptr) {
+    // With distance = TRUE and unique = TRUE graph-tool sets the rank of a
+    // group to its label (spec_base.hh); `keep_u` keeps the ranks given
+    // instead, for the snapshots of the search.
+    void set_partition(const std::vector<int>& b, const std::vector<long>* u_in = nullptr,
+                       bool keep_u = false) {
         for (int r : _occupied) {
             _wr[r] = 0;
             _ep[r] = 0;
             _em[r] = 0;
             _members[r].clear();
             _occ_pos[r] = -1;
-            _m_out[r].clear();
-            _m_in[r].clear();
+            _m[r].clear();
             if (_dc && _dist) {
                 _h_out[r].clear();
                 _h_in[r].clear();
@@ -256,7 +265,6 @@ public:
         _empty.clear();
         _empty_pos.assign(_cap, -1);
         for (int r = _cap - 1; r >= 0; --r) push_empty(r);
-        _dir_pairs.clear();
         _Es = {0, 0, 0, 0};
         _ed.clear();
         _Dp = 0;
@@ -267,9 +275,7 @@ public:
             for (size_t i = 0; i < u_in->size() && i < static_cast<size_t>(_cap); ++i)
                 _u[i] = (*u_in)[i];
         }
-        // Exact graph-tool 3.9 rule (spec_base.hh line 206):
-        // when distance=TRUE and unique=TRUE, group ranks are initialized to u[r] = r
-        if (_distance && _unique) {
+        if (_distance && _unique && !keep_u) {
             for (int r = 0; r < _cap; ++r) _u[r] = r;
         }
 
@@ -287,9 +293,8 @@ public:
 
         for (const auto& e : _edges) {
             int r = _b[e.first], s = _b[e.second];
-            _dir_pairs[rk_pack(r, s)]++;
-            _m_out[r][s]++;
-            _m_in[s][r]++;
+            _m[r][s].out++;
+            _m[s][r].in++;
             _Es[stream_dir(r, s)]++;
             if (r == s) _Es[3]++;
         }
@@ -297,32 +302,43 @@ public:
         if (_distance) rebuild_distance_stats();
     }
 
-    // Recompute distance-based stats (_ed, _Dp, _Dm) from _dir_pairs
+    // Recompute the edge counts by direction and the distance-based stats
+    // (_ed, _Dp, _Dm) from the block graph and the ranks
+    void rebuild_rank_stats() {
+        _Es = {0, 0, 0, 0};
+        for (int r : _occupied) {
+            for (const auto& [s, mm] : _m[r]) {
+                _Es[stream_dir(r, s)] += mm.out;
+                if (r == s) _Es[3] += mm.out;
+            }
+        }
+        if (_distance) rebuild_distance_stats();
+    }
+
     void rebuild_distance_stats() {
         _ed.clear();
         _Dp = 0;
         _Dm = 0;
-        rk_hash_set<uint64_t> seen;
-        for (const auto& [pk, ers_raw] : _dir_pairs) {
-            if (ers_raw <= 0) continue;
-            auto [r, s] = rk_unpack(pk);
-            if (r == s) continue;
-            uint64_t upk = rk_undir_pack(r, s);
-            if (!seen.insert(upk).second) continue;
+        for_each_pair([&](int r, int s, long ers, long esr) {
             long d = std::abs(_u[r] - _u[s]);
-            if (d == 0) continue;
-            // Canonical orientation: _u[a] < _u[b]
-            int a = (_u[r] < _u[s]) ? r : s;
-            int b_g = (_u[r] < _u[s]) ? s : r;
-            long eab = get_mrs(a, b_g);
-            long eba = get_mrs(b_g, a);
-            long m = eab + eba;
+            if (d == 0) return;
+            long eab = (_u[r] < _u[s]) ? ers : esr;
+            long m = ers + esr;
             auto& entry = _ed[d];
             entry.first += rk_edp(eab, m);
             entry.second += rk_edm(eab, m);
             if (eab < rk_floor_half(m)) _Dp++;
             if (eab > rk_ceil_half(m)) _Dm++;
-        }
+        });
+    }
+
+    // Give the occupied groups new ranks. The new ranks must keep the order
+    // and the ties of the old ones, so that the direction of every edge
+    // stays. Without distances the description length does not change; with
+    // them the distance terms are recomputed.
+    void assign_ranks_same_order(const std::vector<int>& groups, const std::vector<long>& new_u) {
+        for (size_t i = 0; i < groups.size(); ++i) _u[groups[i]] = new_u[i];
+        if (_distance) rebuild_distance_stats();
     }
 
     // RankedBlockState description length (graph-tool 4.2)
@@ -343,8 +359,8 @@ public:
                 S += static_cast<double>(_ep[r] + _em[r]) * M.logn(_wr[r]);
             }
         }
-        for (const auto& [pk, m] : _dir_pairs) {
-            if (m > 0) S -= M.lgam1(m);
+        for (int r : _occupied) {
+            for (const auto& [s, mm] : _m[r]) S -= M.lgam1(mm.out);
         }
 
         // 2. Ranked edges_dl replacement (always active!)
@@ -356,21 +372,12 @@ public:
         if (!_distance) S += rk_Sd(_Es[0], _Es[2]);
         S += static_cast<double>(_Es[1] - _Es[3]) * RK_LOG2;
 
-        // Pair orientation terms (iterate each unordered pair {r, s}, r != s once)
-        rk_hash_set<uint64_t> seen;
-        for (const auto& [pk, m_raw] : _dir_pairs) {
-            if (m_raw <= 0) continue;
-            auto [r, s] = rk_unpack(pk);
-            if (r == s) continue;
-            uint64_t upk = rk_undir_pack(r, s);
-            if (!seen.insert(upk).second) continue;
+        // Pair orientation terms, once for each pair of distinct groups
+        for_each_pair([&](int r, int s, long ers, long esr) {
             bool same = (_u[r] == _u[s]);
-            int a = (!same && _u[r] > _u[s]) ? s : r;
-            int b_g = (!same && _u[r] > _u[s]) ? r : s;
-            long eab = get_mrs(a, b_g);
-            long eba = get_mrs(b_g, a);
-            S += rk_pair_orient_term(eab, eab + eba, _distance, same);
-        }
+            long eab = (!same && _u[r] > _u[s]) ? esr : ers;
+            S += rk_pair_orient_term(eab, ers + esr, _distance, same);
+        });
 
         if (_distance) {
             for (const auto& [d, ep_em] : _ed)
@@ -392,13 +399,13 @@ public:
     double virtual_move(int v, int s) const {
         int r = _b[v];
         if (r == s) return 0.0;
-        return compute_move_delta(v, r, s, &_scratch_buf);
+        return compute_move_delta(v, r, s, _scratch_buf);
     }
 
     double move(int v, int s) {
         int r = _b[v];
         if (r == s) return 0.0;
-        double dS = compute_move_delta(v, r, s, &_scratch_buf);
+        double dS = compute_move_delta(v, r, s, _scratch_buf);
         apply_move(v, r, s, _scratch_buf);
         return dS;
     }
@@ -409,44 +416,47 @@ public:
         apply_move(v, r, s, _scratch_buf);
     }
 
-    double virtual_merge(int r, int t) {
+    // Change of the description length when all of group r joins group t
+    // (which keeps its rank), in O(number of groups next to r)
+    double virtual_merge(int r, int t) const {
         if (r == t || _wr[r] == 0) return 0.0;
-        std::vector<int> verts = _members[r];
-        double dS = 0.0;
-        for (int v : verts) dS += move(v, t);
-        for (int v : verts) move(v, r);
-        return dS;
+        return compute_merge_delta(r, t, _merge_buf);
     }
 
     double merge(int r, int t) {
         if (r == t || _wr[r] == 0) return 0.0;
-        std::vector<int> verts = _members[r];
-        double dS = 0.0;
-        for (int v : verts) dS += move(v, t);
+        double dS = compute_merge_delta(r, t, _merge_buf);
+        apply_merge(r, t, _merge_buf);
         return dS;
+    }
+
+    // Groups t != r with an edge to or from r, with the two edge counts
+    struct Nbr { int t; long out, in; };
+    const std::vector<Nbr>& neighbours(int r) const {
+        _nb.clear();
+        for (const auto& [t, mm] : _m[r])
+            if (t != r) _nb.push_back({t, mm.out, mm.in});
+        return _nb;
     }
 
     // Exact O(deg_bg(r)) incremental rank relabeling: set _u[r] = new_u
     double relabel_group_dS(int r, long new_u) const {
         long old_u = _u[r];
         if (old_u == new_u || _wr[r] == 0) return 0.0;
-
-        // Collect all distinct neighbor blocks t != r connected to r in either direction
-        rk_hash_set<int> nbrs;
-        for (const auto& [t, m] : _m_out[r]) if (t != r && m > 0) nbrs.insert(t);
-        for (const auto& [t, m] : _m_in[r]) if (t != r && m > 0) nbrs.insert(t);
+        const auto& nbrs = neighbours(r);
         if (nbrs.empty()) return 0.0;
 
         std::array<long, 4> dE = {0, 0, 0, 0};
         double dS = 0.0;
-        rk_hash_map<long, std::pair<long, long>> ed_d;
+        auto& ed_d = _rl_ed;
+        if (_distance) ed_d.clear();
         long dDp = 0, dDm = 0;
 
-        for (int t : nbrs) {
-            long ert = get_mrs(r, t);
-            long etr = get_mrs(t, r);
+        for (const auto& nb : nbrs) {
+            long ert = nb.out;
+            long etr = nb.in;
             long m = ert + etr;
-            long ut = _u[t];
+            long ut = _u[nb.t];
 
             int sd_rt0 = udir(old_u, ut), sd_tr0 = udir(ut, old_u);
             int sd_rt1 = udir(new_u, ut), sd_tr1 = udir(ut, new_u);
@@ -499,14 +509,12 @@ public:
         if (old_u == new_u || _wr[r] == 0) return 0.0;
         double dS = relabel_group_dS(r, new_u);
 
-        rk_hash_set<int> nbrs;
-        for (const auto& [t, m] : _m_out[r]) if (t != r && m > 0) nbrs.insert(t);
-        for (const auto& [t, m] : _m_in[r]) if (t != r && m > 0) nbrs.insert(t);
-        for (int t : nbrs) {
-            long ert = get_mrs(r, t);
-            long etr = get_mrs(t, r);
+        const auto& nbrs = neighbours(r);
+        for (const auto& nb : nbrs) {
+            long ert = nb.out;
+            long etr = nb.in;
             long m = ert + etr;
-            long ut = _u[t];
+            long ut = _u[nb.t];
             _Es[udir(old_u, ut)] -= ert;
             _Es[udir(ut, old_u)] -= etr;
             _Es[udir(new_u, ut)] += ert;
@@ -568,20 +576,34 @@ public:
         int t = _b[nbr];
         long kt = _ep[t] + _em[t];
         double B_act = static_cast<double>(_occupied.size());
-        double p_rand = (c * B_act) / (static_cast<double>(kt) + c * B_act);
-        if (rng.unif() < p_rand)
-            return _occupied[rng.index(_occupied.size())];
+        if (c > 0.0) {
+            double p_rand = (c * B_act) / (static_cast<double>(kt) + c * B_act);
+            if (rng.unif() < p_rand)
+                return _occupied[rng.index(_occupied.size())];
+        }
         double u = rng.unif() * static_cast<double>(kt);
         double acc = 0.0;
-        for (const auto& [s, m] : _m_out[t]) {
-            acc += static_cast<double>(m);
-            if (u <= acc) return s;
-        }
-        for (const auto& [s, m] : _m_in[t]) {
-            acc += static_cast<double>(m);
+        for (const auto& [s, mm] : _m[t]) {
+            acc += static_cast<double>(mm.out + mm.in);
             if (u <= acc) return s;
         }
         return _occupied[rng.index(_occupied.size())];
+    }
+
+    // The proposal of graph-tool's searches: the group of a random
+    // neighbour of a random neighbour of v. Not the distribution of
+    // sample_group(), which the samplers need.
+    int sample_group_fast(int v, double c, RKRng& rng) const {
+        size_t deg = _adj_out[v].size() + _adj_in[v].size();
+        if (deg == 0) return _occupied[rng.index(_occupied.size())];
+        int w = random_neighbour(v, rng);
+        if (c > 0.0) {
+            int t = _b[w];
+            double B_act = static_cast<double>(_occupied.size());
+            double p_rand = (c * B_act) / (static_cast<double>(_ep[t] + _em[t]) + c * B_act);
+            if (rng.unif() < p_rand) return _occupied[rng.index(_occupied.size())];
+        }
+        return _b[random_neighbour(w, rng)];
     }
 
     double move_prob(int v, int s, double c) const {
@@ -595,10 +617,8 @@ public:
             int t = _b[nbr];
             long kt = _ep[t] + _em[t];
             long m_ts = 0;
-            auto it1 = _m_out[t].find(s);
-            if (it1 != _m_out[t].end()) m_ts += it1->second;
-            auto it2 = _m_in[t].find(s);
-            if (it2 != _m_in[t].end()) m_ts += it2->second;
+            auto it1 = _m[t].find(s);
+            if (it1 != _m[t].end()) m_ts = it1->second.out + it1->second.in;
             prob += (static_cast<double>(m_ts) + c) / (static_cast<double>(kt) + c * B_act);
         };
         for (int nbr : _adj_out[v]) add_nbr(nbr);
@@ -610,10 +630,10 @@ public:
     std::pair<Rcpp::IntegerVector, Rcpp::NumericVector> external_blocks_and_u() const {
         std::vector<int> occ = _occupied;
         std::sort(occ.begin(), occ.end());
-        rk_hash_map<int, int> gmap;
+        std::vector<int> gmap(_cap, 0);
         Rcpp::NumericVector u_out(occ.size());
         for (size_t i = 0; i < occ.size(); ++i) {
-            gmap.emplace(occ[i], static_cast<int>(i) + 1);
+            gmap[occ[i]] = static_cast<int>(i) + 1;
             u_out[i] = static_cast<double>(_u[occ[i]]);
         }
         Rcpp::IntegerVector b_out(_N);
@@ -625,29 +645,22 @@ public:
     int coarsen_undirected(std::vector<std::tuple<int, int, long>>& out_edges) const {
         std::vector<int> occ = _occupied;
         std::sort(occ.begin(), occ.end());
-        rk_hash_map<int, int> gmap;
-        for (size_t i = 0; i < occ.size(); ++i)
-            gmap.emplace(occ[i], static_cast<int>(i));
+        std::vector<int> gmap(_cap, 0);
+        for (size_t i = 0; i < occ.size(); ++i) gmap[occ[i]] = static_cast<int>(i);
 
-        rk_hash_map<uint64_t, long> undir_m;
-        for (const auto& [pk, m] : _dir_pairs) {
-            if (m <= 0) continue;
-            auto [r, s] = rk_unpack(pk);
-            int gr = gmap[r], gs = gmap[s];
-            undir_m[rk_undir_pack(gr, gs)] += m;
-        }
         out_edges.clear();
-        out_edges.reserve(undir_m.size());
-        for (const auto& [upk, m] : undir_m) {
-            auto [a, b_g] = rk_unpack(upk);
-            out_edges.emplace_back(a, b_g, m);
+        for (int r : occ) {
+            for (const auto& [s, mm] : _m[r]) {
+                if (r == s) out_edges.emplace_back(gmap[r], gmap[r], mm.out);
+                else if (r < s) out_edges.emplace_back(gmap[r], gmap[s], mm.out + mm.in);
+            }
         }
         return static_cast<int>(occ.size());
     }
 
 private:
     struct PairDelta {
-        uint64_t key = 0;  // directed pack (a, b)
+        int a = 0, b = 0;  // directed pair of groups (a, b)
         long dm = 0;
     };
 
@@ -678,15 +691,22 @@ private:
     std::vector<std::vector<int>> _members;
     std::vector<int> _pos;
 
-    rk_hash_map<uint64_t, long> _dir_pairs;
-    std::vector<rk_hash_map<int, long>> _m_out, _m_in;
+    // edge counts between groups: _m[r][s] = {edges r -> s, edges s -> r}
+    struct MM { long out = 0, in = 0; };
+    std::vector<rk_hash_map<int, MM>> _m;
     std::array<long, 4> _Es = {0, 0, 0, 0};
     rk_hash_map<long, std::pair<long, long>> _ed;
     long _Dp = 0, _Dm = 0;
 
     std::vector<rk_hash_map<long, long>> _h_out, _h_in;
-    mutable MoveBuf _scratch_buf;
-    mutable rk_hash_map<uint64_t, size_t> _scratch_idx;
+    mutable MoveBuf _scratch_buf, _merge_buf;
+    // scratch, all zero between calls: edges of the moved nodes to and from
+    // each group, and the groups touched
+    mutable std::vector<long> _sc_out, _sc_in;
+    mutable std::vector<char> _sc_mark;
+    mutable std::vector<int> _sc_list;
+    mutable std::vector<Nbr> _nb;
+    mutable rk_hash_map<long, std::pair<long, long>> _rl_ed;
 
     static inline int udir(long x, long y) {
         if (x < y) return 0;   // upstream
@@ -695,6 +715,15 @@ private:
     }
 
     inline int stream_dir(int r, int s) const { return udir(_u[r], _u[s]); }
+
+    // f(r, s, e_rs, e_sr) once for each pair of distinct groups with an edge
+    template <class F>
+    void for_each_pair(F&& f) const {
+        for (int r : _occupied) {
+            for (const auto& [s, mm] : _m[r])
+                if (r < s) f(r, s, mm.out, mm.in);
+        }
+    }
 
     double deg_dl_group(int r) const {
         if (!_dc || _wr[r] == 0) return 0.0;
@@ -710,104 +739,183 @@ private:
         return s;
     }
 
+    // Degree description length of a group of n nodes with ep out- and em
+    // in-stubs, without the term of the degree histogram
+    double deg_dl_base(long n, long ep, long em) const {
+        if (n <= 0) return 0.0;
+        const RKMath& M = rkmath();
+        if (!_dist) return M.lbinom(n + ep - 1, ep) + M.lbinom(n + em - 1, em);
+        const RKLogQ& q = rklog_q();
+        return q(ep, n) + M.lgam1(n) + q(em, n) + M.lgam1(n);
+    }
+
     double deg_dl_delta_group(int r, long n0, long n1, long ep0, long ep1,
                               long em0, long em1, long ko_v, long ki_v, long dcnt) const {
         if (!_dc) return 0.0;
         const RKMath& M = rkmath();
-        if (!_dist) {
-            double s0 = (n0 > 0) ? (M.lbinom(n0 + ep0 - 1, ep0) + M.lbinom(n0 + em0 - 1, em0)) : 0.0;
-            double s1 = (n1 > 0) ? (M.lbinom(n1 + ep1 - 1, ep1) + M.lbinom(n1 + em1 - 1, em1)) : 0.0;
-            return s1 - s0;
-        }
-        const RKLogQ& q = rklog_q();
-        double s0 = (n0 > 0) ? (q(ep0, n0) + M.lgam1(n0) + q(em0, n0) + M.lgam1(n0)) : 0.0;
-        double s1 = (n1 > 0) ? (q(ep1, n1) + M.lgam1(n1) + q(em1, n1) + M.lgam1(n1)) : 0.0;
+        double d = deg_dl_base(n1, ep1, em1) - deg_dl_base(n0, ep0, em0);
+        if (!_dist) return d;
         auto ito = _h_out[r].find(ko_v);
         long co0 = (ito == _h_out[r].end()) ? 0 : ito->second;
         auto iti = _h_in[r].find(ki_v);
         long ci0 = (iti == _h_in[r].end()) ? 0 : iti->second;
-        return (s1 - s0) - (M.lgam1(co0 + dcnt) - M.lgam1(co0))
-                         - (M.lgam1(ci0 + dcnt) - M.lgam1(ci0));
+        return d - (M.lgam1(co0 + dcnt) - M.lgam1(co0))
+                 - (M.lgam1(ci0 + dcnt) - M.lgam1(ci0));
     }
 
-    double compute_move_delta(int v, int r, int s, MoveBuf* out) const {
+    inline int random_neighbour(int v, RKRng& rng) const {
+        size_t dout = _adj_out[v].size();
+        size_t idx = rng.index(dout + _adj_in[v].size());
+        return (idx < dout) ? _adj_out[v][idx] : _adj_in[v][idx - dout];
+    }
+
+    inline void touch(int t) const {
+        if (!_sc_mark[t]) { _sc_mark[t] = 1; _sc_list.push_back(t); }
+    }
+
+    // Terms that depend on the number of groups
+    double B_delta(long B0, long B1) const {
+        if (B0 == B1) return 0.0;
         const RKMath& M = rkmath();
-        MoveBuf& buf = out ? *out : _scratch_buf;
+        double dS = M.lbinom(_N - 1, B1 - 1) - M.lbinom(_N - 1, B0 - 1);
+        if (_is_top && _E > 0) {
+            int64_t p0 = int64_t(B0) * (B0 + 1) / 2;
+            int64_t p1 = int64_t(B1) * (B1 + 1) / 2;
+            dS += M.lbinom(p1 + _E - 1, _E) - M.lbinom(p0 + _E - 1, _E);
+        }
+        if (_distance && _unique) dS += M.lbinom(_N, B1) - M.lbinom(_N, B0);
+        if (!_unique) dS += M.lbinom(_M + B1 - 1, B1) - M.lbinom(_M + B0 - 1, B0);
+        return dS;
+    }
+
+    // Edge terms of moving a set of nodes from group r to group s. On entry
+    // _sc_out[x] (_sc_in[x]) holds the edges from the set to (to the set
+    // from) the nodes of group x that stay where they are, the groups with
+    // such edges are in _sc_list, and L is the number of edges inside the
+    // set. Fills buf and clears the scratch.
+    double edge_delta(int r, int s, long L, MoveBuf& buf) const {
+        const RKMath& M = rkmath();
         auto& pds = buf.pdeltas;
         pds.clear();
         buf.dE = {0, 0, 0, 0};
-        buf.ed_d.clear();
+        if (_distance) buf.ed_d.clear();
         buf.dDp = 0;
         buf.dDm = 0;
+        double dS = 0.0;
 
-        bool use_map = false;
-        auto add_pd = [&](uint64_t key, long dm) {
-            if (!use_map) {
-                for (size_t i = 0; i < pds.size(); ++i) {
-                    if (pds[i].key == key) { pds[i].dm += dm; return; }
-                }
-                if (pds.size() >= 24) {
-                    use_map = true;
-                    _scratch_idx.clear();
-                    for (size_t i = 0; i < pds.size(); ++i) _scratch_idx.emplace(pds[i].key, i);
-                } else {
-                    pds.push_back({key, dm});
-                    return;
-                }
+        // Without distances the terms of a pair of distinct groups add up
+        // to -ln (m_ab + m_ba)!, which pair_change() takes care of.
+        const bool split_terms = _distance;
+        auto dir_change = [&](int a, int b, long m0, long dm) {
+            if (dm == 0) return;
+            if (split_terms || a == b) dS -= M.lgam1(m0 + dm) - M.lgam1(m0);
+            buf.dE[udir(_u[a], _u[b])] += dm;
+            if (a == b) buf.dE[3] += dm;
+            pds.push_back({a, b, dm});
+        };
+        // pair of distinct groups {a, b}: counts a -> b and b -> a, and
+        // their changes
+        auto pair_change = [&](int a, int b, long mab, long mba, long dab, long dba) {
+            if (dab == 0 && dba == 0) return;
+            if (!split_terms) {
+                if (dab + dba != 0) dS -= M.lgam1(mab + mba + dab + dba) - M.lgam1(mab + mba);
+                return;
             }
-            auto it = _scratch_idx.find(key);
-            if (it == _scratch_idx.end()) {
-                _scratch_idx.emplace(key, pds.size());
-                pds.push_back({key, dm});
-            } else {
-                pds[it->second].dm += dm;
+            long ua = _u[a], ub = _u[b];
+            bool same = (ua == ub);
+            long e0 = mab, de = dab;
+            if (!same && ua > ub) { e0 = mba; de = dba; }
+            long m0 = mab + mba, m1 = m0 + dab + dba;
+            long e1 = e0 + de;
+            dS += rk_pair_orient_term(e1, m1, _distance, same) -
+                  rk_pair_orient_term(e0, m0, _distance, same);
+            if (_distance && !same) {
+                auto& dd = buf.ed_d[std::abs(ua - ub)];
+                dd.first += rk_edp(e1, m1) - rk_edp(e0, m0);
+                dd.second += rk_edm(e1, m1) - rk_edm(e0, m0);
+                buf.dDp += (e1 < rk_floor_half(m1) ? 1 : 0) - (e0 < rk_floor_half(m0) ? 1 : 0);
+                buf.dDm += (e1 > rk_ceil_half(m1) ? 1 : 0) - (e0 > rk_ceil_half(m0) ? 1 : 0);
             }
         };
+        auto find = [](const rk_hash_map<int, MM>& mp, int k) -> MM {
+            auto it = mp.find(k);
+            return (it == mp.end()) ? MM() : it->second;
+        };
+        const auto& mr = _m[r];
+        const auto& ms = _m[s];
 
-        for (int u : _adj_out[v]) {
-            if (u == v) {
-                add_pd(rk_pack(r, r), -1);
-                add_pd(rk_pack(s, s), +1);
-            } else {
-                int t = _b[u];
-                add_pd(rk_pack(r, t), -1);
-                add_pd(rk_pack(s, t), +1);
+        for (int x : _sc_list) {
+            long ko = _sc_out[x], ki = _sc_in[x];
+            _sc_out[x] = 0;
+            _sc_in[x] = 0;
+            _sc_mark[x] = 0;
+            if (x == r || x == s) {
+                // handled below; keep the counts
+                if (x == r) { _kr_out = ko; _kr_in = ki; }
+                else { _ks_out = ko; _ks_in = ki; }
+                continue;
             }
+            MM rx = find(mr, x), sx = find(ms, x);
+            dir_change(r, x, rx.out, -ko);
+            dir_change(x, r, rx.in, -ki);
+            dir_change(s, x, sx.out, ko);
+            dir_change(x, s, sx.in, ki);
+            pair_change(r, x, rx.out, rx.in, -ko, -ki);
+            pair_change(s, x, sx.out, sx.in, ko, ki);
+        }
+        _sc_list.clear();
+        long ko_r = _kr_out, ki_r = _kr_in, ko_s = _ks_out, ki_s = _ks_in;
+        _kr_out = _kr_in = _ks_out = _ks_in = 0;
+
+        MM rs = find(mr, s);
+        long m_rs = rs.out, m_sr = rs.in;
+        long d_rs = ki_r - ko_s, d_sr = ko_r - ki_s;
+        dir_change(r, r, find(mr, r).out, -(ko_r + ki_r + L));
+        dir_change(s, s, find(ms, s).out, ko_s + ki_s + L);
+        dir_change(r, s, m_rs, d_rs);
+        dir_change(s, r, m_sr, d_sr);
+        pair_change(r, s, m_rs, m_sr, d_rs, d_sr);
+
+        if (!_distance) {
+            if (buf.dE[0] != 0 || buf.dE[2] != 0)
+                dS += rk_Sd(_Es[0] + buf.dE[0], _Es[2] + buf.dE[2]) - rk_Sd(_Es[0], _Es[2]);
+        } else {
+            for (const auto& [d, dd] : buf.ed_d) {
+                if (dd.first == 0 && dd.second == 0) continue;
+                auto it = _ed.find(d);
+                long ep0 = (it == _ed.end()) ? 0 : it->second.first;
+                long em0 = (it == _ed.end()) ? 0 : it->second.second;
+                dS += rk_Sd(ep0 + dd.first, em0 + dd.second) - rk_Sd(ep0, em0);
+            }
+            dS += rk_Sd(_Dp + buf.dDp, _Dm + buf.dDm) - rk_Sd(_Dp, _Dm);
+        }
+        dS += static_cast<double>(buf.dE[1] - buf.dE[3]) * RK_LOG2;
+        return dS;
+    }
+    mutable long _kr_out = 0, _kr_in = 0, _ks_out = 0, _ks_in = 0;
+
+    double compute_move_delta(int v, int r, int s, MoveBuf& buf) const {
+        const RKMath& M = rkmath();
+        long L = 0;
+        for (int u : _adj_out[v]) {
+            if (u == v) { ++L; continue; }
+            int t = _b[u];
+            touch(t);
+            _sc_out[t]++;
         }
         for (int u : _adj_in[v]) {
-            if (u == v) continue;  // self-loop already handled above
+            if (u == v) continue;
             int t = _b[u];
-            add_pd(rk_pack(t, r), -1);
-            add_pd(rk_pack(t, s), +1);
+            touch(t);
+            _sc_in[t]++;
         }
-
-        auto get_dm = [&](int a, int b_g) -> long {
-            uint64_t k = rk_pack(a, b_g);
-            if (!use_map) {
-                for (const auto& pd : pds) if (pd.key == k) return pd.dm;
-                return 0;
-            }
-            auto it = _scratch_idx.find(k);
-            return (it == _scratch_idx.end()) ? 0 : pds[it->second].dm;
-        };
 
         long wr_r0 = _wr[r], wr_r1 = wr_r0 - 1;
         long wr_s0 = _wr[s], wr_s1 = wr_s0 + 1;
         long B0 = B();
         long B1 = B0 - (wr_r1 == 0 ? 1 : 0) + (wr_s0 == 0 ? 1 : 0);
 
-        double dS = 0.0;
-        // Partition DL + top-level undirected edges DL + label DL + distance N-choose-B
-        if (B0 != B1) {
-            dS += M.lbinom(_N - 1, B1 - 1) - M.lbinom(_N - 1, B0 - 1);
-            if (_is_top && _E > 0) {
-                int64_t p0 = int64_t(B0) * (B0 + 1) / 2;
-                int64_t p1 = int64_t(B1) * (B1 + 1) / 2;
-                dS += M.lbinom(p1 + _E - 1, _E) - M.lbinom(p0 + _E - 1, _E);
-            }
-            if (_distance && _unique) dS += M.lbinom(_N, B1) - M.lbinom(_N, B0);
-            if (!_unique) dS += M.lbinom(_M + B1 - 1, B1) - M.lbinom(_M + B0 - 1, B0);
-        }
+        double dS = B_delta(B0, B1);
         dS -= (M.lgam1(wr_r1) - M.lgam1(wr_r0)) + (M.lgam1(wr_s1) - M.lgam1(wr_s0));
 
         // Vertex/group degree + degree DL
@@ -827,61 +935,75 @@ private:
             dS += (wr_r1 > 0 ? dr1 * M.logn(wr_r1) : 0.0) - dr0 * M.logn(wr_r0);
             dS += ds1 * M.logn(wr_s1) - (wr_s0 > 0 ? ds0 * M.logn(wr_s0) : 0.0);
         }
+        return dS + edge_delta(r, s, L, buf);
+    }
 
-        // Directed base eterm deltas + _Es deltas + unordered pair orientation deltas
-        rk_hash_set<uint64_t> seen_undir;
-        for (const auto& pd : pds) {
-            if (pd.dm == 0) continue;
-            auto [a, b_g] = rk_unpack(pd.key);
-            long m0 = get_mrs(a, b_g);
-            long m1 = m0 + pd.dm;
-            dS -= M.lgam1(m1) - M.lgam1(m0);
-
-            buf.dE[stream_dir(a, b_g)] += pd.dm;
-            if (a == b_g) {
-                buf.dE[3] += pd.dm;
-                continue;
-            }
-
-            uint64_t upk = rk_undir_pack(a, b_g);
-            if (!seen_undir.insert(upk).second) continue;
-
-            bool same = (_u[a] == _u[b_g]);
-            int p = (!same && _u[a] > _u[b_g]) ? b_g : a;
-            int q = (!same && _u[a] > _u[b_g]) ? a : b_g;
-            long epq0 = get_mrs(p, q), eqp0 = get_mrs(q, p);
-            long dm_pq = get_dm(p, q), dm_qp = get_dm(q, p);
-            long epq1 = epq0 + dm_pq, eqp1 = eqp0 + dm_qp;
-            long m_tot0 = epq0 + eqp0, m_tot1 = epq1 + eqp1;
-
-            dS += rk_pair_orient_term(epq1, m_tot1, _distance, same) -
-                  rk_pair_orient_term(epq0, m_tot0, _distance, same);
-
-            if (_distance && !same) {
-                long d = std::abs(_u[p] - _u[q]);
-                auto& dd = buf.ed_d[d];
-                dd.first += rk_edp(epq1, m_tot1) - rk_edp(epq0, m_tot0);
-                dd.second += rk_edm(epq1, m_tot1) - rk_edm(epq0, m_tot0);
-                buf.dDp += (epq1 < rk_floor_half(m_tot1) ? 1 : 0) -
-                           (epq0 < rk_floor_half(m_tot0) ? 1 : 0);
-                buf.dDm += (epq1 > rk_ceil_half(m_tot1) ? 1 : 0) -
-                           (epq0 > rk_ceil_half(m_tot0) ? 1 : 0);
-            }
+    // All of r (occupied) joins t (occupied, t != r)
+    double compute_merge_delta(int r, int t, MoveBuf& buf) const {
+        const RKMath& M = rkmath();
+        long L = 0;
+        for (const auto& [x, mm] : _m[r]) {
+            if (x == r) { L = mm.out; continue; }
+            touch(x);
+            _sc_out[x] = mm.out;
+            _sc_in[x] = mm.in;
         }
-
-        if (!_distance) {
-            dS += rk_Sd(_Es[0] + buf.dE[0], _Es[2] + buf.dE[2]) - rk_Sd(_Es[0], _Es[2]);
+        long nr = _wr[r], nt = _wr[t], n1 = nr + nt;
+        long B0 = B();
+        double dS = B_delta(B0, B0 - (nt > 0 ? 1 : 0));
+        dS -= M.lgam1(n1) - M.lgam1(nr) - M.lgam1(nt);
+        long ep1 = _ep[r] + _ep[t], em1 = _em[r] + _em[t];
+        if (_dc) {
+            dS += M.lgam1(ep1) - M.lgam1(_ep[r]) - M.lgam1(_ep[t]);
+            dS += M.lgam1(em1) - M.lgam1(_em[r]) - M.lgam1(_em[t]);
+            dS += deg_dl_base(n1, ep1, em1) - deg_dl_base(nr, _ep[r], _em[r]) -
+                  deg_dl_base(nt, _ep[t], _em[t]);
+            if (_dist) {
+                auto hist = [&](const rk_hash_map<long, long>& hr, const rk_hash_map<long, long>& ht) {
+                    if (ht.empty()) return;
+                    for (const auto& [k, c] : hr) {
+                        auto it = ht.find(k);
+                        if (it == ht.end()) continue;
+                        dS -= M.lgam1(c + it->second) - M.lgam1(c) - M.lgam1(it->second);
+                    }
+                };
+                hist(_h_out[r], _h_out[t]);
+                hist(_h_in[r], _h_in[t]);
+            }
         } else {
-            for (const auto& [d, dd] : buf.ed_d) {
-                auto it = _ed.find(d);
-                long ep0 = (it == _ed.end()) ? 0 : it->second.first;
-                long em0 = (it == _ed.end()) ? 0 : it->second.second;
-                dS += rk_Sd(ep0 + dd.first, em0 + dd.second) - rk_Sd(ep0, em0);
-            }
-            dS += rk_Sd(_Dp + buf.dDp, _Dm + buf.dDm) - rk_Sd(_Dp, _Dm);
+            long dr = _ep[r] + _em[r], dt = _ep[t] + _em[t];
+            dS += (dr + dt) * M.logn(n1) - dr * M.logn(nr) - (nt > 0 ? dt * M.logn(nt) : 0.0);
         }
-        dS += static_cast<double>(buf.dE[1] - buf.dE[3]) * RK_LOG2;
-        return dS;
+        return dS + edge_delta(r, t, L, buf);
+    }
+
+    void apply_edge_delta(const MoveBuf& buf) {
+        for (int i = 0; i < 4; ++i) _Es[i] += buf.dE[i];
+        if (_distance) {
+            for (const auto& [d, dd] : buf.ed_d) {
+                if (dd.first == 0 && dd.second == 0) continue;
+                auto& entry = _ed[d];
+                entry.first += dd.first;
+                entry.second += dd.second;
+                if (entry.first == 0 && entry.second == 0) _ed.erase(d);
+            }
+            _Dp += buf.dDp;
+            _Dm += buf.dDm;
+        }
+        auto add_m = [](rk_hash_map<int, MM>& mp, int key_g, long d_out, long d_in) {
+            auto mit = mp.try_emplace(key_g).first;
+            mit->second.out += d_out;
+            mit->second.in += d_in;
+            if (mit->second.out <= 0 && mit->second.in <= 0) mp.erase(mit);
+        };
+        for (const auto& pd : buf.pdeltas) {
+            if (pd.a == pd.b) {
+                add_m(_m[pd.a], pd.a, pd.dm, pd.dm);
+            } else {
+                add_m(_m[pd.a], pd.b, pd.dm, 0);
+                add_m(_m[pd.b], pd.a, 0, pd.dm);
+            }
+        }
     }
 
     void apply_move(int v, int r, int s, const MoveBuf& buf) {
@@ -898,40 +1020,39 @@ private:
         add_member(v, s);
         _ep[r] -= _kout[v]; _ep[s] += _kout[v];
         _em[r] -= _kin[v];  _em[s] += _kin[v];
-        for (int i = 0; i < 4; ++i) _Es[i] += buf.dE[i];
-        if (_distance) {
-            for (const auto& [d, dd] : buf.ed_d) {
-                auto& entry = _ed[d];
-                entry.first += dd.first;
-                entry.second += dd.second;
-                if (entry.first == 0 && entry.second == 0) _ed.erase(d);
-            }
-            _Dp += buf.dDp;
-            _Dm += buf.dDm;
+        apply_edge_delta(buf);
+    }
+
+    void apply_merge(int r, int t, const MoveBuf& buf) {
+        if (_dc && _dist) {
+            for (const auto& [k, c] : _h_out[r]) _h_out[t][k] += c;
+            for (const auto& [k, c] : _h_in[r]) _h_in[t][k] += c;
+            _h_out[r].clear();
+            _h_in[r].clear();
         }
-        auto add_m = [](rk_hash_map<int, long>& mp, int key_g, long d) {
-            if (d == 0) return;
-            auto mit = mp.find(key_g);
-            if (mit == mp.end()) {
-                if (d > 0) mp.emplace(key_g, d);
-            } else {
-                mit->second += d;
-                if (mit->second <= 0) mp.erase(mit);
-            }
-        };
-        for (const auto& pd : buf.pdeltas) {
-            if (pd.dm == 0) continue;
-            auto [a, b_g] = rk_unpack(pd.key);
-            auto it = _dir_pairs.find(pd.key);
-            if (it == _dir_pairs.end()) {
-                if (pd.dm > 0) _dir_pairs.emplace(pd.key, pd.dm);
-            } else {
-                it->second += pd.dm;
-                if (it->second <= 0) _dir_pairs.erase(it);
-            }
-            add_m(_m_out[a], b_g, pd.dm);
-            add_m(_m_in[b_g], a, pd.dm);
+        if (_wr[t] == 0) {
+            take_empty(t);
+            _occ_pos[t] = static_cast<int>(_occupied.size());
+            _occupied.push_back(t);
         }
+        for (int v : _members[r]) {
+            _b[v] = t;
+            _pos[v] = static_cast<int>(_members[t].size());
+            _members[t].push_back(v);
+        }
+        _members[r].clear();
+        _wr[t] += _wr[r];
+        _wr[r] = 0;
+        _ep[t] += _ep[r]; _ep[r] = 0;
+        _em[t] += _em[r]; _em[r] = 0;
+        int op = _occ_pos[r];
+        int lo = _occupied.back();
+        _occupied[op] = lo;
+        _occ_pos[lo] = op;
+        _occupied.pop_back();
+        _occ_pos[r] = -1;
+        push_empty(r);
+        apply_edge_delta(buf);
     }
 
     void push_empty(int r) {
@@ -1259,33 +1380,175 @@ private:
 // ---------------------------------------------------------------------------
 // Rank optimization & label MCMC sweeps on RankedState
 
-void ranked_optimize_u(RankedState& st, RKRng& rng, int max_passes = 8) {
+inline std::vector<int> rk_groups_by_rank(const RankedState& s) {
+    std::vector<int> occ = s.occupied();
+    std::sort(occ.begin(), occ.end(), [&](int x, int y) {
+        return s.rank_of(x) != s.rank_of(y) ? s.rank_of(x) < s.rank_of(y) : x < y;
+    });
+    return occ;
+}
+
+// Without distances only the order and the ties of the ranks enter the
+// description length, and the search may keep them at any values.
+inline bool rk_free_ranks(const RankedState& st) {
+    return !st.distance() && (st.unique() || st.M() >= static_cast<long>(st.N()));
+}
+
+// New ranks in the same order: the k-th distinct rank becomes
+// offset + k * gap. Does not change the description length without
+// distances; with them it may.
+inline void rk_respace_ranks(RankedState& st, long gap, long offset = 0) {
+    std::vector<int> occ = rk_groups_by_rank(st);
+    std::vector<long> nu(occ.size());
+    long k = -1, prev = 0;
+    for (size_t i = 0; i < occ.size(); ++i) {
+        long u = st.rank_of(occ[i]);
+        if (i == 0 || u != prev) ++k;
+        prev = u;
+        nu[i] = offset + k * gap;
+    }
+    st.assign_ranks_same_order(occ, nu);
+}
+
+const long RK_GAP = 1L << 20;
+
+// One pass over the groups (ranks free): each takes the best place in the
+// order given the others, among a tie with a neighbouring group or a place
+// between two of them. A group is placed in O(d log d) for d neighbouring
+// groups, from running sums over the neighbours in rank order.
+bool rk_order_pass(RankedState& st, RKRng& rng) {
+    std::vector<int> occ = st.occupied();
+    if (occ.size() <= 1) return false;
+    rk_respace_ranks(st, RK_GAP, RK_GAP);
+    const bool uniq = st.unique();
+    rk_hash_set<long> used;
+    if (uniq) for (int g : occ) used.insert(st.rank_of(g));
+    rng.shuffle(occ);
+    struct NU { long u, out, in; };
+    std::vector<NU> nb;
+    bool improved = false;
+    for (int r : occ) {
+        const auto& nbrs = st.neighbours(r);
+        if (nbrs.empty()) continue;
+        nb.clear();
+        for (const auto& x : nbrs) nb.push_back({st.rank_of(x.t), x.out, x.in});
+        std::sort(nb.begin(), nb.end(), [](const NU& a, const NU& b) { return a.u < b.u; });
+        long ur = st.rank_of(r);
+        const auto& Es = st.Es();
+        long b0 = Es[0], b1 = Es[1], b2 = Es[2];
+        long tot_out = 0, tot_in = 0;
+        for (const auto& x : nb) {
+            tot_out += x.out;
+            tot_in += x.in;
+            if (ur < x.u) { b0 -= x.out; b2 -= x.in; }
+            else if (ur > x.u) { b2 -= x.out; b0 -= x.in; }
+            else b1 -= x.out + x.in;
+        }
+        auto score = [&](long up, long down, long lat) {
+            return rk_Sd(b0 + up, b2 + down) + static_cast<double>(b1 + lat) * RK_LOG2;
+        };
+        double cur = rk_Sd(Es[0], Es[2]) + static_cast<double>(Es[1]) * RK_LOG2;
+        double best = cur - 1e-9;
+        long best_u = ur;
+        bool found = false;
+        auto consider_gap = [&](bool has_lo, long lo, bool has_hi, long hi,
+                                long below_out, long below_in) {
+            if ((!has_lo || ur > lo) && (!has_hi || ur < hi)) return;  // where it is
+            double sc = score(tot_out - below_out + below_in, below_out + tot_in - below_in, 0);
+            if (sc >= best) return;
+            long val;
+            if (!has_lo) val = hi - RK_GAP;
+            else if (!has_hi) val = lo + RK_GAP;
+            else {
+                if (hi - lo < 2) return;
+                val = lo + (hi - lo) / 2;
+            }
+            if (uniq && used.count(val)) {
+                bool ok = false;
+                for (long k = 1; k <= 64 && !ok; ++k) {
+                    long a = val + k, b = val - k;
+                    if ((!has_hi || a < hi) && !used.count(a)) { val = a; ok = true; }
+                    else if ((!has_lo || b > lo) && !used.count(b)) { val = b; ok = true; }
+                }
+                if (!ok) return;
+            }
+            best = sc;
+            best_u = val;
+            found = true;
+        };
+        long below_out = 0, below_in = 0;
+        bool has_lo = false;
+        long lo = 0;
+        size_t i = 0;
+        while (i < nb.size()) {
+            long w = nb[i].u;
+            long at_out = 0, at_in = 0;
+            size_t j = i;
+            for (; j < nb.size() && nb[j].u == w; ++j) { at_out += nb[j].out; at_in += nb[j].in; }
+            consider_gap(has_lo, lo, true, w, below_out, below_in);
+            if (!uniq && w != ur) {
+                double sc = score(tot_out - below_out - at_out + below_in,
+                                  below_out + tot_in - below_in - at_in, at_out + at_in);
+                if (sc < best) { best = sc; best_u = w; found = true; }
+            }
+            below_out += at_out;
+            below_in += at_in;
+            has_lo = true;
+            lo = w;
+            i = j;
+        }
+        consider_gap(true, lo, false, 0, below_out, below_in);
+        if (found && best_u != ur) {
+            if (uniq) { used.erase(ur); used.insert(best_u); }
+            st.relabel_group(r, best_u);
+            improved = true;
+        }
+    }
+    return improved;
+}
+
+// Unique ranks: make them 0, ..., B - 1 in the same order.
+inline void rk_pack_ranks(RankedState& st) {
+    std::vector<int> occ = rk_groups_by_rank(st);
+    std::vector<long> nu(occ.size());
+    bool same = true;
+    for (size_t i = 0; i < occ.size(); ++i) {
+        nu[i] = static_cast<long>(i);
+        if (st.rank_of(occ[i]) != nu[i]) same = false;
+    }
+    if (!same) st.assign_ranks_same_order(occ, nu);
+}
+
+void ranked_optimize_u_generic(RankedState& st, RKRng& rng, int max_passes) {
     std::vector<int> occ = st.occupied();
     if (occ.size() <= 1) return;
+    const bool small = occ.size() <= 30;
 
-    // 1. Greedy pairwise swaps (works for BOTH unique=TRUE and unique=FALSE!)
+    std::vector<long> cand_u;
     for (int pass = 0; pass < max_passes; ++pass) {
         bool improved = false;
         rng.shuffle(occ);
         for (size_t i = 0; i < occ.size(); ++i) {
             int r = occ[i];
             if (!st.unique()) {
-                // Try setting u[r] to candidate ranks: existing ranks, +/-1 neighbors, and endpoints
-                rk_hash_set<long> cand_u;
-                long min_u = st.rank_of(occ[0]), max_u = min_u;
-                for (int g : occ) {
-                    long ug = st.rank_of(g);
-                    cand_u.insert(ug);
-                    if (ug < min_u) min_u = ug;
-                    if (ug > max_u) max_u = ug;
+                // Candidate ranks: with few groups the ranks in use and
+                // their neighbours; with many, those of two groups next to r
+                cand_u.clear();
+                auto add = [&](long u) {
+                    cand_u.push_back(u);
+                    if (u > 0) cand_u.push_back(u - 1);
+                    if (u + 1 < st.M()) cand_u.push_back(u + 1);
+                };
+                if (small) {
+                    for (int g : occ) add(st.rank_of(g));
+                } else {
+                    add(st.rank_of(r));
+                    const auto& nb = st.neighbours(r);
+                    for (int k = 0; k < 2 && !nb.empty(); ++k)
+                        add(st.rank_of(nb[rng.index(nb.size())].t));
                 }
-                if (min_u > 0) cand_u.insert(min_u - 1);
-                if (max_u + 1 < st.M()) cand_u.insert(max_u + 1);
-                for (int g : occ) {
-                    long ug = st.rank_of(g);
-                    if (ug > 0) cand_u.insert(ug - 1);
-                    if (ug + 1 < st.M()) cand_u.insert(ug + 1);
-                }
+                std::sort(cand_u.begin(), cand_u.end());
+                cand_u.erase(std::unique(cand_u.begin(), cand_u.end()), cand_u.end());
                 long best_u = st.rank_of(r);
                 double best_dS = -1e-11;
                 for (long nu : cand_u) {
@@ -1302,7 +1565,7 @@ void ranked_optimize_u(RankedState& st, RKRng& rng, int max_passes = 8) {
                 }
             }
             // Also try swapping rank with another occupied group
-            if (occ.size() <= 30) {
+            if (small) {
                 int best_s = -1;
                 double best_dS = -1e-11;
                 for (size_t j = 0; j < occ.size(); ++j) {
@@ -1318,7 +1581,7 @@ void ranked_optimize_u(RankedState& st, RKRng& rng, int max_passes = 8) {
                     improved = true;
                 }
             } else {
-                for (int k = 0; k < 8; ++k) {
+                for (int k = 0; k < 2; ++k) {
                     int s = occ[rng.index(occ.size())];
                     if (s == r) continue;
                     double dS = st.swap_group_ranks_dS(r, s);
@@ -1331,8 +1594,21 @@ void ranked_optimize_u(RankedState& st, RKRng& rng, int max_passes = 8) {
         }
         if (!improved) break;
     }
+}
+
+void ranked_optimize_u(RankedState& st, RKRng& rng, int max_passes = 8) {
+    if (st.B() <= 1) return;
+    if (rk_free_ranks(st)) {
+        for (int pass = 0; pass < max_passes; ++pass)
+            if (!rk_order_pass(st, rng)) break;
+        // back to 0, ..., K - 1, where the samplers expect them
+        rk_respace_ranks(st, 1, 0);
+    } else {
+        ranked_optimize_u_generic(st, rng, max_passes);
+    }
     // Canonicalize orientation so upstream >= downstream (pure symmetry when distance=FALSE)
     if (!st.distance() && st.Es()[2] > st.Es()[0]) {
+        std::vector<int> occ = st.occupied();
         long max_u = 0;
         for (int g : occ) max_u = std::max(max_u, st.rank_of(g));
         // Reflect all ranks: u' = max_u - u (exact symmetry: swaps E[0] and E[2]!)
@@ -1342,6 +1618,15 @@ void ranked_optimize_u(RankedState& st, RKRng& rng, int max_passes = 8) {
         for (size_t i = 0; i < occ.size(); ++i) st.relabel_group(occ[i], -1000000 - static_cast<long>(i));
         for (size_t i = 0; i < occ.size(); ++i) st.relabel_group(occ[i], new_u[i]);
     }
+}
+
+// The rank a group opened next will have, where the greedy sweeps open
+// one: with unique ranks it must differ from those in use.
+inline void rk_prepare_empty(RankedState& s, int t) {
+    if (t < 0 || !s.unique()) return;
+    long mx = -1;
+    for (int g : s.occupied()) mx = std::max(mx, s.rank_of(g));
+    s.set_empty_rank(t, mx + 1);
 }
 
 void ranked_label_mcmc_sweep(RankedState& st, RKRng& rng, double beta,
@@ -1422,6 +1707,7 @@ void ranked_greedy_sweeps(RankedState& st, RKRng& rng, size_t B_min, size_t B_ma
             }
             if (B_cur < B_max && B_cur < static_cast<size_t>(st.N()) &&
                 st.size(r) > 1 && st.empty_group() >= 0) {
+                rk_prepare_empty(st, st.empty_group());
                 cands.insert(st.empty_group());
             }
             cands.erase(r);
@@ -1435,112 +1721,6 @@ void ranked_greedy_sweeps(RankedState& st, RKRng& rng, size_t B_min, size_t B_ma
         if (sw % 2 == 0) ranked_optimize_u(st, rng, 3);
         if (std::abs(tot_dS) <= epsilon) break;
     }
-}
-
-void ranked_flat_mcmc_sweep(RankedState& s, RKRng& rng, double beta, double c,
-                            double d, bool multiflip, size_t B_min, size_t B_max,
-                            double& total_dS, size_t& nattempts, size_t& nmoves);
-
-double ranked_minimize_flat(RankedState& st, RKRng& rng, size_t B_min, size_t B_max,
-                            bool refine, double epsilon,
-                            std::vector<std::pair<std::vector<int>, std::vector<long>>>* cps = nullptr) {
-    int N = st.N();
-    if (N <= 1) {
-        std::vector<int> b(N, 0);
-        st.set_partition(b);
-        if (cps) cps->push_back({b, std::vector<long>(1, 0)});
-        return st.entropy();
-    }
-    B_min = std::max<size_t>(1, std::min<size_t>(B_min, static_cast<size_t>(N)));
-    B_max = std::max<size_t>(B_min, std::min<size_t>(B_max, static_cast<size_t>(N)));
-
-    auto record_cp = [&]() {
-        if (!cps) return;
-        auto [eb, eu] = st.external_blocks_and_u();
-        std::vector<int> b(N);
-        for (int i = 0; i < N; ++i) b[i] = eb[i] - 1;
-        std::vector<long> u(eu.size());
-        for (int i = 0; i < eu.size(); ++i) u[i] = static_cast<long>(eu[i]);
-        cps->push_back({std::move(b), std::move(u)});
-    };
-
-    std::vector<int> best_b(N, 0);
-    std::vector<long> best_u(N, 0);
-    double best_S = RK_INF;
-
-    // Two-stage fast minimization: brief thermal mixing (beta=1 -> 2 -> Inf)
-    // crosses shallow rank/block barriers cleanly, landing at deep minima!
-    std::vector<size_t> init_Bs = {B_min};
-    size_t mid_B = std::min<size_t>(B_max, std::max<size_t>(B_min, std::min<size_t>(N, 16)));
-    if (mid_B != B_min) init_Bs.push_back(mid_B);
-
-    for (size_t b0_k : init_Bs) {
-        std::vector<int> b_init(N);
-        for (int v = 0; v < N; ++v) b_init[v] = static_cast<int>(v % b0_k);
-        st.set_partition(b_init);
-        double tot_dS = 0.0;
-        size_t na = 0, nm = 0;
-
-        // Warm thermal sweeps (beta = 1 -> 2 -> 4) to escape local traps (~0.03s)
-        int warm_sw = refine ? 120 : 40;
-        for (int sw = 0; sw < warm_sw; ++sw) {
-            double b_cur = (sw < warm_sw / 2) ? 1.0 : ((sw < 3 * warm_sw / 4) ? 2.0 : 4.0);
-            ranked_flat_mcmc_sweep(st, rng, b_cur, 0.5, 0.05, true, B_min, B_max, tot_dS, na, nm);
-            if (sw % 10 == 0) ranked_optimize_u(st, rng, 3);
-        }
-
-        // Greedy quench at beta = Inf
-        double cur_S = st.entropy();
-        int no_imp = 0;
-        int max_sw = refine ? 40 : 15;
-        for (int sw = 0; sw < max_sw; ++sw) {
-            ranked_flat_mcmc_sweep(st, rng, RK_INF, 0.5, 0.05, true, B_min, B_max, tot_dS, na, nm);
-            if (sw % 4 == 0) ranked_optimize_u(st, rng, 4);
-            double new_S = st.entropy();
-            if (new_S < cur_S - epsilon) {
-                cur_S = new_S;
-                no_imp = 0;
-            } else if (++no_imp >= 5) {
-                break;
-            }
-        }
-        if (refine) {
-            ranked_greedy_sweeps(st, rng, B_min, B_max, 6, epsilon);
-            ranked_optimize_u(st, rng, 8);
-            cur_S = st.entropy();
-        }
-        if (cps) record_cp();
-        if (cur_S < best_S) {
-            best_S = cur_S;
-            best_b = st.blocks();
-            best_u = st.ranks();
-        }
-    }
-
-    st.set_partition(best_b, &best_u);
-    if (!st.distance() && st.B() > 0) {
-        // Compress distinct ranks to contiguous 0..K-1 (exact ordinal symmetry)
-        // and orient so upstream >= downstream.
-        std::vector<int> occ = st.occupied();
-        std::vector<long> vals;
-        vals.reserve(occ.size());
-        for (int g : occ) vals.push_back(st.rank_of(g));
-        std::sort(vals.begin(), vals.end());
-        vals.erase(std::unique(vals.begin(), vals.end()), vals.end());
-        long K = static_cast<long>(vals.size());
-        bool flip = (st.Es()[2] > st.Es()[0]);
-        std::vector<long> new_u(occ.size());
-        for (size_t i = 0; i < occ.size(); ++i) {
-            long idx = static_cast<long>(
-                std::lower_bound(vals.begin(), vals.end(), st.rank_of(occ[i])) - vals.begin());
-            new_u[i] = flip ? (K - 1 - idx) : idx;
-        }
-        for (size_t i = 0; i < occ.size(); ++i)
-            st.relabel_group(occ[i], -1000000 - static_cast<long>(i));
-        for (size_t i = 0; i < occ.size(); ++i)
-            st.relabel_group(occ[i], new_u[i]);
-    }
-    return st.entropy();
 }
 
 // ---------------------------------------------------------------------------
@@ -1570,14 +1750,6 @@ inline double rk_lse(double a, double b) {
     if (b == -RK_INF) return a;
     double m = std::max(a, b);
     return m + std::log(std::exp(a - m) + std::exp(b - m));
-}
-
-inline std::vector<int> rk_groups_by_rank(const RankedState& s) {
-    std::vector<int> occ = s.occupied();
-    std::sort(occ.begin(), occ.end(), [&](int x, int y) {
-        return s.rank_of(x) != s.rank_of(y) ? s.rank_of(x) < s.rank_of(y) : x < y;
-    });
-    return occ;
 }
 
 // Unique ranks: make them 0, ..., B - 1 in the same order.
@@ -1906,6 +2078,7 @@ void ranked_flat_mcmc_sweep(RankedState& s, RKRng& rng, double beta, double c,
         if (propose_new) {
             if (s.size(r) == 1) continue;
             t = s.empty_group();
+            rk_prepare_empty(s, t);
             pfwd = p_new;
         } else {
             t = s.sample_group(v, c, rng);
@@ -1953,6 +2126,7 @@ void ranked_flat_mcmc_sweep(RankedState& s, RKRng& rng, double beta, double c,
                 if (s.size(r) < 2) continue;
                 ++nattempts;
                 int t = s.empty_group();
+                rk_prepare_empty(s, t);
                 long old_ut = s.rank_of(t);
                 if (!s.unique()) {
                     long ur = s.rank_of(r);
@@ -2048,6 +2222,593 @@ void ranked_flat_mcmc_sweep(RankedState& s, RKRng& rng, double beta, double c,
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Minimization. graph-tool minimizes the ranked state with the multilevel
+// search of loops/multilevel.hh (merge sweeps in levels that keep a fraction
+// r of the groups, single-node sweeps that keep the number of groups, and a
+// bisection over the number of groups), and leaves the ranks where the groups
+// were born. Here the same search also places the groups in the order after
+// every level, and is followed by an annealing (ranked_search_sweep()) that
+// starts from its result, which is what finds the lower description lengths.
+
+struct RKControl {
+    double r = 0.9;
+    size_t merge_sweeps = 10;
+    size_t mh_sweeps = 10;
+    double init_r = 0.99;
+    size_t init_min_iter = 8;
+    size_t init_min_iter_beta = 4;
+    double init_beta = 1.0;
+    double c = 0.5;
+    size_t max_refine = 1000;
+    size_t anneal_sweeps = 400;  // annealing sweeps after the multilevel search
+    double beta_start = 1.0;     // inverse temperature of the first and
+    double beta_end = 4.0;       // of the last annealing sweep
+    size_t quench_sweeps = 40;   // most greedy sweeps after the annealing
+    size_t starts = 1;           // independent searches; the best is kept
+    bool verbose = false;
+};
+
+RKControl rk_read_control(const Rcpp::List& control) {
+    RKControl p;
+    auto num = [&](const char* name, double def) {
+        return control.containsElementNamed(name) ? Rcpp::as<double>(control[name]) : def;
+    };
+    auto count = [&](const char* name, size_t def) {
+        double x = num(name, static_cast<double>(def));
+        if (!(x >= 0.0) || !std::isfinite(x)) Rcpp::stop("control$%s must be a non-negative number", name);
+        return static_cast<size_t>(x);
+    };
+    p.r = num("r", p.r);
+    if (!(p.r > 0.0 && p.r < 1.0)) Rcpp::stop("control$r must be in (0, 1)");
+    p.merge_sweeps = std::max<size_t>(1, count("merge_sweeps", p.merge_sweeps));
+    p.mh_sweeps = count("mh_sweeps", p.mh_sweeps);
+    p.init_r = num("init_r", p.init_r);
+    p.init_min_iter = count("init_min_iter", p.init_min_iter);
+    p.init_min_iter_beta = count("init_min_iter_beta", p.init_min_iter_beta);
+    p.init_beta = num("init_beta", p.init_beta);
+    p.c = num("c", p.c);
+    p.max_refine = count("max_refine", p.max_refine);
+    p.anneal_sweeps = count("anneal_sweeps", p.anneal_sweeps);
+    p.beta_start = num("beta_start", p.beta_start);
+    p.beta_end = num("beta_end", p.beta_end);
+    if (!(p.beta_start > 0.0) || !(p.beta_end > 0.0))
+        Rcpp::stop("control$beta_start and control$beta_end must be positive");
+    p.quench_sweeps = count("quench_sweeps", p.quench_sweeps);
+    p.starts = std::max<size_t>(1, count("starts", p.starts));
+    p.verbose = control.containsElementNamed("verbose") && Rcpp::as<bool>(control["verbose"]);
+    return p;
+}
+
+struct RKSnap {
+    std::vector<int> b;
+    std::vector<std::pair<int, long>> u;  // rank of each occupied group
+};
+
+inline RKSnap rk_save(const RankedState& st) {
+    RKSnap sn;
+    sn.b = st.blocks();
+    sn.u.reserve(st.B());
+    for (int g : st.occupied()) sn.u.emplace_back(g, st.rank_of(g));
+    return sn;
+}
+
+inline void rk_restore(RankedState& st, const RKSnap& sn) {
+    std::vector<long> u(std::max(2, st.N()));
+    std::iota(u.begin(), u.end(), 0L);
+    for (const auto& [g, x] : sn.u) u[g] = x;
+    st.set_partition(sn.b, &u, true);
+}
+
+// Ranks at their best given the groups, and in the form in which the state
+// is handed back: with unique ranks and distances they are 0, ..., B - 1.
+void rk_settle_ranks(RankedState& st, RKRng& rng, int passes) {
+    ranked_optimize_u(st, rng, passes);
+    if (!st.distance() || st.B() <= 1) return;
+    if (st.unique()) {
+        rk_pack_ranks(st);
+        return;
+    }
+    // ranks that may repeat: closing the gaps between them usually helps
+    double S0 = st.entropy();
+    std::vector<int> occ = rk_groups_by_rank(st);
+    std::vector<long> old(occ.size());
+    for (size_t i = 0; i < occ.size(); ++i) old[i] = st.rank_of(occ[i]);
+    rk_respace_ranks(st, 1, 0);
+    if (st.entropy() > S0 - 1e-9) st.assign_ranks_same_order(occ, old);
+}
+
+class RankedMultilevel {
+public:
+    RankedMultilevel(RankedState& s, RKRng& rng, const RKControl& p) : _s(s), _rng(rng), _p(p) {}
+
+    bool metropolis(double dS, double beta) {
+        if (std::isinf(beta)) return dS < 0;
+        double a = -beta * dS;
+        return a > 0 || _rng.unif() < std::exp(a);
+    }
+
+    void mh_sweep(double beta, size_t B_min, size_t B_max, bool& moved) {
+        size_t N = _s.N();
+        size_t B = _s.B();
+        if (B == 1 || (B == N && B_min == B)) return;
+        _vs.resize(N);
+        std::iota(_vs.begin(), _vs.end(), 0);
+        _rng.shuffle(_vs);
+        for (int v : _vs) {
+            int r = _s.group(v);
+            int s = _s.sample_group_fast(v, 0.0, _rng);
+            if (s == r) continue;
+            int dB = (_s.size(s) == 0 ? 1 : 0) - (_s.size(r) == 1 ? 1 : 0);
+            size_t Bc = _s.B();
+            if ((dB < 0 && Bc + dB < B_min) || (dB > 0 && Bc + dB > B_max)) continue;
+            double dS = _s.virtual_move(v, s);
+            if (metropolis(dS, beta)) {
+                _s.apply_last_virtual_move(v, s);
+                moved = true;
+            }
+        }
+    }
+
+    void merge_sweep(size_t B_target, bool strict, size_t B_max) {
+        const auto& occ = _s.occupied();
+        size_t B_occ = occ.size();
+        if (B_occ <= 1) return;
+        std::vector<int> rlist = occ;
+        std::vector<std::pair<int, int>> pairs;
+        std::vector<double> dSs;
+        pairs.reserve(B_occ);
+        dSs.reserve(B_occ);
+        std::vector<int> past;
+        for (int r : rlist) {
+            int best = r;
+            double best_dS = RK_INF;
+            past.clear();
+            auto try_target = [&](int s) {
+                if (s == r || std::find(past.begin(), past.end(), s) != past.end()) return;
+                double dS = _s.virtual_merge(r, s);
+                if (dS < best_dS) { best = s; best_dS = dS; }
+                past.push_back(s);
+            };
+            auto find_candidates = [&](double c_val) {
+                const auto& vs = _s.members(r);
+                for (size_t i = 0; i < _p.merge_sweeps; ++i)
+                    try_target(_s.sample_group_fast(vs[_rng.index(vs.size())], c_val, _rng));
+            };
+            find_candidates(0.0);
+            if (best == r) find_candidates(_p.c);
+            if (best == r) {
+                size_t tries = std::min(_p.merge_sweeps, B_occ - 1);
+                for (size_t i = 0; i < tries; ++i) {
+                    int s = occ[_rng.index(B_occ - 1)];
+                    if (s == r) s = occ[B_occ - 1];
+                    try_target(s);
+                }
+            }
+            if (best != r) {
+                pairs.emplace_back(r, best);
+                dSs.push_back(best_dS);
+            }
+        }
+
+        std::vector<size_t> pis(pairs.size());
+        std::iota(pis.begin(), pis.end(), 0);
+        _rng.shuffle(pis);
+        auto cmp = [&](size_t i, size_t j) { return dSs[i] > dSs[j]; };
+        std::priority_queue<size_t, std::vector<size_t>, decltype(cmp)> queue(cmp, std::move(pis));
+
+        _root.assign(std::max(2, _s.N()), -1);
+        auto get_root = [&](int r) {
+            int x = r;
+            while (_root[x] >= 0 && _root[x] != x) x = _root[x];
+            if (x != r) _root[r] = x;
+            return x;
+        };
+
+        while (static_cast<size_t>(_s.B()) > B_target && !queue.empty()) {
+            size_t i = queue.top();
+            queue.pop();
+            int s = pairs[i].first;
+            int t = get_root(pairs[i].second);
+            if (s == t || _s.size(s) == 0 || _s.size(t) == 0) continue;
+            double ndS = _s.virtual_merge(s, t);
+            if (!queue.empty() && ndS > dSs[queue.top()]) {
+                dSs[i] = ndS;
+                queue.push(i);
+                continue;
+            }
+            if (ndS > 0 && strict && static_cast<size_t>(_s.B()) < B_max) break;
+            _root[s] = t;
+            _s.merge(s, t);
+        }
+    }
+
+    void merge_and_sweep(bool strict, size_t B_min, size_t B_max) {
+        size_t B = _s.B();
+        // graph-tool also caps this at B_max, which takes a state with many
+        // more groups there in one step; going down by levels fits better.
+        size_t Bnext = std::max(std::min(B - 1, size_t(std::round(B * _p.r))), B_min);
+        size_t stalled = 0;
+        while (static_cast<size_t>(_s.B()) > Bnext) {
+            size_t before = _s.B();
+            merge_sweep(Bnext, strict, B_max);
+            if (strict && static_cast<size_t>(_s.B()) <= B_max) break;
+            if (static_cast<size_t>(_s.B()) == before && ++stalled > 100) break;
+            Rcpp::checkUserInterrupt();
+        }
+        // placing the groups is cheap when the ranks are free, and costs
+        // about as much as the sweeps when they are not
+        const bool free_ranks = rk_free_ranks(_s);
+        if (free_ranks && static_cast<size_t>(_s.B()) != B) ranked_optimize_u(_s, _rng, 1);
+        for (size_t i = 0; i < _p.mh_sweeps; ++i) {
+            bool moved = false;
+            mh_sweep(RK_INF, Bnext, B_max, moved);
+            if (!moved) break;
+        }
+        rk_settle_ranks(_s, _rng, free_ranks ? 2 : 1);
+    }
+
+    void single_move_init(size_t B_min, size_t B_max) {
+        size_t i = 0, Bprev;
+        do {
+            double beta = (i < _p.init_min_iter_beta) ? _p.init_beta : RK_INF;
+            Bprev = _s.B();
+            bool moved = false;
+            mh_sweep(beta, B_min, B_max, moved);
+            if (i % 2 == 1) ranked_optimize_u(_s, _rng, 1);
+            ++i;
+            Rcpp::checkUserInterrupt();
+        } while ((i < _p.init_min_iter || _s.B() / double(Bprev) < _p.init_r) &&
+                 static_cast<size_t>(_s.B()) > B_min);
+        rk_settle_ranks(_s, _rng, 2);
+    }
+
+    void put_cache() {
+        double S = _s.entropy();
+        _cache[_s.B()] = {S, rk_save(_s)};
+        if (_p.verbose) Rprintf("  B = %d: %.4f\n", _s.B(), S);
+    }
+
+    double get_cache(size_t B) {
+        auto& c = _cache.at(B);
+        rk_restore(_s, c.second);
+        return c.first;
+    }
+
+    double get_S(size_t B, size_t B_max) {
+        auto it = _cache.lower_bound(B);
+        if (it == _cache.end())
+            Rcpp::stop("Internal error: no cached partition at or above B = %d", int(B));
+        if (it->first == B) return it->second.first;
+        get_cache(it->first);
+        while (static_cast<size_t>(_s.B()) > B) {
+            size_t before = _s.B();
+            merge_and_sweep(false, B, B_max);
+            if (static_cast<size_t>(_s.B()) == before)
+                Rcpp::stop("Internal error: multilevel search could not merge groups");
+            put_cache();
+        }
+        return _cache[B].first;
+    }
+
+    size_t random_mid(size_t a, size_t b) {
+        if (a == b || b - a < 2) return a;
+        return a + 1 + _rng.index(b - a - 1);
+    }
+
+    // BisectionSearch::search with random midpoints (random_bisection = True)
+    void bisection(size_t x_min, size_t x_max, size_t B_max) {
+        auto f = [&](size_t B) { return get_S(B, B_max); };
+        size_t x_mid = random_mid(x_min, x_max);
+        double f_max = f(x_max);
+        double f_min = f(x_min);
+        double f_mid = f(x_mid);
+        while (f_mid > f_min || f_mid > f_max) {
+            if (f_min < f_max) {
+                x_max = x_mid;
+                f_max = f_mid;
+                x_mid = random_mid(x_min, x_mid);
+            } else {
+                x_min = x_mid;
+                f_min = f_mid;
+                x_mid = random_mid(x_mid, x_max);
+            }
+            f_mid = f(x_mid);
+            if (x_min == x_mid && (x_max - x_mid) <= 1) break;
+        }
+        while (x_max - x_mid > 1) {
+            bool upper = x_max - x_mid > x_mid - x_min;
+            size_t x = upper ? random_mid(x_mid, x_max) : random_mid(x_min, x_mid);
+            double f_x = f(x);
+            if (f_x < f_mid) {
+                if (upper) { x_min = x_mid; f_min = f_mid; }
+                else { x_max = x_mid; f_max = f_mid; }
+                x_mid = x;
+                f_mid = f_x;
+            } else {
+                if (upper) { x_max = x; f_max = f_x; }
+                else { x_min = x; f_min = f_x; }
+            }
+        }
+    }
+
+    // Every node in its own group. The order starts from the balance of
+    // in- and out-degrees: sources first, sinks last.
+    void spread() {
+        int N = _s.N();
+        std::vector<int> ord(N);
+        std::iota(ord.begin(), ord.end(), 0);
+        std::vector<double> sc(N);
+        for (int v = 0; v < N; ++v) {
+            double ko = static_cast<double>(_s.out_degree(v)), ki = static_cast<double>(_s.in_degree(v));
+            sc[v] = (ki - ko) / (ki + ko + 1.0);
+        }
+        std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return sc[a] < sc[b]; });
+        std::vector<long> u(std::max(2, N), 0);
+        long M = _s.M();
+        for (int i = 0; i < N; ++i) {
+            long x = i;
+            if (!_s.unique() && M < N) x = (static_cast<long>(i) * M) / N;
+            u[ord[i]] = x;
+        }
+        std::vector<int> b(N);
+        std::iota(b.begin(), b.end(), 0);
+        _s.set_partition(b, &u, true);
+        rk_settle_ranks(_s, _rng, 2);
+    }
+
+    double stage_multilevel(size_t B_min, size_t B_max) {
+        size_t N = _s.N();
+        B_max = std::min(N, B_max);
+        B_min = std::min(std::max<size_t>(1, B_min), B_max);
+        _cache.clear();
+        if (B_min == 1) {
+            _s.set_partition(std::vector<int>(N, 0));
+            put_cache();
+        }
+        spread();
+        put_cache();
+        single_move_init(B_min, B_max);
+        B_max = std::min<size_t>(_s.B(), B_max);
+        if (_cache.find(_s.B()) == _cache.end()) put_cache();
+        size_t B_max_search = std::max(B_max, B_min);
+        bisection(B_min, B_max_search, B_max_search);
+
+        double best = RK_INF;
+        size_t best_B = 0;
+        for (const auto& [B, c] : _cache) {
+            if (B < B_min || B > B_max_search) continue;
+            if (c.first < best) { best = c.first; best_B = B; }
+        }
+        double S = get_cache(best_B);
+        _cache.clear();
+        return S;
+    }
+
+    double refine(double S, size_t B_min, size_t B_max, double epsilon) {
+        size_t iter = 0;
+        while (iter++ < _p.max_refine) {
+            merge_and_sweep(true, B_min, B_max);
+            double S_new = _s.entropy();
+            double dS = S_new - S;
+            S = S_new;
+            if (std::abs(dS) <= epsilon) break;
+        }
+        return S;
+    }
+
+private:
+    RankedState& _s;
+    RKRng& _rng;
+    RKControl _p;
+    std::vector<int> _vs, _root;
+    std::map<size_t, std::pair<double, RKSnap>> _cache;
+};
+
+// One sweep of the annealing at inverse temperature beta: single-node moves,
+// the ranks, and merges and splits of whole groups. Moves are accepted with
+// probability min(1, exp(-beta dS)) and the proposals are not corrected for,
+// so this is a search and not a sampler; in exchange a rejected move costs
+// one evaluation, and a merge costs the groups next to it, not its nodes.
+void ranked_search_sweep(RankedState& s, RKRng& rng, double beta, double c,
+                         size_t B_min, size_t B_max, std::vector<int>& vs) {
+    const int N = s.N();
+    const bool free_ranks = rk_free_ranks(s);
+    auto metropolis = [&](double dS) {
+        if (std::isnan(dS)) return false;
+        double a = -beta * dS;
+        return a > 0 || rng.unif() < std::exp(a);
+    };
+
+    // 1. Single nodes
+    vs.resize(N);
+    std::iota(vs.begin(), vs.end(), 0);
+    rng.shuffle(vs);
+    for (int v : vs) {
+        int r = s.group(v);
+        int t = s.sample_group_fast(v, c, rng);
+        if (t == r || s.size(t) == 0) continue;
+        if (s.size(r) == 1 && static_cast<size_t>(s.B()) <= B_min) continue;
+        double dS = s.virtual_move(v, t);
+        if (metropolis(dS)) s.apply_last_virtual_move(v, t);
+    }
+
+    // 2. Ranks: at their best given the groups if they are free, else moved
+    //    at the same temperature
+    if (free_ranks) {
+        rk_order_pass(s, rng);
+    } else {
+        double tot = 0.0;
+        size_t na = 0, nm = 0;
+        ranked_label_mcmc_sweep(s, rng, beta, tot, na, nm);
+    }
+
+    // 3. Merges and splits
+    size_t n_ms = std::max<size_t>(1, static_cast<size_t>(s.B()));
+    std::vector<int> mem;
+    for (size_t step = 0; step < n_ms; ++step) {
+        size_t B = static_cast<size_t>(s.B());
+        if (rng.unif() < 0.5) {
+            if (B >= B_max || B >= static_cast<size_t>(N) || s.empty_group() < 0) continue;
+            int r = s.random_occupied(rng);
+            if (s.size(r) < 2) continue;
+            int t = s.empty_group();
+            long ur = s.rank_of(r);
+            // ranks the new group may take: next to r, or tied with it
+            long cands[3];
+            int nc = 0;
+            if (free_ranks) {
+                auto taken = [&](long x) {
+                    for (int g : s.occupied()) if (s.rank_of(g) == x) return true;
+                    return false;
+                };
+                if (!s.unique()) cands[nc++] = ur;
+                if (!taken(ur - 1)) cands[nc++] = ur - 1;
+                if (!taken(ur + 1)) cands[nc++] = ur + 1;
+            } else if (!s.unique()) {
+                cands[nc++] = ur;
+                if (ur > 0) cands[nc++] = ur - 1;
+                if (ur + 1 < s.M()) cands[nc++] = ur + 1;
+            } else {
+                rk_prepare_empty(s, t);
+                cands[nc++] = s.rank_of(t);
+            }
+            if (nc == 0) continue;
+            s.set_empty_rank(t, cands[rng.index(nc)]);
+            mem = s.members(r);
+            rng.shuffle(mem);
+            double dS = 0.0;
+            dS += s.move(mem[0], t);
+            for (size_t i = 2; i < mem.size(); ++i)
+                if (rng.unif() < 0.5) dS += s.move(mem[i], t);
+            for (int sw = 0; sw < 2; ++sw)
+                for (int v : mem) rk_ms_gibbs(s, v, r, t, beta, -1, rng, dS);
+            if (nc > 1) {
+                long best_u = s.rank_of(t);
+                double best_du = -1e-11;
+                for (int i = 0; i < nc; ++i) {
+                    if (cands[i] == s.rank_of(t)) continue;
+                    double du = s.relabel_group_dS(t, cands[i]);
+                    if (du < best_du) { best_du = du; best_u = cands[i]; }
+                }
+                if (best_u != s.rank_of(t)) dS += s.relabel_group(t, best_u);
+            }
+            if (!metropolis(dS)) s.merge(t, r);
+        } else {
+            if (B < 2 || B <= B_min) continue;
+            int r = s.random_occupied(rng);
+            const auto& mr = s.members(r);
+            int t = s.sample_group_fast(mr[rng.index(mr.size())], c, rng);
+            if (t == r || s.size(t) == 0) continue;
+            double dS = s.virtual_merge(r, t);
+            if (metropolis(dS)) s.merge(r, t);
+        }
+    }
+}
+
+// Annealing from the current state, then greedy sweeps. Returns the
+// description length.
+double ranked_anneal(RankedState& st, RKRng& rng, size_t B_min, size_t B_max,
+                     bool refine, double epsilon, const RKControl& p) {
+    double tot_dS = 0.0;
+    size_t na = 0, nm = 0;
+    size_t n = p.anneal_sweeps;
+    const bool free_ranks = rk_free_ranks(st);
+    std::vector<int> vs;
+    for (size_t sw = 0; sw < n; ++sw) {
+        double f = (n > 1) ? static_cast<double>(sw) / static_cast<double>(n - 1) : 1.0;
+        double beta = p.beta_start * std::pow(p.beta_end / p.beta_start, f);
+        ranked_search_sweep(st, rng, beta, p.c, B_min, B_max, vs);
+        if (sw % 10 == 9 && (free_ranks || sw % 50 == 49)) rk_settle_ranks(st, rng, 1);
+        if (sw % 16 == 0) Rcpp::checkUserInterrupt();
+    }
+    rk_settle_ranks(st, rng, 3);
+    double cur_S = st.entropy();
+    int no_imp = 0;
+    for (size_t sw = 0; sw < p.quench_sweeps; ++sw) {
+        ranked_flat_mcmc_sweep(st, rng, RK_INF, 0.5, 0.05, true, B_min, B_max, tot_dS, na, nm);
+        if (sw % 4 == 0) rk_settle_ranks(st, rng, 4);
+        double new_S = st.entropy();
+        if (new_S < cur_S - epsilon) {
+            cur_S = new_S;
+            no_imp = 0;
+        } else if (++no_imp >= 5) {
+            break;
+        }
+    }
+    if (refine) ranked_greedy_sweeps(st, rng, B_min, B_max, 6, epsilon);
+    rk_settle_ranks(st, rng, 8);
+    return st.entropy();
+}
+
+double ranked_minimize_flat(RankedState& st, RKRng& rng, size_t B_min, size_t B_max,
+                            bool refine, double epsilon, const RKControl& p,
+                            std::vector<std::pair<std::vector<int>, std::vector<long>>>* cps = nullptr) {
+    int N = st.N();
+    auto record_cp = [&]() {
+        if (!cps) return;
+        auto [eb, eu] = st.external_blocks_and_u();
+        std::vector<int> b(N);
+        for (int i = 0; i < N; ++i) b[i] = eb[i] - 1;
+        std::vector<long> u(eu.size());
+        for (int i = 0; i < eu.size(); ++i) u[i] = static_cast<long>(eu[i]);
+        cps->push_back({std::move(b), std::move(u)});
+    };
+    if (N <= 1) {
+        std::vector<int> b(N, 0);
+        st.set_partition(b);
+        record_cp();
+        return st.entropy();
+    }
+    B_min = std::max<size_t>(1, std::min<size_t>(B_min, static_cast<size_t>(N)));
+    B_max = std::max<size_t>(B_min, std::min<size_t>(B_max, static_cast<size_t>(N)));
+
+    RKSnap best;
+    double best_S = RK_INF;
+    auto consider = [&](double S) {
+        if (S < best_S) { best_S = S; best = rk_save(st); }
+    };
+    for (size_t start = 0; start < p.starts; ++start) {
+        {
+            RankedMultilevel ml(st, rng, p);
+            double S = ml.stage_multilevel(B_min, B_max);
+            if (refine) S = ml.refine(S, B_min, B_max, epsilon);
+            if (p.verbose) Rprintf("multilevel: B = %d, S = %.4f\n", st.B(), S);
+            consider(S);
+        }
+        if (p.anneal_sweeps > 0) {
+            double S = ranked_anneal(st, rng, B_min, B_max, refine, epsilon, p);
+            if (p.verbose) Rprintf("annealing: B = %d, S = %.4f\n", st.B(), S);
+            consider(S);
+        }
+    }
+    rk_restore(st, best);
+
+    if (!st.distance() && st.B() > 0) {
+        // Compress distinct ranks to contiguous 0..K-1 (exact ordinal symmetry)
+        // and orient so upstream >= downstream.
+        bool flip = (st.Es()[2] > st.Es()[0]);
+        rk_respace_ranks(st, 1, 0);
+        if (flip) {
+            std::vector<int> occ = st.occupied();
+            long K = 0;
+            for (int g : occ) K = std::max(K, st.rank_of(g) + 1);
+            std::vector<long> new_u(occ.size());
+            for (size_t i = 0; i < occ.size(); ++i) new_u[i] = K - 1 - st.rank_of(occ[i]);
+            for (size_t i = 0; i < occ.size(); ++i)
+                st.relabel_group(occ[i], -1000000 - static_cast<long>(i));
+            for (size_t i = 0; i < occ.size(); ++i)
+                st.relabel_group(occ[i], new_u[i]);
+        }
+    } else if (st.distance() && st.unique()) {
+        // the rank of a group is its label
+        rk_pack_ranks(st);
+        rk_labels_to_ranks(st);
+    }
+    record_cp();
+    return st.entropy();
 }
 
 // ---------------------------------------------------------------------------
@@ -2525,6 +3286,16 @@ Rcpp::NumericVector cpp_ranked_check_moves(SEXP pointer, Rcpp::IntegerVector blo
             double S_new = st.entropy();
             err[i] = std::max(std::abs(dS_v - (S_new - S)), std::abs(dS_a - (S_new - S)));
             S = S_new;
+        } else if (i % 7 == 1 && st.B() > 2) {
+            // a whole group joins another
+            int r = st.random_occupied(rng);
+            int t = st.random_occupied(rng);
+            if (r == t) continue;
+            double dS_v = st.virtual_merge(r, t);
+            double dS_a = st.merge(r, t);
+            double S_new = st.entropy();
+            err[i] = std::max(std::abs(dS_v - (S_new - S)), std::abs(dS_a - (S_new - S)));
+            S = S_new;
         } else {
             int v = static_cast<int>(rng.index(N));
             int s = (rng.unif() < 0.2 && st.empty_group() >= 0)
@@ -2544,8 +3315,10 @@ Rcpp::NumericVector cpp_ranked_check_moves(SEXP pointer, Rcpp::IntegerVector blo
 Rcpp::List cpp_ranked_minimize(SEXP pointer, bool distance, bool unique,
                                double M_pos, bool degree_corrected,
                                bool distributed, int B_min, double B_max,
-                               bool refine, double epsilon, double q_max) {
+                               bool refine, double epsilon, double q_max,
+                               Rcpp::List control) {
     Graph& graph = get_graph(pointer);
+    RKControl ctl = rk_read_control(control);
     if (degree_corrected && distributed) rklog_q().init(rk_q_cache_max(q_max));
     RankedState st(graph, distance, unique, static_cast<long>(M_pos),
                    degree_corrected, distributed, true);
@@ -2553,7 +3326,7 @@ Rcpp::List cpp_ranked_minimize(SEXP pointer, bool distance, bool unique,
     size_t bmax = std::isinf(B_max) ? std::numeric_limits<size_t>::max()
                                     : static_cast<size_t>(B_max);
     double S = ranked_minimize_flat(st, rng, static_cast<size_t>(B_min), bmax,
-                                    refine, epsilon);
+                                    refine, epsilon, ctl);
     auto [eb, eu] = st.external_blocks_and_u();
     return Rcpp::List::create(
         Rcpp::Named("blocks") = eb,
@@ -2592,8 +3365,10 @@ Rcpp::NumericVector cpp_nested_ranked_entropy(SEXP pointer, Rcpp::List bs,
 Rcpp::List cpp_nested_ranked_minimize(SEXP pointer, bool distance, bool unique,
                                       double M_pos, bool degree_corrected,
                                       bool distributed, int B_min, double B_max,
-                                      bool refine, double epsilon, double q_max) {
+                                      bool refine, double epsilon, double q_max,
+                                      Rcpp::List control) {
     Graph& graph = get_graph(pointer);
+    RKControl ctl = rk_read_control(control);
     if (degree_corrected && distributed) rklog_q().init(rk_q_cache_max(q_max));
     // Use is_top = true on lv0 so base search respects proper B regularization
     RankedState lv0(graph, distance, unique, static_cast<long>(M_pos),
@@ -2602,7 +3377,7 @@ Rcpp::List cpp_nested_ranked_minimize(SEXP pointer, bool distance, bool unique,
     size_t bmax = std::isinf(B_max) ? std::numeric_limits<size_t>::max()
                                     : static_cast<size_t>(B_max);
     std::vector<std::pair<std::vector<int>, std::vector<long>>> cps;
-    ranked_minimize_flat(lv0, rng, static_cast<size_t>(B_min), bmax, refine, epsilon, &cps);
+    ranked_minimize_flat(lv0, rng, static_cast<size_t>(B_min), bmax, refine, epsilon, ctl, &cps);
 
     NestedRankedSBM best_nr(graph, distance, unique, static_cast<long>(M_pos),
                             degree_corrected, distributed);

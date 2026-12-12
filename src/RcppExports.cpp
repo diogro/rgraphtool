@@ -1599,8 +1599,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_ranked_minimize
-Rcpp::List cpp_ranked_minimize(SEXP pointer, bool distance, bool unique, double M_pos, bool degree_corrected, bool distributed, int B_min, double B_max, bool refine, double epsilon, double q_max);
-RcppExport SEXP _rgraphtool_cpp_ranked_minimize(SEXP pointerSEXP, SEXP distanceSEXP, SEXP uniqueSEXP, SEXP M_posSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP refineSEXP, SEXP epsilonSEXP, SEXP q_maxSEXP) {
+Rcpp::List cpp_ranked_minimize(SEXP pointer, bool distance, bool unique, double M_pos, bool degree_corrected, bool distributed, int B_min, double B_max, bool refine, double epsilon, double q_max, Rcpp::List control);
+RcppExport SEXP _rgraphtool_cpp_ranked_minimize(SEXP pointerSEXP, SEXP distanceSEXP, SEXP uniqueSEXP, SEXP M_posSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP refineSEXP, SEXP epsilonSEXP, SEXP q_maxSEXP, SEXP controlSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1615,7 +1615,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type refine(refineSEXP);
     Rcpp::traits::input_parameter< double >::type epsilon(epsilonSEXP);
     Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_ranked_minimize(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max));
+    Rcpp::traits::input_parameter< Rcpp::List >::type control(controlSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_ranked_minimize(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max, control));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1639,8 +1640,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_nested_ranked_minimize
-Rcpp::List cpp_nested_ranked_minimize(SEXP pointer, bool distance, bool unique, double M_pos, bool degree_corrected, bool distributed, int B_min, double B_max, bool refine, double epsilon, double q_max);
-RcppExport SEXP _rgraphtool_cpp_nested_ranked_minimize(SEXP pointerSEXP, SEXP distanceSEXP, SEXP uniqueSEXP, SEXP M_posSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP refineSEXP, SEXP epsilonSEXP, SEXP q_maxSEXP) {
+Rcpp::List cpp_nested_ranked_minimize(SEXP pointer, bool distance, bool unique, double M_pos, bool degree_corrected, bool distributed, int B_min, double B_max, bool refine, double epsilon, double q_max, Rcpp::List control);
+RcppExport SEXP _rgraphtool_cpp_nested_ranked_minimize(SEXP pointerSEXP, SEXP distanceSEXP, SEXP uniqueSEXP, SEXP M_posSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP refineSEXP, SEXP epsilonSEXP, SEXP q_maxSEXP, SEXP controlSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1655,7 +1656,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type refine(refineSEXP);
     Rcpp::traits::input_parameter< double >::type epsilon(epsilonSEXP);
     Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_nested_ranked_minimize(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max));
+    Rcpp::traits::input_parameter< Rcpp::List >::type control(controlSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_nested_ranked_minimize(pointer, distance, unique, M_pos, degree_corrected, distributed, B_min, B_max, refine, epsilon, q_max, control));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2464,9 +2466,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rgraphtool_cpp_ranked_entropy", (DL_FUNC) &_rgraphtool_cpp_ranked_entropy, 10},
     {"_rgraphtool_cpp_ranked_stats", (DL_FUNC) &_rgraphtool_cpp_ranked_stats, 9},
     {"_rgraphtool_cpp_ranked_check_moves", (DL_FUNC) &_rgraphtool_cpp_ranked_check_moves, 10},
-    {"_rgraphtool_cpp_ranked_minimize", (DL_FUNC) &_rgraphtool_cpp_ranked_minimize, 11},
+    {"_rgraphtool_cpp_ranked_minimize", (DL_FUNC) &_rgraphtool_cpp_ranked_minimize, 12},
     {"_rgraphtool_cpp_nested_ranked_entropy", (DL_FUNC) &_rgraphtool_cpp_nested_ranked_entropy, 9},
-    {"_rgraphtool_cpp_nested_ranked_minimize", (DL_FUNC) &_rgraphtool_cpp_nested_ranked_minimize, 11},
+    {"_rgraphtool_cpp_nested_ranked_minimize", (DL_FUNC) &_rgraphtool_cpp_nested_ranked_minimize, 12},
     {"_rgraphtool_cpp_ranked_mcmc", (DL_FUNC) &_rgraphtool_cpp_ranked_mcmc, 11},
     {"_rgraphtool_cpp_nested_ranked_mcmc", (DL_FUNC) &_rgraphtool_cpp_nested_ranked_mcmc, 11},
     {"_rgraphtool_shrink_pcor_cpp", (DL_FUNC) &_rgraphtool_shrink_pcor_cpp, 8},

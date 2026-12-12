@@ -910,7 +910,7 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
                                 c = 1, d = 0.01, init_sbm = TRUE,
                                 collect_partitions = FALSE, threshold = 0.5,
                                 heat_bath = 0.5, epsilon = 1e-8,
-                                merge_split = TRUE, sbm_proposals = TRUE) {
+                                merge_split = TRUE, sbm_proposals = FALSE) {
   .check_uncertain_state(state)
   if (!is.logical(merge_split) || length(merge_split) != 1L || is.na(merge_split)) {
     stop("merge_split must be TRUE or FALSE", call. = FALSE)

@@ -70,7 +70,7 @@ reconstruct_network(state, nsamples = 200L, burnin = 100L, thin = 1L,
   c = 1, d = 0.01, init_sbm = TRUE,
   collect_partitions = FALSE, threshold = 0.5,
   heat_bath = 0.5, epsilon = 1e-8,
-  merge_split = TRUE, sbm_proposals = TRUE)
+  merge_split = TRUE, sbm_proposals = FALSE)
 
 latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L, type = NULL)
 }
@@ -181,7 +181,18 @@ latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L, type = NULL)
   \code{latent_multigraph_block_state()} is not affected. Counts of proposals and acceptances are returned in
   \code{edge_proposals}: by the way the dyad was drawn (\code{edge},
   \code{uniform}, \code{sbm}), and for the proposals that put an edge on a
-  dyad without one (\code{new_edges}).}
+  dyad without one (\code{new_edges}).
+
+  The default is \code{FALSE}. Turn it on for a sparse network with many
+  groups, where a uniformly random dyad is rarely a plausible edge: on a
+  planted network of 600 vertices in 20 groups with 30\% of the edges
+  unobserved, 14.8\% of the proposed new edges were accepted against 6.1\%,
+  and the gain grows with the number of groups. Turn it on as well for a
+  \code{"table"} measurement that forbids a multiplicity between two allowed
+  ones when \code{heat_bath = 0}: steps of one edge cannot pass the forbidden
+  value, and the geometric steps can. On a dense network, or one with a
+  single group, it adds time (about 6\% on a bipartite network of 14,300
+  dyads with 96\% of them linked) and changes nothing else.}
   \item{ph, hstep}{Hyperparameter move probability and proposal step size for
   \code{mixed_measured_block_state()}.}
   \item{c, d}{SBM proposal mixing and empty-group creation parameters.}
