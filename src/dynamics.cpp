@@ -19,6 +19,7 @@
 #include <map>
 #include <numeric>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <memory>
 #include <vector>
@@ -1678,54 +1679,263 @@ public:
         }
     }
 
+    // One step of a joint edge move: set dyad (u, v) to (present, w).
+    struct EdgeOp {
+        int u, v;
+        bool present;
+        double w;
+    };
+
+    // Apply the steps in order and return the summed change of the
+    // description length. Each step is evaluated in the state the previous
+    // ones left, so the sum is the exact change of the whole move even when
+    // the edges share an endpoint or a weight value. `undo` receives the
+    // steps that restore the state, in the order to apply them. If a step is
+    // not allowed, everything is undone and Inf is returned.
+    double apply_joint(const std::vector<EdgeOp>& ops, std::vector<EdgeOp>& undo,
+                       const PriorOpts& opts) {
+        undo.clear();
+        double dS = 0.0;
+        for (const EdgeOp& op : ops) {
+            bool pres0 = has_edge(op.u, op.v);
+            double w0 = pres0 ? get_x(op.u, op.v) : 0.0;
+            double d = edge_move_dS(op.u, op.v, op.present, op.w, opts);
+            if (!std::isfinite(d)) {
+                std::reverse(undo.begin(), undo.end());
+                undo_joint(undo, opts);
+                undo.clear();
+                return INF;
+            }
+            apply_edge_move(op.u, op.v, op.present, op.w, opts);
+            undo.push_back({op.u, op.v, pres0, w0});
+            dS += d;
+        }
+        std::reverse(undo.begin(), undo.end());
+        return dS;
+    }
+
+    void undo_joint(const std::vector<EdgeOp>& undo, const PriorOpts& opts) {
+        for (const EdgeOp& op : undo) apply_edge_move(op.u, op.v, op.present, op.w, opts);
+    }
+
+    // The distinct values in use (the keys of a histogram), kept as a vector
+    // so that one can be drawn uniformly. sync() is called after each
+    // accepted change. The hash map is only looked up, never iterated.
+    struct ValSet {
+        std::vector<long long> v;
+        std::unordered_map<long long, size_t> pos;
+        void init(const QuantHist& h) {
+            v.clear();
+            pos.clear();
+            for (const auto& [k, c] : h.cnt) {
+                pos[static_cast<long long>(k)] = v.size();
+                v.push_back(static_cast<long long>(k));
+            }
+        }
+        void sync(long long k, bool present) {
+            auto it = pos.find(k);
+            if (present) {
+                if (it == pos.end()) {
+                    pos[k] = v.size();
+                    v.push_back(k);
+                }
+            } else if (it != pos.end()) {
+                size_t p = it->second;
+                long long last = v.back();
+                v[p] = last;
+                pos[last] = p;
+                v.pop_back();
+                pos.erase(k);
+            }
+        }
+    };
+
     // Finite-temperature posterior MCMC sweep (beta = 1)
+    //
+    // The moves follow graph-tool's DynamicsBlockState.mcmc_sweep():
+    // single node parameters and weights with "new" and "old" values
+    // (theta_mcmc_sweep, edge_mcmc_sweep), the sweeps over the values in
+    // use (tvals_sweep, xvals_sweep), adding and deleting edges
+    // (edge_mcmc_sweep), exchanging the states of dyads
+    // (swap_mcmc_sweep), and the partition. Where graph-tool draws a new
+    // value from its bisection sampler, this sampler takes a random-walk
+    // step on the grid (or, for an added edge, a uniform cell of a window).
+    //
+    // p_old is the probability that a single-value proposal takes a value
+    // already in use (graph-tool's pold / (pold + pnew)); it only applies to
+    // the values that have a histogram prior (xdist, tdist).
     void mcmc_sweep(Rng& rng, double beta, const std::vector<uint64_t>& cands,
                     const PriorOpts& opts, double w_step, double t_step,
                     bool update_sbm,
-                    double& total_dS, size_t& nattempts, size_t& nmoves) {
+                    double& total_dS, size_t& nattempts, size_t& nmoves,
+                    double p_old = 0.5) {
         // The description length charges a weight (and a node parameter) the
         // probability of a cell of width xdelta (tdelta), so the state that
         // is sampled lives on that grid: every proposal is a whole number of
-        // grid steps, and an edge is added with a weight drawn uniformly
-        // from the grid cells of the window, which puts the number of cells
+        // grid steps, the reverse proposal has the same probability, and the
+        // prior's cell probability is the mass of the state, with no Jacobian
         // in the acceptance. Drawing the weight from a continuous range
         // instead left each edge short of a factor xdelta (18 nats at the
         // default 1e-8).
-        auto grid_steps = [&](double step, double delta) -> long long {
-            // a uniform whole number of grid steps in [-m, m], m >= 1
+        //
+        // The random walk takes a uniform whole number of grid steps in
+        // [-m, m], m >= 1.
+        auto walk_reach = [](double step, double delta) -> long long {
             double m_d = std::floor(step / delta);
-            long long m = (m_d < 1.0) ? 1 : ((m_d > 4e18) ? 4000000000000000000LL
-                                                           : static_cast<long long>(m_d));
+            return (m_d < 1.0) ? 1 : ((m_d > 4e18) ? 4000000000000000000LL
+                                                    : static_cast<long long>(m_d));
+        };
+        auto walk_steps = [&](long long m) -> long long {
             long long span = 2 * m + 1;
             return static_cast<long long>(std::floor(rng.unif() * static_cast<double>(span))) - m;
         };
-        auto on_grid = [](double v, double delta, long long steps) {
-            return delta * static_cast<double>(std::llround(v / delta) + steps);
+        // probability that the walk goes from cell k0 to cell k1 (the same
+        // both ways)
+        auto walk_prob = [](long long k0, long long k1, long long m) -> double {
+            long long d = (k1 > k0) ? (k1 - k0) : (k0 - k1);
+            return (d >= 1 && d <= m) ? 1.0 / (2.0 * static_cast<double>(m) + 1.0) : 0.0;
         };
+        auto hist_count = [](const QuantHist& h, long long k) -> long long {
+            auto it = h.cnt.find(static_cast<int64_t>(k));
+            return it == h.cnt.end() ? 0LL : static_cast<long long>(it->second);
+        };
+        auto accept = [&](double log_a) {
+            return log_a >= 0.0 || rng.unif() < std::exp(log_a);
+        };
+        if (!(p_old >= 0.0)) p_old = 0.0;
+        if (p_old > 1.0) p_old = 1.0;
 
-        // 1. Node parameters MH sweep
+        // 1. Node parameters (graph-tool's theta_mcmc_sweep). Under the
+        //    histogram prior (tdist) two nodes are cheaper when they hold
+        //    the same value, but a random walk only lands on a value in use
+        //    by coincidence (one cell in 2 * t_step / tdelta). So with
+        //    probability p_old the proposal is one of the K values in use,
+        //    drawn uniformly (graph-tool's uniform choice, ptu), and
+        //    otherwise a random-walk step. The acceptance uses the
+        //    probability of the proposed value under the mixture of the
+        //    two, forwards and backwards, each in its own state: the
+        //    number of values in use changes when the node leaves a value
+        //    that no other node holds or reaches one that none holds, and
+        //    going back to a value no other node holds is only possible by
+        //    the walk.
+        std::vector<ValSet> tvals(_q_t);
+        for (int l = 0; l < _q_t; ++l) {
+            bool td = (l < static_cast<int>(opts.tdist.size())) ? opts.tdist[l] : false;
+            if (!td || !(p_old > 0.0) || !(t_step > 0.0)) continue;
+            double tdel = (l < static_cast<int>(opts.tdelta.size())) ? opts.tdelta[l] : 1e-8;
+            ensure_t_hist(l, tdel);
+            tvals[l].init(_t_hist[l]);
+        }
         for (int i = 0; i < _N; ++i) {
             for (int l = 0; l < _q_t; ++l) {
                 if (!(t_step > 0.0)) continue;
                 ++nattempts;
-                double t0 = _theta[i][l];
                 double tdel = (l < static_cast<int>(opts.tdelta.size())) ? opts.tdelta[l] : 1e-8;
-                long long st = grid_steps(t_step, tdel);
-                if (st == 0) continue;
-                double t1 = on_grid(t0, tdel, st);
+                bool td = (l < static_cast<int>(opts.tdist.size())) ? opts.tdist[l] : false;
+                const double po = td ? p_old : 0.0;
+                long long m = walk_reach(t_step, tdel);
+                double t0 = _theta[i][l];
+                long long k0 = std::llround(t0 / tdel);
+                long long k1;
+                ValSet& vs = tvals[l];
+                if (po > 0.0 && rng.unif() < po) {
+                    k1 = vs.v[rng.index(vs.v.size())];
+                } else {
+                    k1 = k0 + walk_steps(m);
+                }
+                if (k1 == k0) continue;
+                double t1 = tdel * static_cast<double>(k1);
                 if (t1 < _tmin[l] || t1 > _tmax[l]) continue;
+                double log_q = 0.0;
+                long long c0 = 0, c1 = 0;
+                if (po > 0.0) {
+                    ensure_t_hist(l, tdel);
+                    c0 = hist_count(_t_hist[l], k0);
+                    c1 = hist_count(_t_hist[l], k1);
+                    double K0 = static_cast<double>(vs.v.size());
+                    double K1 = K0 - (c0 == 1 ? 1.0 : 0.0) + (c1 == 0 ? 1.0 : 0.0);
+                    double pw = (1.0 - po) * walk_prob(k0, k1, m);
+                    double q_fwd = (c1 > 0 ? po / K0 : 0.0) + pw;
+                    double q_rev = (c0 > 1 ? po / K1 : 0.0) + pw;
+                    if (!(q_rev > 0.0) || !(q_fwd > 0.0)) continue;
+                    log_q = std::log(q_rev) - std::log(q_fwd);
+                }
                 double dS = theta_move_dS(i, l, t1, opts);
                 if (!std::isfinite(dS)) continue;
-                if (dS <= 0.0 || rng.unif() < std::exp(-beta * dS)) {
+                if (accept(-beta * dS + log_q)) {
                     apply_theta_move(i, l, t1);
+                    if (po > 0.0) {
+                        vs.sync(k0, c0 > 1);
+                        vs.sync(k1, true);
+                    }
                     total_dS += dS;
                     ++nmoves;
                 }
             }
         }
 
-        // 2. Weight update sweep on active edges
+        // 1b. Node parameter values (graph-tool's tvals_sweep). Once nodes
+        //     share a value, moving them one at a time has to pay for a new
+        //     value first. Move all the nodes holding one value together by
+        //     a random-walk step, each value in turn. As in graph-tool, a
+        //     step onto a value held by other nodes is skipped, so the
+        //     grouping of the nodes by value does not change during this
+        //     pass and the proposal is symmetric.
+        for (int l = 0; l < _q_t; ++l) {
+            bool td = (l < static_cast<int>(opts.tdist.size())) ? opts.tdist[l] : false;
+            if (!td || !(t_step > 0.0)) continue;
+            double tdel = (l < static_cast<int>(opts.tdelta.size())) ? opts.tdelta[l] : 1e-8;
+            ensure_t_hist(l, tdel);
+            long long m = walk_reach(t_step, tdel);
+            std::map<long long, std::vector<int>> groups;
+            for (int i = 0; i < _N; ++i) groups[std::llround(_theta[i][l] / tdel)].push_back(i);
+            std::vector<long long> vals;
+            for (const auto& [k, g] : groups) vals.push_back(k);
+            rng.shuffle(vals);
+            std::vector<double> t_old;
+            for (long long k0 : vals) {
+                ++nattempts;
+                long long st = walk_steps(m);
+                if (st == 0) continue;
+                long long k1 = k0 + st;
+                if (hist_count(_t_hist[l], k1) > 0) continue;
+                double t1 = tdel * static_cast<double>(k1);
+                if (t1 < _tmin[l] || t1 > _tmax[l]) continue;
+                const std::vector<int>& g = groups[k0];
+                t_old.clear();
+                double dS = 0.0;
+                for (int i : g) {
+                    double d = theta_move_dS(i, l, t1, opts);
+                    if (!std::isfinite(d)) { dS = INF; break; }
+                    t_old.push_back(_theta[i][l]);
+                    apply_theta_move(i, l, t1);
+                    dS += d;
+                }
+                if (std::isfinite(dS) && accept(-beta * dS)) {
+                    total_dS += dS;
+                    ++nmoves;
+                    std::vector<int> moved = g;
+                    groups.erase(k0);
+                    groups[k1] = std::move(moved);
+                } else {
+                    for (size_t a = t_old.size(); a-- > 0;) apply_theta_move(g[a], l, t_old[a]);
+                }
+            }
+        }
+
+        // 2. Weights of the active edges (the x_old and x_new moves of
+        //    graph-tool's edge_mcmc_sweep): as for the node parameters,
+        //    with probability p_old (under xdist) the proposal is one of
+        //    the values in use, drawn uniformly, and otherwise a
+        //    random-walk step.
         const double xdel = opts.xdelta;
+        const double po_x = opts.xdist ? p_old : 0.0;
+        const long long m_x = walk_reach(w_step, xdel);
+        ValSet xvals;
+        if (po_x > 0.0) {
+            ensure_x_hist(xdel);
+            xvals.init(_x_hist);
+        }
         std::vector<uint64_t> act = _active;
         rng.shuffle(act);
         for (uint64_t k : act) {
@@ -1733,24 +1943,101 @@ public:
             auto [u, v] = unpack_key(k);
             ++nattempts;
             double w0 = get_x(u, v);
-            long long sw = grid_steps(w_step, xdel);
-            if (sw == 0) continue;
-            double w1 = on_grid(w0, xdel, sw);
-            if (w1 == 0.0 || w1 < _xmin || w1 > _xmax) continue;
+            long long k0 = std::llround(w0 / xdel);
+            long long k1;
+            if (po_x > 0.0 && rng.unif() < po_x) {
+                k1 = xvals.v[rng.index(xvals.v.size())];
+            } else {
+                k1 = k0 + walk_steps(m_x);
+            }
+            if (k1 == k0 || k1 == 0) continue;
+            double w1 = xdel * static_cast<double>(k1);
+            if (w1 < _xmin || w1 > _xmax) continue;
+            double log_q = 0.0;
+            long long c0 = 0, c1 = 0;
+            if (po_x > 0.0) {
+                ensure_x_hist(xdel);
+                c0 = hist_count(_x_hist, k0);
+                c1 = hist_count(_x_hist, k1);
+                double K0 = static_cast<double>(xvals.v.size());
+                double K1 = K0 - (c0 == 1 ? 1.0 : 0.0) + (c1 == 0 ? 1.0 : 0.0);
+                double pw = (1.0 - po_x) * walk_prob(k0, k1, m_x);
+                double q_fwd = (c1 > 0 ? po_x / K0 : 0.0) + pw;
+                double q_rev = (c0 > 1 ? po_x / K1 : 0.0) + pw;
+                if (!(q_rev > 0.0) || !(q_fwd > 0.0)) continue;
+                log_q = std::log(q_rev) - std::log(q_fwd);
+            }
             double dS = edge_move_dS(u, v, true, w1, opts);
             if (!std::isfinite(dS)) continue;
-            if (dS <= 0.0 || rng.unif() < std::exp(-beta * dS)) {
+            if (accept(-beta * dS + log_q)) {
                 apply_edge_move(u, v, true, w1, opts);
+                if (po_x > 0.0) {
+                    xvals.sync(k0, c0 > 1);
+                    xvals.sync(k1, true);
+                }
                 total_dS += dS;
                 ++nmoves;
             }
         }
 
+        // 2b. Weight values (graph-tool's xvals_sweep): move all the edges
+        //     holding one weight value together by a random-walk step, with
+        //     the same rules as for the node parameter values. The edges of
+        //     a value may share endpoints, so the change is summed over the
+        //     edges moved one after the other, and undone on rejection.
+        std::vector<EdgeOp> ops, undo;
+        if (opts.xdist && w_step > 0.0 && !_active.empty()) {
+            ensure_x_hist(xdel);
+            std::map<long long, std::vector<uint64_t>> groups;
+            for (const auto& [k, w] : _x) groups[std::llround(w / xdel)].push_back(k);
+            std::vector<long long> vals;
+            for (auto& [k, g] : groups) {
+                // the hash map's order is not reproducible
+                std::sort(g.begin(), g.end());
+                vals.push_back(k);
+            }
+            rng.shuffle(vals);
+            for (long long k0 : vals) {
+                ++nattempts;
+                long long st = walk_steps(m_x);
+                if (st == 0) continue;
+                long long k1 = k0 + st;
+                if (k1 == 0 || hist_count(_x_hist, k1) > 0) continue;
+                double w1 = xdel * static_cast<double>(k1);
+                if (w1 < _xmin || w1 > _xmax) continue;
+                ops.clear();
+                for (uint64_t ke : groups[k0]) {
+                    auto [u, v] = unpack_key(ke);
+                    ops.push_back({u, v, true, w1});
+                }
+                double dS = apply_joint(ops, undo, opts);
+                if (!std::isfinite(dS)) continue;
+                if (accept(-beta * dS)) {
+                    total_dS += dS;
+                    ++nmoves;
+                    std::vector<uint64_t> moved = std::move(groups[k0]);
+                    groups.erase(k0);
+                    groups[k1] = std::move(moved);
+                    if (po_x > 0.0) {
+                        xvals.sync(k0, false);
+                        xvals.sync(k1, true);
+                    }
+                } else {
+                    undo_joint(undo, opts);
+                }
+            }
+        }
+
         // 3. Reversible add/delete edge moves over candidate dyads (a fixed
-        //    list). An added edge gets a weight drawn uniformly from the n_c
-        //    grid cells k_lo, ..., k_hi of the window (a draw of 0 is a
-        //    rejected attempt); the reverse is the deletion, proposed with
-        //    probability 1 for a weight inside the window.
+        //    list). An added edge gets, with probability p_old (under
+        //    xdist, and if any value is in use), one of the K values in
+        //    use, drawn uniformly, and otherwise a weight drawn uniformly
+        //    from the n_c grid cells k_lo, ..., k_hi of the window (a draw
+        //    of 0 is a rejected attempt). The reverse is the deletion,
+        //    proposed with probability 1, so the acceptance carries the
+        //    probability q_add of the weight under the mixture, in the
+        //    state without the edge. A weight that the add could not have
+        //    proposed is not deleted.
         double lo_p = (_model == DYN_EPIDEMICS) ? std::max(_xmin, -5.0) : std::max(_xmin, -3.0);
         double hi_p = (_model == DYN_EPIDEMICS) ? std::min(_xmax, -1e-4) : std::min(_xmax, 3.0);
         long long k_lo = static_cast<long long>(std::ceil(lo_p / xdel));
@@ -1758,7 +2045,14 @@ public:
         // no cell in the window: no edge can be added, and none is deleted
         const bool can_add = (hi_p > lo_p) && (k_hi >= k_lo) && !(k_lo == 0 && k_hi == 0);
         double n_c = static_cast<double>(k_hi - k_lo) + 1.0;
-        double log_nc = can_add ? std::log(n_c) : 0.0;
+        // the probability that the add proposes cell kw, in a state (without
+        // the edge) where K values are in use and kw is one of them or not
+        auto q_add = [&](long long kw, bool in_use, double K) -> double {
+            double pe = (K > 0.0) ? po_x : 0.0;
+            double q = (kw >= k_lo && kw <= k_hi) ? (1.0 - pe) / n_c : 0.0;
+            if (pe > 0.0 && in_use) q += pe / K;
+            return q;
+        };
 
         std::vector<uint64_t> ord = cands;
         rng.shuffle(ord);
@@ -1767,32 +2061,138 @@ public:
             auto [u, v] = unpack_key(k);
             ++nattempts;
             bool cur_pres = has_edge(u, v);
+            if (po_x > 0.0) ensure_x_hist(xdel);
+            double K0 = static_cast<double>(xvals.v.size());
             if (!cur_pres) {
-                long long kw = k_lo + static_cast<long long>(std::floor(rng.unif() * n_c));
-                if (kw > k_hi) kw = k_hi;
+                long long kw;
+                if (po_x > 0.0 && K0 > 0.0 && rng.unif() < po_x) {
+                    kw = xvals.v[rng.index(xvals.v.size())];
+                } else {
+                    kw = k_lo + static_cast<long long>(std::floor(rng.unif() * n_c));
+                    if (kw > k_hi) kw = k_hi;
+                }
                 if (kw == 0) continue;
                 double w1 = xdel * static_cast<double>(kw);
+                double q = q_add(kw, po_x > 0.0 && hist_count(_x_hist, kw) > 0, K0);
+                if (!(q > 0.0)) continue;
                 double dS = edge_move_dS(u, v, true, w1, opts);
                 if (!std::isfinite(dS)) continue;
-                // P_fwd(0 -> w1) = 1 / n_c; P_rev(w1 -> 0) = 1
-                double log_a = -beta * dS + log_nc;
-                if (log_a >= 0.0 || rng.unif() < std::exp(log_a)) {
+                // P_fwd(0 -> w1) = q; P_rev(w1 -> 0) = 1
+                if (accept(-beta * dS - std::log(q))) {
                     apply_edge_move(u, v, true, w1, opts);
+                    if (po_x > 0.0) xvals.sync(kw, true);
                     total_dS += dS;
                     ++nmoves;
                 }
             } else {
                 double w0 = get_x(u, v);
                 long long k0 = std::llround(w0 / xdel);
-                if (k0 < k_lo || k0 > k_hi) continue;  // the add could not have made it
+                long long c0 = (po_x > 0.0) ? hist_count(_x_hist, k0) : 0;
+                double q = q_add(k0, c0 > 1, K0 - (c0 == 1 ? 1.0 : 0.0));
+                if (!(q > 0.0)) continue;  // the add could not have made it
                 double dS = edge_move_dS(u, v, false, 0.0, opts);
                 if (!std::isfinite(dS)) continue;
-                // P_fwd(w0 -> 0) = 1; P_rev(0 -> w0) = 1 / n_c
-                double log_a = -beta * dS - log_nc;
-                if (log_a >= 0.0 || rng.unif() < std::exp(log_a)) {
+                // P_fwd(w0 -> 0) = 1; P_rev(0 -> w0) = q
+                if (accept(-beta * dS + std::log(q))) {
                     apply_edge_move(u, v, false, 0.0, opts);
+                    if (po_x > 0.0) xvals.sync(k0, c0 > 1);
                     total_dS += dS;
                     ++nmoves;
+                }
+            }
+        }
+
+        // 3b. Exchanges of dyad states (graph-tool's swap_mcmc_sweep).
+        //     Moving an edge by deleting it and adding it elsewhere has to
+        //     pass through a state without it, which a well supported edge
+        //     seldom does. These moves keep every weight and only change
+        //     where it sits, so the weight histogram does not change.
+        //     "Replace" takes an edge (u, v) and another dyad (s, v) and
+        //     exchanges their states: the edge moves to (s, v) if that is
+        //     empty, and the two edges exchange weights otherwise. "Swap"
+        //     takes two edges (u, v) and (s, t) and exchanges the states of
+        //     (u, v) and (s, v) and those of (s, t) and (u, t).
+        //
+        //     graph-tool draws v, then u among its neighbours and s from
+        //     its general dyad proposal, and sums the proposal probability
+        //     over the labelings. Here the edge is drawn uniformly from
+        //     the edges and s uniformly from the candidate partners of v,
+        //     a list that does not depend on the state, and every dyad of
+        //     the move must be a candidate. An exchange is then proposed
+        //     in as many ways after it as before (the same dyads hold the
+        //     same states, in other places), so the proposal is symmetric.
+        //     In a directed graph v is the target, whose data term is the
+        //     one that changes; undirected, either end. Self-loops are
+        //     left alone.
+        if (!_active.empty() && !cands.empty()) {
+            // candidate partners: nb_out[u] holds the v of the candidates
+            // (u, v) and nb_in[v] the u; one list serves both when undirected
+            std::vector<std::vector<int>> nb_out(_N), nb_in(_directed ? _N : 0);
+            for (uint64_t kc : cands) {
+                auto [a, b] = unpack_key(kc);
+                if (a == b) continue;
+                nb_out[a].push_back(b);
+                if (_directed) nb_in[b].push_back(a);
+                else nb_out[b].push_back(a);
+            }
+            auto dedup = [](std::vector<std::vector<int>>& nb) {
+                for (auto& x : nb) {
+                    std::sort(x.begin(), x.end());
+                    x.erase(std::unique(x.begin(), x.end()), x.end());
+                }
+            };
+            dedup(nb_out);
+            dedup(nb_in);
+            // is (a -> b), or {a, b}, a candidate dyad?
+            auto is_cand = [&](int a, int b) {
+                return std::binary_search(nb_out[a].begin(), nb_out[a].end(), b);
+            };
+            // exchange the states of the dyads (a, b) and (c, d)
+            auto exchange = [&](int a, int b, int c, int d) {
+                bool p1 = has_edge(a, b), p2 = has_edge(c, d);
+                double x1 = p1 ? get_x(a, b) : 0.0, x2 = p2 ? get_x(c, d) : 0.0;
+                if (p1 == p2 && (!p1 || x1 == x2)) return;
+                ops.push_back({a, b, p2, x2});
+                ops.push_back({c, d, p1, x1});
+            };
+            const size_t n_att = _active.size();  // the number of edges does not change
+            for (size_t att = 0; att < n_att; ++att) {
+                ++nattempts;
+                bool do_swap = rng.unif() < 0.5;
+                auto [a1, b1] = unpack_key(_active[rng.index(_active.size())]);
+                if (a1 == b1) continue;
+                ops.clear();
+                if (!do_swap) {
+                    // the end that stays: the target, or either end
+                    if (!_directed && rng.unif() < 0.5) std::swap(a1, b1);
+                    if (!is_cand(a1, b1)) continue;
+                    const auto& nb = _directed ? nb_in[b1] : nb_out[b1];
+                    int s = nb[rng.index(nb.size())];
+                    if (s == a1 || s == b1) continue;
+                    exchange(a1, b1, s, b1);
+                } else {
+                    // a second edge: the pair is ordered
+                    auto [a2, b2] = unpack_key(_active[rng.index(_active.size())]);
+                    if (!_directed) {
+                        // an undirected edge has no first end: draw one
+                        if (rng.unif() < 0.5) std::swap(a1, b1);
+                        if (rng.unif() < 0.5) std::swap(a2, b2);
+                    }
+                    // four different vertices, which also rules out the same edge
+                    if (a2 == b2 || a1 == a2 || a1 == b2 || b1 == a2 || b1 == b2) continue;
+                    if (!is_cand(a1, b1) || !is_cand(a2, b2) ||
+                        !is_cand(a1, b2) || !is_cand(a2, b1)) continue;
+                    exchange(a1, b1, a2, b1);
+                    exchange(a2, b2, a1, b2);
+                }
+                if (ops.empty()) continue;
+                double dS = apply_joint(ops, undo, opts);
+                if (!std::isfinite(dS)) continue;
+                if (accept(-beta * dS)) {
+                    total_dS += dS;
+                    ++nmoves;
+                } else {
+                    undo_joint(undo, opts);
                 }
             }
         }
@@ -1802,6 +2202,7 @@ public:
             _prior.mcmc_sweep(rng, beta, 1.0, 0.01, total_dS, nattempts, nmoves);
         }
     }
+
 
 private:
     int _model, _N;
@@ -2288,7 +2689,7 @@ Rcpp::List cpp_dynamics_reconstruct(
     bool dc, bool dist, Rcpp::List prior_opts,
     int niter, int nsamples, int burnin, int thin, double beta,
     int k_cand, double w_step, double t_step, double tol, double q_max,
-    int refresh_every = 3, bool merge_split = true) {
+    int refresh_every = 3, bool merge_split = true, double pold = 0.5) {
     DynamicsEngine eng = build_dynamics_engine(
         model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive,
         pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list,
@@ -2371,13 +2772,13 @@ Rcpp::List cpp_dynamics_reconstruct(
     if (nsamples > 0) {
         double beta_samp = std::isinf(beta) ? 1.0 : beta;
         for (int b = 0; b < burnin; ++b) {
-            eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves);
+            eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold);
             if ((b & 7) == 0) Rcpp::checkUserInterrupt();
         }
         int thin_n = std::max(1, thin);
         for (int s = 0; s < nsamples; ++s) {
             for (int t = 0; t < thin_n; ++t) {
-                eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves);
+                eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold);
             }
             for (const auto& [k, w] : eng.weights()) {
                 edge_cnt[k] += 1;

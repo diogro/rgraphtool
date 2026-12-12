@@ -189,6 +189,36 @@ private:
     double _phi;
 };
 
+// Prefix sums of integer weights that change one at a time.
+class WeightTree {
+public:
+    void assign(const std::vector<long>& w) {
+        _t.assign(w.size() + 1, 0);
+        for (size_t i = 0; i < w.size(); ++i) add(i, w[i]);
+    }
+    void add(size_t i, long d) {
+        for (size_t k = i + 1; k < _t.size(); k += k & (~k + 1)) _t[k] += d;
+    }
+    // sum of the first n weights
+    long prefix(size_t n) const {
+        long x = 0;
+        for (size_t k = n; k > 0; k -= k & (~k + 1)) x += _t[k];
+        return x;
+    }
+    // the position i with prefix(i) <= x < prefix(i + 1)
+    size_t find(long x) const {
+        size_t pos = 0, step = 1;
+        while ((step << 1) < _t.size()) step <<= 1;
+        for (; step > 0; step >>= 1) {
+            size_t nx = pos + step;
+            if (nx < _t.size() && _t[nx] <= x) { pos = nx; x -= _t[nx]; }
+        }
+        return pos;
+    }
+private:
+    std::vector<long> _t;
+};
+
 class UncertainEngine {
 public:
     UncertainEngine(int model, int N, bool directed, bool self_loops,
@@ -662,6 +692,17 @@ public:
             dS_dens = edge_count_S(E1, density, aE) - edge_count_S(E0, density, aE);
         }
         double dS_sbm = _prior.edge_delta(u, v, dm, true);
+        if (_samp_on) {
+            if (_directed) {
+                _samp_out.add(_samp_pos[u], dm);
+                _samp_in.add(_samp_pos[v], dm);
+            } else if (u == v) {
+                _samp_out.add(_samp_pos[u], 2 * dm);
+            } else {
+                _samp_out.add(_samp_pos[u], dm);
+                _samp_out.add(_samp_pos[v], dm);
+            }
+        }
         if (w0 == 0 && w1 > 0) active_insert(k);
         else if (w0 > 0 && w1 == 0) active_erase(k);
         return dS_meas + dS_dens + dS_sbm;
@@ -800,6 +841,260 @@ public:
         return true;
     }
 
+    // -----------------------------------------------------------------------
+    // Dyads for edge additions informed by the SBM, after graph-tool's
+    // SBMEdgeSampler (uncertain/sample_edge_sbm.hh). A dyad is drawn
+    //   1. with probability pe, uniformly among the dyads that hold an edge;
+    //   2. otherwise with probability pu, uniformly among all valid dyads;
+    //   3. otherwise from the SBM: a pair of groups (r, s) with probability
+    //      m_rs / E, then u in r and v in s with probability proportional to
+    //      k_u + 1 and k_v + 1 (out- and in-degree when directed, and 1 for
+    //      every vertex without degree correction).
+    // Without edges every dyad is drawn uniformly. Differences from
+    // graph-tool: the uniform draw is over the valid dyads (no self-loops
+    // unless the state has them, cross-type pairs only in a bipartite
+    // state), an SBM draw of an invalid dyad is no move, and the
+    // probability of a dyad in a state without edges is that of the uniform
+    // draw (graph-tool multiplies it by 1 - pe, which the sampler does not
+    // do).
+    //
+    // The partition does not change during an edge sweep, so the degree
+    // weights of the vertices are kept in prefix-sum trees built at the start
+    // of the sweep, ordered by group, and updated by apply_edge_move().
+    void set_dyad_proposal(bool on, double pe = 0.25, double pu = 0.25) {
+        _sbm_prop = on;
+        _samp_pe = pe;
+        _samp_pu = pu;
+    }
+    void sampler_begin() {
+        const DynSBM& b = _prior.base();
+        if (!_sbm_prop || !b.degree_corrected()) return;
+        _samp_pos.assign(static_cast<size_t>(_N), 0);
+        _samp_start.assign(static_cast<size_t>(std::max(_N, 1)), 0);
+        std::vector<long> wo(static_cast<size_t>(_N)), wi(_directed ? static_cast<size_t>(_N) : 0);
+        size_t pos = 0;
+        for (int r : b.occupied()) {
+            _samp_start[r] = pos;
+            for (int v : b.members(r)) {
+                _samp_pos[v] = pos;
+                wo[pos] = b.kout(v) + 1;
+                if (_directed) wi[pos] = b.kin(v) + 1;
+                ++pos;
+            }
+        }
+        _samp_order.assign(static_cast<size_t>(_N), 0);
+        for (int v = 0; v < _N; ++v) _samp_order[_samp_pos[v]] = v;
+        _samp_out.assign(wo);
+        if (_directed) _samp_in.assign(wi);
+        _samp_on = true;
+    }
+    void sampler_end() { _samp_on = false; }
+    // A vertex of group r, with probability proportional to its degree + 1
+    // (in-degree with in = true), or uniformly without degree correction.
+    int sample_member(int r, bool in, Rng& rng) const {
+        const DynSBM& b = _prior.base();
+        if (!_samp_on) {
+            const std::vector<int>& mem = b.members(r);
+            return mem[rng.index(mem.size())];
+        }
+        long tot = (in ? b.em(r) : b.ep(r)) + b.size(r);
+        const WeightTree& t = in ? _samp_in : _samp_out;
+        long x = t.prefix(_samp_start[r]) + static_cast<long>(rng.index(static_cast<size_t>(tot)));
+        return _samp_order[t.find(x)];
+    }
+    // Draws a dyad; false if the SBM gave one that cannot hold an edge.
+    // `how` is 0 for an edge, 1 for a uniform dyad and 2 for the SBM.
+    bool sample_dyad(Rng& rng, int& u, int& v, int& how) const {
+        size_t A = _active.size();
+        if (A > 0 && rng.unif() < _samp_pe) {
+            std::tie(u, v) = unpack_key(_active[rng.index(A)]);
+            how = 0;
+            return true;
+        }
+        if (A == 0 || rng.unif() < _samp_pu) {
+            std::tie(u, v) = sample_uniform_dyad(rng);
+            how = 1;
+            return true;
+        }
+        how = 2;
+        const DynSBM& b = _prior.base();
+        long T = _directed ? b.E() : 2 * b.E();
+        long x = static_cast<long>(rng.index(static_cast<size_t>(T)));
+        int r = -1, s = -1;
+        for (int g : b.occupied()) {
+            if (x < b.ep(g)) { r = g; break; }
+            x -= b.ep(g);
+        }
+        if (r < 0) return false;
+        for (const auto& [g, m] : b.m_out()[r]) {
+            if (x < m) { s = g; break; }
+            x -= m;
+        }
+        if (s < 0) return false;
+        u = sample_member(r, false, rng);
+        v = sample_member(s, _directed, rng);
+        if (!valid_dyad(u, v)) return false;
+        if (!_directed && u > v) std::swap(u, v);
+        return true;
+    }
+    // Log probability that sample_dyad() gives (u, v) in the state where its
+    // multiplicity is changed by dm (dm = 0: the current state).
+    double dyad_lprob(int u, int v, long dm) const {
+        const DynSBM& b = _prior.base();
+        long w0 = b.get_w(u, v), w1 = w0 + dm;
+        long A1 = static_cast<long>(_active.size()) + ((w0 == 0 && w1 > 0) ? 1 : 0) -
+                  ((w0 > 0 && w1 == 0) ? 1 : 0);
+        double lu = -std::log(static_cast<double>(_M_dyads));
+        if (A1 == 0) return lu;
+        double E1 = static_cast<double>(b.E() + dm);
+        int r = b.group(u), s = b.group(v);
+        bool dc = b.degree_corrected();
+        double nr = static_cast<double>(b.size(r)), ns = static_cast<double>(b.size(s));
+        double lsbm = -INF;
+        if (_directed) {
+            long m = b.get_m(r, s) + dm;
+            if (m > 0) {
+                lsbm = std::log(static_cast<double>(m)) - std::log(E1);
+                if (dc) {
+                    lsbm += std::log(static_cast<double>(b.kout(u) + dm + 1)) -
+                            std::log(static_cast<double>(b.ep(r) + dm) + nr) +
+                            std::log(static_cast<double>(b.kin(v) + dm + 1)) -
+                            std::log(static_cast<double>(b.em(s) + dm) + ns);
+                } else {
+                    lsbm -= std::log(nr) + std::log(ns);
+                }
+            }
+        } else {
+            bool loop = (u == v);
+            long de = (r == s) ? 2 * dm : dm;   // also the change of the stored m_rs
+            long m2 = b.get_m(r, s) + de;
+            if (m2 > 0) {
+                lsbm = std::log(static_cast<double>(m2)) - std::log(2.0 * E1);
+                if (dc) {
+                    long dk = loop ? 2 * dm : dm;
+                    lsbm += std::log(static_cast<double>(b.kout(u) + dk + 1)) -
+                            std::log(static_cast<double>(b.ep(r) + de) + nr) +
+                            std::log(static_cast<double>(b.kout(v) + dk + 1)) -
+                            std::log(static_cast<double>(b.ep(s) + de) + ns);
+                } else {
+                    lsbm -= std::log(nr) + std::log(ns);
+                }
+                if (!loop) lsbm += LOG2;
+            }
+        }
+        double lp = log_sum_exp(lsbm + std::log1p(-_samp_pu), lu + std::log(_samp_pu));
+        if (_samp_pe <= 0.0) return lp;
+        lp += std::log1p(-_samp_pe);
+        if (w1 > 0) lp = log_sum_exp(std::log(_samp_pe) - std::log(static_cast<double>(A1)), lp);
+        return lp;
+    }
+    // Number of failures before a success of probability 1 / (mean + 1), and
+    // its log probability (graph-tool's proposal of a new multiplicity).
+    static long sample_geometric(double mean, Rng& rng) {
+        double u;
+        do { u = rng.unif(); } while (u <= 0.0);
+        return static_cast<long>(std::floor(std::log(u) / (std::log(mean) - std::log1p(mean))));
+    }
+    static double geometric_lprob(long x, double mean) {
+        return static_cast<double>(x) * std::log(mean) - static_cast<double>(x + 1) * std::log1p(mean);
+    }
+    // graph-tool's edge move (uncertain/uncertain_mcmc.hh): a dyad from
+    // sample_dyad(), and a new multiplicity from a geometric distribution of
+    // mean m + 2, where m is the current one. The multiplicity can change by
+    // more than one, and so pass a value that the measurement forbids.
+    void jump_edge_move(Rng& rng, double beta, double& total_dS, size_t& nmoves) {
+        int u = 0, v = 0, how = 0;
+        bool ok = sample_dyad(rng, u, v, how);
+        ++_prop_attempts[how];
+        if (!ok) return;
+        long m = _prior.base().get_w(u, v);
+        long nm = sample_geometric(static_cast<double>(m + 2), rng);
+        long dm = nm - m;
+        if (dm == 0) return;
+        if (m == 0) ++_add_attempts;
+        double dS = edge_move_dS(u, v, dm);
+        if (std::isnan(dS) || (std::isinf(dS) && dS > 0)) return;
+        bool accept;
+        if (std::isinf(beta)) {
+            accept = dS < 0.0;
+        } else {
+            double a = dyad_lprob(u, v, dm) - dyad_lprob(u, v, 0) +
+                       geometric_lprob(m, static_cast<double>(nm + 2)) -
+                       geometric_lprob(nm, static_cast<double>(m + 2));
+            accept = rng.unif() < std::exp(-beta * dS + a);
+        }
+        if (accept) {
+            total_dS += apply_edge_move(u, v, dm);
+            ++nmoves;
+            ++_prop_accepts[how];
+            if (m == 0) ++_add_accepts;
+        }
+    }
+    // Move B with informed additions. One step in five is graph-tool's move
+    // (jump_edge_move()). Otherwise, with probability 1/2 a dyad from
+    // sample_dyad() gains an edge, and with probability 1/2 a uniformly
+    // random dyad that holds an edge loses one. The probability of the dyad
+    // is taken in the state with one edge fewer on it: the current one for
+    // an addition, and the one after the move for a removal.
+    //
+    // graph-tool makes only the jump move. Alone it proposes a removal 8
+    // times less often than the pair of unit steps, and on sparse planted
+    // networks it put 2.5 to 4 times fewer new edges per sweep, so it is
+    // kept as a minority of the steps.
+    void informed_edge_move(Rng& rng, double beta, double& total_dS, size_t& nmoves) {
+        int u = 0, v = 0;
+        long dm;
+        double log_ratio;
+        int how = -1;
+        if (rng.unif() < 0.2) {
+            jump_edge_move(rng, beta, total_dS, nmoves);
+            return;
+        }
+        if (rng.unif() < 0.5) {
+            bool ok = sample_dyad(rng, u, v, how);
+            ++_prop_attempts[how];
+            if (!ok) return;
+            dm = +1;
+            long w0 = _prior.base().get_w(u, v);
+            if (w0 == 0) ++_add_attempts;
+            size_t A_after = _active.size() + (w0 == 0 ? 1 : 0);
+            log_ratio = -std::log(static_cast<double>(A_after)) - dyad_lprob(u, v, 0);
+        } else {
+            if (_active.empty()) return;
+            size_t A_before = _active.size();
+            std::tie(u, v) = unpack_key(_active[rng.index(A_before)]);
+            dm = -1;
+            log_ratio = dyad_lprob(u, v, -1) + std::log(static_cast<double>(A_before));
+        }
+        double dS = edge_move_dS(u, v, dm);
+        if (std::isnan(dS) || (std::isinf(dS) && dS > 0)) return;
+        bool accept = std::isinf(beta) ? (dS < 0.0)
+                                       : (rng.unif() < std::exp(-beta * dS + log_ratio));
+        if (!accept) return;
+        bool fresh = (dm > 0 && _prior.base().get_w(u, v) == 0);
+        total_dS += apply_edge_move(u, v, dm);
+        ++nmoves;
+        if (how >= 0) ++_prop_accepts[how];
+        if (fresh) ++_add_accepts;
+    }
+    Rcpp::List proposal_counts() const {
+        Rcpp::CharacterVector nm = Rcpp::CharacterVector::create("edge", "uniform", "sbm");
+        Rcpp::NumericVector at(3), ac(3);
+        for (int k = 0; k < 3; ++k) {
+            at[k] = static_cast<double>(_prop_attempts[k]);
+            ac[k] = static_cast<double>(_prop_accepts[k]);
+        }
+        at.names() = nm;
+        ac.names() = Rcpp::clone(nm);
+        // proposals to put an edge on a dyad that holds none (move B, with
+        // either choice of dyad)
+        Rcpp::NumericVector add = Rcpp::NumericVector::create(
+            Rcpp::Named("attempts") = static_cast<double>(_add_attempts),
+            Rcpp::Named("accepts") = static_cast<double>(_add_accepts));
+        return Rcpp::List::create(Rcpp::Named("attempts") = at, Rcpp::Named("accepts") = ac,
+                                  Rcpp::Named("new_edges") = add);
+    }
+
     // Exact detailed-balance edge MCMC sweep:
     // - LATENT_MULTI: visits observed edges (min_w=1) and self-loops (min_w=0 if enabled).
     // - MEASURED/MIXED/UNCERTAIN: mixture of:
@@ -809,6 +1104,8 @@ public:
     //         (reverse picks uniform active edge from A', propose w' -> w' - 1)
     //       - with prob 0.5, pick uniform active edge from A, propose w -> w - 1
     //         (reverse picks uniform dyad from M, propose w' -> w' + 1)
+    //   With set_dyad_proposal(true), the dyad of an addition comes from
+    //   the SBM-informed sampler instead (informed_edge_move()).
     // - LATENT_POISSON: the same mixture, with a fraction p_hb of the steps
     //   replaced by a heat-bath update of a listed or a uniform dyad.
     void edge_mcmc_sweep(Rng& rng, double beta, int n_steps,
@@ -863,6 +1160,11 @@ public:
 
         int steps = std::max(1, n_steps);
         double log_M = std::log(static_cast<double>(_M_dyads));
+        struct SamplerScope {
+            UncertainEngine& e;
+            explicit SamplerScope(UncertainEngine& x) : e(x) { e.sampler_begin(); }
+            ~SamplerScope() { e.sampler_end(); }
+        } sampler_scope(*this);
         for (int st = 0; st < steps; ++st) {
             if (_model == MODEL_LATENT_POISSON && p_hb > 0.0 && rng.unif() < p_hb) {
                 // dyad chosen independently of the state, so the Gibbs draw is exact
@@ -901,6 +1203,9 @@ public:
                     total_dS += apply_edge_move(u, v, dm);
                     ++nmoves;
                 }
+            } else if (_sbm_prop) {
+                ++nattempts;
+                informed_edge_move(rng, beta, total_dS, nmoves);
             } else {
                 // Move B: exact reversible add (uniform dyad) / delete (uniform active edge)
                 ++nattempts;
@@ -908,6 +1213,7 @@ public:
                     // Add move: w0 -> w0 + 1
                     auto [u, v] = sample_uniform_dyad(rng);
                     long w0 = _prior.base().get_w(u, v);
+                    if (w0 == 0) ++_add_attempts;
                     size_t A_after = _active.size() + (w0 == 0 ? 1 : 0);
                     double log_ratio = log_M - std::log(static_cast<double>(A_after));
                     double dS = edge_move_dS(u, v, +1);
@@ -918,6 +1224,7 @@ public:
                     if (accept) {
                         total_dS += apply_edge_move(u, v, +1);
                         ++nmoves;
+                        if (w0 == 0) ++_add_accepts;
                     }
                 } else {
                     // Delete move: pick uniform active edge, w0 -> w0 - 1
@@ -1018,6 +1325,15 @@ private:
 
     std::vector<uint64_t> _active;
     gt_hash_map<uint64_t, size_t> _active_pos;
+
+    // dyad proposals informed by the SBM
+    bool _sbm_prop = false, _samp_on = false;
+    double _samp_pe = 0.25, _samp_pu = 0.25;
+    std::vector<size_t> _samp_pos, _samp_start;
+    std::vector<int> _samp_order;
+    WeightTree _samp_out, _samp_in;
+    size_t _prop_attempts[3] = {0, 0, 0}, _prop_accepts[3] = {0, 0, 0};
+    size_t _add_attempts = 0, _add_accepts = 0;
 
     void active_insert(uint64_t k) {
         if (_active_pos.find(k) != _active_pos.end()) return;
@@ -1365,10 +1681,12 @@ Rcpp::List cpp_uncertain_reconstruct(
     bool collect_partitions, double q_max,
     Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas = R_NilValue,
     double heat_bath = 0.0, double hb_epsilon = 1e-8,
-    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue) {
+    Rcpp::Nullable<Rcpp::NumericVector> edge_prior = R_NilValue,
+    int merge_split = 3, bool sbm_proposals = true, int gibbs_sweeps = 10) {
     UncertainEngine eng = build_uncertain_engine(
         model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2,
         hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, q_max, vtype, edge_prior, meas);
+    eng.set_dyad_proposal(sbm_proposals);
     Rng rng;
     double total_dS = 0.0;
     size_t nattempts = 0, nmoves = 0;
@@ -1381,6 +1699,11 @@ Rcpp::List cpp_uncertain_reconstruct(
             eng.edge_mcmc_sweep(rng, beta, edge_steps, total_dS, nattempts, nmoves, heat_bath, hb_epsilon);
         } else {
             eng.prior().mcmc_sweep(rng, beta, c_prop, d_prop, total_dS, nattempts, nmoves);
+            // merges and splits change the number of groups, which d = 0 fixes
+            if (merge_split > 0 && d_prop > 0.0) {
+                eng.prior().merge_split_mcmc(rng, beta, c_prop, merge_split, gibbs_sweeps,
+                                             total_dS, nattempts, nmoves);
+            }
         }
     };
 
@@ -1476,6 +1799,8 @@ Rcpp::List cpp_uncertain_reconstruct(
         Rcpp::Named("nattempts") = static_cast<double>(nattempts),
         Rcpp::Named("nmoves") = static_cast<double>(nmoves));
     out["mean_weight_sq"] = m_mw2;
+    out["merge_split"] = eng.prior().ms_counts();
+    out["edge_proposals"] = eng.proposal_counts();
     if (collect_partitions) {
         Rcpp::List pl(part_samples.size());
         for (size_t i = 0; i < part_samples.size(); ++i) pl[i] = part_samples[i];

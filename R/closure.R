@@ -141,8 +141,11 @@ closure_description_length <- function(state, breakdown = FALSE) {
 infer_triadic_closure <- function(state, nsamples = 200L, burnin = 100L, thin = 1L,
                                   beta = 1, pedges = 0.5, c = 1, d = 0.01,
                                   sample_loops = TRUE, init_sbm = TRUE,
-                                  collect_partitions = FALSE) {
+                                  collect_partitions = FALSE, merge_split = TRUE) {
   .check_closure_state(state)
+  if (!is.logical(merge_split) || length(merge_split) != 1L || is.na(merge_split)) {
+    stop("merge_split must be TRUE or FALSE", call. = FALSE)
+  }
   nsamples <- as.integer(nsamples)
   burnin <- as.integer(burnin)
   thin <- as.integer(thin)
@@ -158,7 +161,8 @@ infer_triadic_closure <- function(state, nsamples = 200L, burnin = 100L, thin = 
     bs_start, state$degree_corrected, state$dist,
     nsamples, burnin, thin, as.numeric(beta),
     as.numeric(pedges), as.numeric(c), as.numeric(d),
-    isTRUE(sample_loops), isTRUE(collect_partitions), state$q_max
+    isTRUE(sample_loops), isTRUE(collect_partitions), state$q_max,
+    merge_split = if (merge_split) 3L else 0L
   )
 
   lp <- res$layer_probs
@@ -193,7 +197,8 @@ infer_triadic_closure <- function(state, nsamples = 200L, burnin = 100L, thin = 
     closure_entropy = res$closure_entropy,
     dS = res$dS,
     nattempts = res$nattempts,
-    nmoves = res$nmoves
+    nmoves = res$nmoves,
+    merge_split = res$merge_split
   )
   if (isTRUE(collect_partitions)) out$partitions <- res$partitions
   structure(out, class = "rgraphtool_closure_inference")

@@ -712,6 +712,11 @@ public:
     const std::vector<gt_hash_map<int, long>>& m_in() const { return _m_in; }
     const gt_hash_map<uint64_t, long>& edge_weights() const { return _w; }
     int empty_group() const { return _empty.empty() ? -1 : _empty.back(); }
+    bool degree_corrected() const { return _dc; }
+    long kout(int v) const { return _kout[v]; }
+    long kin(int v) const { return _kin[v]; }
+    long ep(int r) const { return _ep[r]; }
+    long em(int r) const { return _em[r]; }
 
     // Bipartite constraint: vertex types in {0, 1}; groups never mix types,
     // the partition prior is a product over types and the edge-count prior
@@ -1706,6 +1711,85 @@ public:
         }
     }
 
+    // -----------------------------------------------------------------------
+    // Merge, split and merge-split moves of the level-0 partition that leave
+    // exp(-beta * S) invariant, after graph-tool's MergeSplit
+    // (loops/merge_split.hh) and the port in bipartite.cpp.
+    //
+    // A split of a group into two is proposed in three steps. A stage places
+    // the vertices from scratch: the first of a random order stays, the
+    // second opens the new group, and the others go to either group with a
+    // probability drawn uniformly (random stage), or one by one with
+    // probability proportional to exp(-dS) (scatter stage). `gibbs_sweeps - 1`
+    // Gibbs sweeps between the two groups follow, the first half at
+    // beta = 1. That gives the launch state, which depends on the set of
+    // vertices only, not on how they were divided before. One more Gibbs
+    // sweep from the launch state gives the proposal, and its probability is
+    // the proposal probability. The reverse probability of a merge is the
+    // probability that this last sweep, from a launch state drawn the same
+    // way, recreates the two merged groups: the sweep is replayed with every
+    // outcome forced.
+    //
+    // The kind of move is drawn whatever the state. A merge takes a group r
+    // uniformly, and its partner as graph-tool does: the group that the
+    // single-vertex proposal (sample_group(), with the same c) gives for a
+    // vertex of r chosen uniformly. A partner with another parent in the
+    // hierarchy or another bipartite type is no move. The halves of a split
+    // keep the parent. A vertex alone in its group stays there during the
+    // sweeps, so both groups stay occupied.
+    //
+    // Differences from graph-tool, none of which changes the distribution
+    // sampled. Group ids are not stable here (an emptied group is freed), so
+    // a division is held as one flag per vertex, and a pair of groups is
+    // unordered: the probability of a split counts both labellings of the
+    // two halves, and that of choosing a pair counts both orders (graph-tool
+    // halves the first and counts one order of the second). The sweeps after
+    // the stage keep the order of the vertices drawn for the stage.
+    //
+    // Not ported: the coalesce stage (graph-tool turns it off for the
+    // reconstruction states) and merges and splits of the upper levels.
+    //
+    // kind: 0 split, 1 merge, 2 merge-split. Returns 1 if accepted.
+    int merge_split_move(Rng& rng, int kind, double beta, double c, int gibbs_sweeps,
+                         double& total_dS) {
+        if (_base.N() <= 1) return 0;
+        if (gibbs_sweeps < 1) gibbs_sweeps = 1;
+        int acc = 0;
+        if (kind == 0) acc = ms_split(rng, beta, c, gibbs_sweeps, total_dS);
+        else if (kind == 1) acc = ms_merge(rng, beta, c, gibbs_sweeps, total_dS);
+        else acc = ms_mergesplit(rng, beta, c, gibbs_sweeps, total_dS);
+        ++_ms_attempts[kind];
+        _ms_accepts[kind] += static_cast<size_t>(acc);
+        return acc;
+    }
+
+    // n_moves proposals, each of a kind drawn uniformly. The number must not
+    // depend on the state, or the sampler is biased.
+    void merge_split_mcmc(Rng& rng, double beta, double c, int n_moves, int gibbs_sweeps,
+                          double& total_dS, size_t& nattempts, size_t& nmoves) {
+        for (int i = 0; i < n_moves; ++i) {
+            ++nattempts;
+            int kind = static_cast<int>(rng.index(3));
+            nmoves += static_cast<size_t>(
+                merge_split_move(rng, kind, beta, c, gibbs_sweeps, total_dS));
+        }
+    }
+
+    size_t ms_attempts(int kind) const { return _ms_attempts[kind]; }
+    size_t ms_accepts(int kind) const { return _ms_accepts[kind]; }
+    // Proposals and acceptances of splits, merges and merge-splits so far.
+    Rcpp::List ms_counts() const {
+        Rcpp::CharacterVector nm = Rcpp::CharacterVector::create("split", "merge", "merge_split");
+        Rcpp::NumericVector at(3), ac(3);
+        for (int k = 0; k < 3; ++k) {
+            at[k] = static_cast<double>(_ms_attempts[k]);
+            ac[k] = static_cast<double>(_ms_accepts[k]);
+        }
+        at.names() = nm;
+        ac.names() = Rcpp::clone(nm);
+        return Rcpp::List::create(Rcpp::Named("attempts") = at, Rcpp::Named("accepts") = ac);
+    }
+
     Rcpp::List export_bs() const {
         Rcpp::List out(levels());
         std::vector<int> lower;
@@ -1739,6 +1823,258 @@ private:
     DynSBM _base;
     std::vector<DynUpperLevel> _up;
     std::vector<ChangeSet> _cs;
+
+    double _ms_dS = 0.0;   // description length change since the move started
+    size_t _ms_attempts[3] = {0, 0, 0}, _ms_accepts[3] = {0, 0, 0};
+    std::vector<char> _ms_mark;
+
+    // An empty group with the parent of group `like`.
+    int ms_open(int like) {
+        int s = _base.empty_group();
+        inherit(0, s, like);
+        return s;
+    }
+    void ms_apply(int v, int s) {
+        if (_base.group(v) == s) return;
+        _ms_dS += vertex_move(v, s);
+    }
+    void ms_all_to(const std::vector<int>& vs, int r1) {
+        for (int v : vs) ms_apply(v, r1);
+    }
+    // Puts the vertices with `second` set in one new group and the others in
+    // r1. Both sides must be non-empty. Returns the new group.
+    int ms_set(const std::vector<int>& vs, const std::vector<char>& second, int r1) {
+        ms_all_to(vs, r1);
+        int r2 = -1;
+        for (size_t i = 0; i < vs.size(); ++i) {
+            if (!second[i]) continue;
+            if (r2 < 0) r2 = ms_open(r1);
+            ms_apply(vs[i], r2);
+        }
+        return r2;
+    }
+    // One Gibbs step of v between r1 and r2. With target < 0 the group is
+    // sampled; otherwise v is put in group `target`. Returns the log
+    // probability of the outcome (0 at beta = inf, where the better group is
+    // taken).
+    double ms_gibbs(int v, int r1, int r2, double beta, int target, Rng& rng) {
+        int cur = _base.group(v);
+        int other = (cur == r1) ? r2 : r1;
+        if (_base.size(cur) == 1) return (target == other) ? -INF : 0.0;
+        double dS = vertex_move_dS(v, other);
+        if (std::isinf(beta)) {
+            if (target < 0 ? (dS < 0.0) : (target == other)) {
+                _ms_dS += dS;
+                vertex_move(v, other);
+            }
+            return 0.0;
+        }
+        double x = -beta * dS;   // log odds of the other group
+        double lp_other = (x > 0) ? -std::log1p(std::exp(-x)) : x - std::log1p(std::exp(x));
+        double lp_cur = (x > 0) ? -x - std::log1p(std::exp(-x)) : -std::log1p(std::exp(x));
+        bool go = (target < 0) ? (rng.unif() < std::exp(lp_other)) : (target == other);
+        if (go) {
+            if (!std::isfinite(dS)) return -INF;
+            _ms_dS += dS;
+            vertex_move(v, other);
+            return lp_other;
+        }
+        return lp_cur;
+    }
+    // Launch state for a division of vs, all of which are in r1 (at least two
+    // vertices). Shuffles vs, which fixes the order of the sweeps. Returns
+    // the second group and sets `launch` to the division.
+    int ms_launch(std::vector<int>& vs, int r1, double beta, int gibbs_sweeps,
+                  std::vector<char>& launch, Rng& rng) {
+        rng.shuffle(vs);
+        size_t n = vs.size();
+        // the first vertex stays in r1 and the second opens the other group
+        int r2 = ms_open(r1);
+        ms_apply(vs[1], r2);
+        if (n > 2) {
+            if (rng.unif() < 0.5) {
+                // random stage
+                double p0 = rng.unif();
+                for (size_t i = 2; i < n; ++i)
+                    if (rng.unif() < p0) ms_apply(vs[i], r2);
+            } else {
+                // scatter stage: from a group of their own, the other
+                // vertices go to r1 or r2 one by one
+                int t = ms_open(r1);
+                for (size_t i = 2; i < n; ++i) ms_apply(vs[i], t);
+                for (size_t i = 2; i < n; ++i) {
+                    double d1 = vertex_move_dS(vs[i], r1);
+                    double d2 = vertex_move_dS(vs[i], r2);
+                    double x = -(d2 - d1);
+                    double p2 = (x > 0) ? 1.0 / (1.0 + std::exp(-x))
+                                        : std::exp(x) / (1.0 + std::exp(x));
+                    ms_apply(vs[i], rng.unif() < p2 ? r2 : r1);
+                }
+            }
+            for (int sw = 0; sw < gibbs_sweeps - 1; ++sw) {
+                double bsw = (sw < gibbs_sweeps / 2) ? 1.0 : beta;
+                double before = _ms_dS;
+                for (int v : vs) ms_gibbs(v, r1, r2, bsw, -1, rng);
+                if (std::isinf(beta) && std::abs(_ms_dS - before) < 1e-6) break;
+            }
+        }
+        launch.resize(n);
+        for (size_t i = 0; i < n; ++i) launch[i] = (_base.group(vs[i]) == r2);
+        return r2;
+    }
+    // The last sweep, sampled: sets `prop` and returns its log probability.
+    double ms_scan_sample(const std::vector<int>& vs, int r1, int r2, double beta,
+                          std::vector<char>& prop, Rng& rng) {
+        double lp = 0.0;
+        for (int v : vs) lp += ms_gibbs(v, r1, r2, beta, -1, rng);
+        prop.resize(vs.size());
+        for (size_t i = 0; i < vs.size(); ++i) prop[i] = (_base.group(vs[i]) == r2);
+        return lp;
+    }
+    // Log probability that the last sweep, from the launch state, gives the
+    // division `target` (or its swap, with flip). Leaves the state anywhere.
+    double ms_scan_prob(const std::vector<int>& vs, const std::vector<char>& launch,
+                        const std::vector<char>& target, bool flip, int r1,
+                        double beta, Rng& rng) {
+        int r2 = ms_set(vs, launch, r1);
+        double lp = 0.0;
+        for (size_t i = 0; i < vs.size(); ++i) {
+            bool sec = flip ? !target[i] : target[i];
+            lp += ms_gibbs(vs[i], r1, r2, beta, sec ? r2 : r1, rng);
+            if (lp == -INF) break;
+        }
+        return lp;
+    }
+    static bool ms_accept(double log_a, Rng& rng) {
+        if (std::isnan(log_a)) return false;
+        return log_a >= 0.0 || std::log(rng.unif()) < log_a;
+    }
+    // Two level-0 groups may merge: same parent and same bipartite type.
+    bool ms_mergeable(int r, int s) const {
+        return r != s && same_parent(0, r, s) && same_type0(r, s);
+    }
+    // The partner of r in a merge, or -1 if the group drawn cannot merge
+    // with r.
+    int ms_partner(int r, double c, Rng& rng) const {
+        const std::vector<int>& mem = _base.members(r);
+        int v = mem[rng.index(mem.size())];
+        int s = _base.sample_group(v, c, rng);
+        return ms_mergeable(r, s) ? s : -1;
+    }
+    // Log probability that ms_partner(r) gives s.
+    double ms_partner_lprob(int r, int s, double c) const {
+        const std::vector<int>& mem = _base.members(r);
+        double p = 0.0;
+        for (int v : mem) p += _base.move_prob(v, s, c);
+        return std::log(p) - std::log(static_cast<double>(mem.size()));
+    }
+    // Log probability that a merge or a merge-split takes the pair (r, s),
+    // after its group was drawn among the B occupied ones: either of the two
+    // first.
+    double ms_pair_lprob(int r, int s, double c) const {
+        return log_sum_exp(ms_partner_lprob(r, s, c), ms_partner_lprob(s, r, c));
+    }
+    // The members of r1 followed by those of r2; marks those of r2.
+    std::vector<int> ms_pair_members(int r1, int r2) {
+        std::vector<int> vs = _base.members(r1);
+        const std::vector<int>& m2 = _base.members(r2);
+        _ms_mark.assign(static_cast<size_t>(_base.N()), 0);
+        for (int v : m2) _ms_mark[v] = 1;
+        vs.insert(vs.end(), m2.begin(), m2.end());
+        return vs;
+    }
+    void ms_orig(const std::vector<int>& vs, std::vector<char>& orig) const {
+        orig.resize(vs.size());
+        for (size_t i = 0; i < vs.size(); ++i) orig[i] = _ms_mark[vs[i]];
+    }
+
+    int ms_split(Rng& rng, double beta, double c, int gibbs_sweeps, double& total_dS) {
+        double B = static_cast<double>(_base.B());
+        int r1 = _base.random_occupied(rng);
+        if (_base.size(r1) < 2) return 0;
+        std::vector<int> vs = _base.members(r1);
+        _ms_dS = 0.0;
+        std::vector<char> launch, prop;
+        int r2 = ms_launch(vs, r1, beta, gibbs_sweeps, launch, rng);
+        double lp_z = ms_scan_sample(vs, r1, r2, beta, prop, rng);
+        double dS = _ms_dS;
+        bool accept;
+        if (std::isinf(beta)) {
+            accept = dS < -1e-12;
+        } else {
+            // the reverse merge draws one of the halves among B + 1 groups
+            // and the other as its partner
+            double lp_rev = -std::log(B + 1.0) + ms_pair_lprob(r1, r2, c);
+            double lp_zbar = ms_scan_prob(vs, launch, prop, true, r1, beta, rng);
+            double lp_fwd = -std::log(B) + log_sum_exp(lp_z, lp_zbar);
+            accept = ms_accept(-beta * dS + lp_rev - lp_fwd, rng);
+            if (accept) ms_set(vs, prop, r1);
+        }
+        if (accept) { total_dS += dS; return 1; }
+        ms_all_to(vs, r1);
+        return 0;
+    }
+
+    int ms_merge(Rng& rng, double beta, double c, int gibbs_sweeps, double& total_dS) {
+        double B = static_cast<double>(_base.B());
+        if (_base.B() < 2) return 0;
+        int r1 = _base.random_occupied(rng);
+        int r2 = ms_partner(r1, c, rng);
+        if (r2 < 0) return 0;
+        double lp_fwd = std::isinf(beta) ? 0.0 : -std::log(B) + ms_pair_lprob(r1, r2, c);
+        std::vector<int> vs = ms_pair_members(r1, r2);
+        std::vector<char> launch, orig;
+        ms_orig(vs, orig);
+        _ms_dS = 0.0;
+        ms_all_to(vs, r1);
+        double dS = _ms_dS;
+        bool accept;
+        if (std::isinf(beta)) {
+            accept = dS < -1e-12;
+        } else {
+            ms_launch(vs, r1, beta, gibbs_sweeps, launch, rng);
+            ms_orig(vs, orig);
+            double lp_z = ms_scan_prob(vs, launch, orig, false, r1, beta, rng);
+            double lp_zbar = ms_scan_prob(vs, launch, orig, true, r1, beta, rng);
+            double lp_rev = -std::log(B - 1.0) + log_sum_exp(lp_z, lp_zbar);
+            accept = ms_accept(-beta * dS + lp_rev - lp_fwd, rng);
+            if (accept) ms_all_to(vs, r1);
+        }
+        if (accept) { total_dS += dS; return 1; }
+        ms_set(vs, orig, r1);
+        return 0;
+    }
+
+    int ms_mergesplit(Rng& rng, double beta, double c, int gibbs_sweeps, double& total_dS) {
+        if (_base.B() < 2) return 0;
+        int r1 = _base.random_occupied(rng);
+        int r2 = ms_partner(r1, c, rng);
+        if (r2 < 0) return 0;
+        double lpair_fwd = std::isinf(beta) ? 0.0 : ms_pair_lprob(r1, r2, c);
+        std::vector<int> vs = ms_pair_members(r1, r2);
+        std::vector<char> launch, prop, orig;
+        _ms_dS = 0.0;
+        ms_all_to(vs, r1);
+        int r2n = ms_launch(vs, r1, beta, gibbs_sweeps, launch, rng);
+        ms_orig(vs, orig);
+        double lp_prop = ms_scan_sample(vs, r1, r2n, beta, prop, rng);
+        double dS = _ms_dS;
+        bool accept;
+        if (std::isinf(beta)) {
+            accept = dS < -1e-12;
+            if (!accept) ms_set(vs, orig, r1);
+        } else {
+            // the new pair is drawn in the new state by the reverse move
+            double lpair_rev = ms_pair_lprob(r1, r2n, c);
+            lp_prop = log_sum_exp(lp_prop, ms_scan_prob(vs, launch, prop, true, r1, beta, rng));
+            double lp_orig = log_sum_exp(ms_scan_prob(vs, launch, orig, false, r1, beta, rng),
+                                         ms_scan_prob(vs, launch, orig, true, r1, beta, rng));
+            accept = ms_accept(-beta * dS + (lp_orig + lpair_rev) - (lp_prop + lpair_fwd), rng);
+            ms_set(vs, accept ? prop : orig, r1);
+        }
+        if (accept) total_dS += dS;
+        return accept ? 1 : 0;
+    }
 
     double change_level0(int v, int s, bool apply) {
         int r = _base.group(v);

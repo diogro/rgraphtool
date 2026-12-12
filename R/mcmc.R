@@ -109,15 +109,19 @@ build_mcmc_opts <- function(nested, beta = 1, niter = 1L, c = NULL, d = 0.01,
 
 # The merge-split settings are read by the unweighted flat and nested
 # samplers only (the bipartite one reads gibbs_sweeps). Say so when a value
-# was changed for a sampler that will not use it.
-warn_ignored_mcmc_opts <- function(mcmc_opts, bipartite, other) {
+# was changed for a sampler that will not use it. The nested weighted,
+# layered and ranked samplers read multiflip and the per-level c, but visit
+# the levels from the bottom up, so ls_shuffle does nothing there.
+warn_ignored_mcmc_opts <- function(mcmc_opts, bipartite, other,
+                                   nested_other = FALSE) {
   if (!bipartite && !other) return(invisible())
   changed <- c(
     psingle = !identical(mcmc_opts$psingle, -1),
     psplit = !identical(mcmc_opts$psplit, 1),
     pmerge = !identical(mcmc_opts$pmerge, 1),
     pmergesplit = !identical(mcmc_opts$pmergesplit, 1),
-    gibbs_sweeps = !bipartite && !identical(mcmc_opts$gibbs_sweeps, 10)
+    gibbs_sweeps = !bipartite && !identical(mcmc_opts$gibbs_sweeps, 10),
+    ls_shuffle = nested_other && !isTRUE(mcmc_opts$ls_shuffle)
   )
   if (any(changed)) {
     warning(sprintf(
@@ -139,7 +143,9 @@ run_native_mcmc <- function(state, mcmc_opts, eq_opts) {
   pointer <- graph_pointer(state$graph)
   dist <- identical(state$degree_prior, "distributed")
   warn_ignored_mcmc_opts(mcmc_opts, bipartite = bipartite,
-                         other = weighted || layered || pp || ranked)
+                         other = weighted || layered || pp || ranked,
+                         nested_other = nested && !pp && !bipartite &&
+                           (weighted || layered || ranked))
   if (bipartite) {
     res <- cpp_bipartite_mcmc(pointer, state$type, state$blocks,
                               state$degree_corrected, dist,
@@ -273,6 +279,7 @@ run_native_mcmc <- function(state, mcmc_opts, eq_opts) {
     nmoves = res$nmoves,
     niter = res$niter
   )
+  if (!is.null(res$multiflip_accepted)) out$multiflip_accepted <- res$multiflip_accepted
   if (!is.null(res$history)) out$history <- res$history
   if (!is.null(res$samples)) out$samples <- res$samples
   if (!is.null(res$sample_entropies)) out$sample_entropies <- res$sample_entropies

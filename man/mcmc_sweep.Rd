@@ -106,6 +106,16 @@ to groups sharing the same parent, while moves at level \eqn{l + 1} reassign
 groups across parents. This maintains ergodicity and exact detailed balance over
 unlabelled hierarchies.
 
+The nested weighted, layered and ranked samplers follow the same scheme at
+every level. With \code{multiflip = TRUE} each sweep of a level adds three
+merge, split or merge-split attempts, with a fixed ten Gibbs sweeps per split;
+for a level-0 group of the ranked model the rank of a new group is part of the
+proposal. They read
+\code{c} per level, sweep the levels from the bottom up whatever
+\code{ls_shuffle} says, and return the accepted merges and splits as
+\code{multiflip_accepted}. A move at level \eqn{l} costs the degree of the
+moved nodes plus the size of the block graphs above \eqn{l}.
+
 Unlike Python's mutating methods, these R functions treat states as immutable and
 return the updated state in the \code{$state} element of the result. All random
 draws use R's RNG, so \code{set.seed()} reproduces trajectories. As with any
@@ -116,7 +126,8 @@ heuristic and does not guarantee global mixing across well-separated modes.
 \code{mcmc_sweep()}, \code{mcmc_equilibrate()}, and \code{mcmc_anneal()} return
 a list with the updated \code{state}, final \code{entropy}, cumulative \code{dS},
 \code{nattempts}, \code{nmoves}, \code{niter}, and optionally \code{history} and
-\code{samples}. \code{sample_posterior()} returns a list with final \code{state},
+\code{samples} (and \code{multiflip_accepted} for the nested weighted, layered
+and ranked samplers). \code{sample_posterior()} returns a list with final \code{state},
 \code{samples} (list of 1-based partitions or nested hierarchies), \code{nested},
 \code{equilibration}, and \code{sampling}.
 }

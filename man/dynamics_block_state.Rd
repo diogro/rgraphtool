@@ -104,7 +104,7 @@ reconstruct_dynamics(state, niter = 25L, nsamples = 0L, burnin = 50L,
   thin = 2L, beta = Inf, k_cand = 20L, w_step = 0.25, t_step = 0.25,
   tol = 1e-4, threshold = 0.5, sbm = NULL, xdist = NULL, tdist = NULL,
   xl1 = NULL, tl1 = NULL, normal = NULL, mu = NULL, sigma = NULL,
-  refresh_every = 3L, merge_split = TRUE)
+  refresh_every = 3L, merge_split = TRUE, pold = 0.5)
 
 reconstruct_l1_path(state, xl1_values = c(0.25, 0.5, 1, 2, 5, 10),
   tl1 = 0.1, sbm = FALSE, niter = 20L, truth = NULL, k_cand = 20L,
@@ -184,6 +184,17 @@ dynamics_transmission_probs(state)
   \item{tol}{Stopping tolerance in nats for greedy MAP optimization.}
   \item{refresh_every}{Active-set candidate refresh period (in greedy MAP iterations) using residual correlations, 2-hop neighbors, and SBM block proposals; set \code{0L} to keep initial candidates fixed.}
   \item{merge_split}{If \code{TRUE} and \code{sbm = TRUE}, perform multilevel merge-split sweeps inside \code{DynBlockPrior} during greedy MAP optimization.}
+  \item{pold}{Probability, between 0 and 1, that a finite-temperature
+  proposal for a weight or a node parameter takes one of the values already
+  in use, drawn uniformly, instead of a random-walk step (for an added edge,
+  instead of a uniform draw from the weight window). It applies only to
+  values under the histogram prior (\code{xdist}, \code{tdist}), where
+  values that are shared cost less; the proposal probability enters the
+  acceptance, so every \code{pold} below 1 samples the same posterior (at
+  1 a new value only appears through the sweeps that move all the edges or
+  nodes of a value together, or as the weight of the first edge). It
+  corresponds to \code{pold / (pold + pnew)} in graph-tool, whose default
+  is also one half.}
   \item{threshold}{Marginal edge-probability threshold for the returned
   \code{graph}.}
   \item{xl1_values}{Grid of L1 regularization strengths \eqn{\lambda} swept

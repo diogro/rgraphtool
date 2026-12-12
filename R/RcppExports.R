@@ -97,8 +97,8 @@ cpp_closure_check_moves <- function(N, L, obs_edges, gen_init, w0_init, loops_in
     .Call(`_rgraphtool_cpp_closure_check_moves`, N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, nmoves, q_max)
 }
 
-cpp_closure_infer <- function(N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, c_prop, d_prop, sample_loops, collect_partitions, q_max) {
-    .Call(`_rgraphtool_cpp_closure_infer`, N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, c_prop, d_prop, sample_loops, collect_partitions, q_max)
+cpp_closure_infer <- function(N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, c_prop, d_prop, sample_loops, collect_partitions, q_max, merge_split = 3L, gibbs_sweeps = 10L) {
+    .Call(`_rgraphtool_cpp_closure_infer`, N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, c_prop, d_prop, sample_loops, collect_partitions, q_max, merge_split, gibbs_sweeps)
 }
 
 cpp_dynamics_entropy <- function(model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, q_max) {
@@ -109,8 +109,8 @@ cpp_dynamics_check_moves <- function(model, N, directed, self_loops, s_list, f_m
     .Call(`_rgraphtool_cpp_dynamics_check_moves`, model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, nmoves, q_max)
 }
 
-cpp_dynamics_reconstruct <- function(model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, niter, nsamples, burnin, thin, beta, k_cand, w_step, t_step, tol, q_max, refresh_every = 3L, merge_split = TRUE) {
-    .Call(`_rgraphtool_cpp_dynamics_reconstruct`, model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, niter, nsamples, burnin, thin, beta, k_cand, w_step, t_step, tol, q_max, refresh_every, merge_split)
+cpp_dynamics_reconstruct <- function(model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, niter, nsamples, burnin, thin, beta, k_cand, w_step, t_step, tol, q_max, refresh_every = 3L, merge_split = TRUE, pold = 0.5) {
+    .Call(`_rgraphtool_cpp_dynamics_reconstruct`, model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, niter, nsamples, burnin, thin, beta, k_cand, w_step, t_step, tol, q_max, refresh_every, merge_split, pold)
 }
 
 cpp_sim_ising <- function(pointer, weights, theta, n_samples, burnin, thin, async_eq, has_zero, init_state) {
@@ -281,12 +281,12 @@ cpp_nested_overlap_minimize <- function(pointer, init_vblocks, degree_corrected,
     .Call(`_rgraphtool_cpp_nested_overlap_minimize`, pointer, init_vblocks, degree_corrected, distributed, gen_overlap, B_min, B_max, refine, epsilon, q_max)
 }
 
-cpp_overlap_mcmc <- function(pointer, half_edges, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, q_max) {
-    .Call(`_rgraphtool_cpp_overlap_mcmc`, pointer, half_edges, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, q_max)
+cpp_overlap_mcmc <- function(pointer, half_edges, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, multiflip, gibbs_sweeps, q_max) {
+    .Call(`_rgraphtool_cpp_overlap_mcmc`, pointer, half_edges, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, multiflip, gibbs_sweeps, q_max)
 }
 
-cpp_nested_overlap_mcmc <- function(pointer, half_edges, upper_bs, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, q_max) {
-    .Call(`_rgraphtool_cpp_nested_overlap_mcmc`, pointer, half_edges, upper_bs, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, q_max)
+cpp_nested_overlap_mcmc <- function(pointer, half_edges, upper_bs, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, multiflip, gibbs_sweeps, q_max) {
+    .Call(`_rgraphtool_cpp_nested_overlap_mcmc`, pointer, half_edges, upper_bs, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, multiflip, gibbs_sweeps, q_max)
 }
 
 cpp_nested_overlap_check_moves <- function(pointer, half_edges, upper_bs, degree_corrected, distributed, gen_overlap, nmoves, q_max) {
@@ -481,8 +481,8 @@ cpp_group_sum <- function(x, g, n_groups) {
     .Call(`_rgraphtool_cpp_group_sum`, x, g, n_groups)
 }
 
-cpp_uncertain_reconstruct <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas = NULL, heat_bath = 0.0, hb_epsilon = 1e-8, edge_prior = NULL) {
-    .Call(`_rgraphtool_cpp_uncertain_reconstruct`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas, heat_bath, hb_epsilon, edge_prior)
+cpp_uncertain_reconstruct <- function(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas = NULL, heat_bath = 0.0, hb_epsilon = 1e-8, edge_prior = NULL, merge_split = 3L, sbm_proposals = TRUE, gibbs_sweeps = 10L) {
+    .Call(`_rgraphtool_cpp_uncertain_reconstruct`, model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas, heat_bath, hb_epsilon, edge_prior, merge_split, sbm_proposals, gibbs_sweeps)
 }
 
 cpp_latent_multigraph_em <- function(pointer, epsilon, max_niter, vtype) {

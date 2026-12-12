@@ -132,6 +132,93 @@
   enumeration, now 0.015). Such vertices are now always counted with the
   others of degree 0, so the description length of these states differs
   from 0.9.0.
+* The nested ranked, layered and weighted samplers now propose merges,
+  splits and merge-splits of groups at every level, as graph-tool's nested
+  states do: only groups with the same parent merge, and the two halves of a
+  split keep the parent. Each level gets three attempts per sweep.
+  `multiflip = FALSE` gives single-node moves only. Against exact
+  enumeration of 2- and 3-level hierarchies (154 to 1,915 states, 60,000
+  samples) the total variation distance is 0.002 to 0.029, the same as with
+  single-node moves alone. From a one-group start on a 200-vertex graph with
+  four planted groups the samplers recover the groups in 10 to 45 sweeps.
+  With single-node moves they stayed at one group for 1,000 sweeps.
+* These samplers no longer rebuild the hierarchy for every proposal. A move
+  at level l costs the degree of the moved nodes plus the size of the block
+  graphs above l. On a 2,000-vertex graph, 20 sweeps of single-node moves
+  take 0.14 s (ranked), 0.17 s (layered) and 0.10 s (weighted), against
+  0.65 s, 1.94 s and 0.84 s before. With `d = 0.3` the times are 0.29 s,
+  0.36 s and 0.18 s against 5.0 s, 48 s and 20 s.
+* The nested weighted sampler now uses `c * 2^l` at level l, like the other
+  nested samplers and graph-tool, and all three accept a per-level vector
+  for `c`. They sweep the levels from the bottom up and warn if
+  `ls_shuffle = FALSE`. Results carry `multiflip_accepted`, the accepted
+  splits, merges and merge-splits.
+* A nested layered state whose level-0 labels were not in order of first
+  appearance was read with its level-1 partition assigned to the wrong
+  groups, so a hierarchy returned by `mcmc_sweep()` could change when passed
+  back in. Labels now keep their order.
+* `overlap_mcmc_sweep()` now also splits a group, merges two groups, or
+  merges two and splits them again, after graph-tool's merge-split
+  algorithm, for flat and nested overlap states (`multiflip = TRUE`, the
+  default, and `gibbs_sweeps`). Each sweep makes three such attempts per
+  level, counted in `multiflip_attempts` and `multiflip_accepted`. On graphs
+  of two or three edges the total variation distance from the enumerated
+  posterior is 0.002 to 0.02 at 40,000 samples, as with single half-edge
+  moves. On a graph of 36 vertices in three planted groups, each cut in two
+  at the start, sweeps at `beta = Inf` reach the planted partition in 2 to
+  10 sweeps in 10 of 10 runs (description length 353.4 to 311.8). Single
+  moves do not in 100 sweeps. A sweep takes about 2 ms where it took 0.5 ms
+  (130 edges). Chains with a fixed seed differ from those of 0.9.0.
+* A group for a half-edge is now proposed as in graph-tool: through a
+  half-edge drawn among those of its vertex and their opposite ends, where
+  only the opposite end of the half-edge itself was used.
+* `reconstruct_network()` and `infer_triadic_closure()` end each partition
+  sweep with three proposals to merge two groups, split one, or merge two
+  and split them again (`merge_split = TRUE`), as graph-tool's
+  `multiflip_mcmc_sweep()` does: the split is built by Gibbs sweeps between
+  the two groups and the merge partner is drawn through the edges. They
+  sample the same posterior as the single-vertex moves (total variation
+  0.003 to 0.014 from the enumerated partition posterior at 60,000 samples,
+  as without them). On a measured network of 200 vertices with four planted
+  groups, a chain started from one group reaches an adjusted Rand index of
+  0.95 in 20 to 60 sweeps. With single-vertex moves it was still in one
+  group after 3,000.
+* The edge sweeps of `reconstruct_network()` choose the dyad that gains an
+  edge as graph-tool's edge sampler does (`sbm_proposals = TRUE`): a dyad
+  that holds an edge, a uniformly random dyad, or a dyad drawn from the
+  current block model. One step in five draws the new multiplicity from a
+  geometric distribution, so it can change by more than one. On a planted
+  network of 600 vertices in 20 groups with 30% of the edges unobserved,
+  14.8% of the proposed new edges were accepted (6.1% with uniform dyads)
+  and 588 of the 735 hidden edges were visited in 600 sweeps (466 before).
+  The posterior is the same (total variation 0.011 to 0.035 from the
+  enumerated joint posterior, 0.014 to 0.036 before).
+* A latent Poisson state with a forbidden multiplicity between two allowed
+  ones (a `"table"` measurement with `-Inf` at one edge and a finite value
+  at two) was not sampled correctly with `heat_bath = 0`: steps of one edge
+  could not pass the forbidden value (total variation 0.043). The geometric
+  steps pass it (0.004).
+* `reconstruct_dynamics()` with `nsamples > 0` has the moves of graph-tool's
+  sampler that it lacked. Under the histogram priors (`xdist`, `tdist`) a
+  proposal for a weight or a node parameter takes, with probability `pold`
+  (new argument, default 0.5), one of the values already in use. All the
+  edges (nodes) of one value move together (graph-tool's `xvals_sweep`,
+  `tvals_sweep`). An edge can move to another dyad, or two edges exchange
+  ends or weights, without being deleted first (`swap_mcmc_sweep`). New
+  values are still random-walk steps on the grid, not draws from
+  graph-tool's bisection sampler. Before, two edges came to share a weight
+  only by chance, one grid cell in `2 * w_step / xdelta`. On 30 vertices
+  with 60 edges of equal weight, chains started from the greedy fit (45
+  distinct weights) and from the truth (1) stayed at 42 and 2 distinct
+  weights over 2,000 sweeps. With `pold = 0.5` both move over the same
+  range (9 to 60). A sweep takes about twice as long. On coarse grids the
+  sampler matches enumeration at `pold` 0, 0.5 and 0.9, with the SBM, and
+  for the exchange moves in undirected and directed graphs (total variation
+  0.005 to 0.05 over 729 to 4,096 states at 40,000 samples, the level of
+  independent draws). With `sbm = FALSE` and `xdist = TRUE` at the default
+  `xdelta` the sampler now reaches networks with many more edges of a
+  shared small weight and a lower description length, which the earlier
+  sampler did not find.
 
 # rgraphtool 0.9.0
 

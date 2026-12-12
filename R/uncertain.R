@@ -909,8 +909,15 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
                                 beta = 1, pedges = 0.5, ph = 0.1, hstep = 1,
                                 c = 1, d = 0.01, init_sbm = TRUE,
                                 collect_partitions = FALSE, threshold = 0.5,
-                                heat_bath = 0.5, epsilon = 1e-8) {
+                                heat_bath = 0.5, epsilon = 1e-8,
+                                merge_split = TRUE, sbm_proposals = TRUE) {
   .check_uncertain_state(state)
+  if (!is.logical(merge_split) || length(merge_split) != 1L || is.na(merge_split)) {
+    stop("merge_split must be TRUE or FALSE", call. = FALSE)
+  }
+  if (!is.logical(sbm_proposals) || length(sbm_proposals) != 1L || is.na(sbm_proposals)) {
+    stop("sbm_proposals must be TRUE or FALSE", call. = FALSE)
+  }
   heat_bath <- as.numeric(heat_bath)
   if (length(heat_bath) != 1L || is.na(heat_bath) || heat_bath < 0 || heat_bath > 1) {
     stop("heat_bath must be a probability", call. = FALSE)
@@ -937,7 +944,8 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     as.numeric(pedges), as.numeric(ph), as.numeric(hstep),
     as.numeric(c), as.numeric(d), isTRUE(collect_partitions), state$q_max,
     .uncertain_vtype(state), .uncertain_meas(state), heat_bath, epsilon,
-    edge_prior = .edge_count_vec(state$edge_count_prior)
+    edge_prior = .edge_count_vec(state$edge_count_prior),
+    merge_split = if (merge_split) 3L else 0L, sbm_proposals = sbm_proposals
   )
 
   edge_df <- data.frame(
@@ -990,7 +998,9 @@ reconstruct_network <- function(state, nsamples = 200L, burnin = 100L, thin = 1L
     entropy = res$entropy,
     dS = res$dS,
     nattempts = res$nattempts,
-    nmoves = res$nmoves
+    nmoves = res$nmoves,
+    merge_split = res$merge_split,
+    edge_proposals = res$edge_proposals
   )
   if (isTRUE(collect_partitions)) out$partitions <- res$partitions
   structure(out, class = "rgraphtool_reconstruction")

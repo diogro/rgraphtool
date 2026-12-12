@@ -16,7 +16,7 @@ closure_description_length(state, breakdown = FALSE)
 infer_triadic_closure(state, nsamples = 200L, burnin = 100L, thin = 1L,
   beta = 1, pedges = 0.5, c = 1, d = 0.01,
   sample_loops = TRUE, init_sbm = TRUE,
-  collect_partitions = FALSE)
+  collect_partitions = FALSE, merge_split = TRUE)
 }
 \arguments{
   \item{graph}{An undirected simple graph created by \code{\link{graph_create}}
@@ -55,6 +55,12 @@ infer_triadic_closure(state, nsamples = 200L, burnin = 100L, thin = 1L,
   partition, initialize the substrate SBM partition before MCMC.}
   \item{collect_partitions}{If \code{TRUE}, return sampled substrate SBM
   partitions in \code{partitions}.}
+  \item{merge_split}{If \code{TRUE}, each partition sweep ends with three
+  proposals to merge two groups, split one, or merge two and split them
+  again, as in graph-tool's \code{multiflip_mcmc_sweep()}. They sample the
+  same posterior as the single-vertex moves. They are not made when
+  \code{d = 0}. Counts of proposals and acceptances are returned in
+  \code{merge_split}.}
 }
 \description{
 Native C++ implementation of Peixoto's (2022) joint stochastic block model with

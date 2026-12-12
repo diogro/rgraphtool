@@ -30,7 +30,8 @@ minimize_nested_overlap_blockmodel_dl(graph, degree_corrected = TRUE,
   degree_prior = c("distributed", "uniform"), gen_overlap = TRUE,
   B_min = 1L, B_max = Inf, refine = TRUE, epsilon = 1e-3)
 overlap_mcmc_sweep(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
-  thin = 1L, collect = FALSE, B_min = 1L, B_max = Inf)
+  thin = 1L, collect = FALSE, B_min = 1L, B_max = Inf, multiflip = TRUE,
+  gibbs_sweeps = 10L)
 }
 \arguments{
   \item{graph}{A graph created by \code{\link{graph_create}}.}
@@ -55,7 +56,16 @@ overlap_mcmc_sweep(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
   \item{beta}{Inverse temperature for Metropolis-Hastings sweeps (\code{1} for
   exact Bayesian posterior sampling; \code{Inf} for greedy moves).}
   \item{niter}{Number of sweeps to perform.}
-  \item{c, d}{Proposal mixing parameter and empty-group proposal probability.}
+  \item{c, d}{Proposal mixing parameter and empty-group proposal probability.
+  A group for a half-edge is proposed through a half-edge drawn uniformly
+  among those of its vertex and their opposite ends: a group in proportion to
+  its edges to the group of that half-edge plus \code{c} (\code{c = Inf}: any
+  group uniformly).}
+  \item{multiflip}{If \code{TRUE} (the default), every sweep also makes three
+  attempts (per level of a nested state) to split a group, merge two groups,
+  or merge two groups and split them again.}
+  \item{gibbs_sweeps}{Number of Gibbs sweeps between the two groups of a
+  proposed split, the last of which is the proposal.}
   \item{thin}{Keep every \code{thin}-th sweep when \code{collect = TRUE}.}
   \item{collect}{Whether to collect vertex majority-group partitions and
   description lengths during MCMC sweeps.}
@@ -78,6 +88,20 @@ agglomeration, sequential bridge-group dissolution, and greedy half-edge,
 vertex, and edge-coupled refinement sweeps. Per-vertex mixed memberships
 returned by \code{overlap_groups(state)$matrix} can be plotted directly as
 pie-chart nodes via \code{\link{plot_marginals}}.
+
+\code{overlap_mcmc_sweep()} moves one half-edge at a time and, with
+\code{multiflip = TRUE}, whole groups, after graph-tool's merge-split
+algorithm (Peixoto 2020). A split places the half-edges of a group in two
+groups from scratch (at random, or one by one from one or from many new
+groups), runs \code{gibbs_sweeps} Gibbs sweeps between the two, and counts
+the probability of the last sweep as that of the proposal. The group to
+split is drawn uniformly. The partner of a merge is the group proposed for a
+half-edge of a group drawn uniformly. In a nested state groups are merged
+only under one parent, the two halves of a split keep the parent, and at the
+levels above the first the pair to merge is drawn uniformly. With finite
+\code{beta} the moves leave the posterior distribution invariant: on graphs
+small enough to enumerate, the sampled frequencies of the partitions match
+\eqn{\exp(-\beta \Sigma)}{exp(-beta * DL)}.
 }
 \value{
 \code{overlap_block_state()} and \code{minimize_overlap_blockmodel_dl()} return
@@ -89,13 +113,20 @@ a \code{rgraphtool_overlap_block_state} object containing \code{half_edges},
 \code{out_degrees}, \code{in_degrees}, \code{total_degrees}, half-edge count
 \code{matrix}, \code{majority} group vector, and occupied group count \code{B}.
 \code{overlap_mcmc_sweep()} returns a list with updated \code{state},
-\code{entropy}, \code{dS}, \code{nattempts}, \code{nmoves}, and (when
+\code{entropy}, \code{dS}, \code{nattempts}, \code{nmoves},
+\code{multiflip_attempts} and \code{multiflip_accepted} (the numbers of
+split, merge and merge-split moves attempted and accepted, which
+\code{nattempts} and \code{nmoves} include), and (when
 \code{collect = TRUE}) \code{majority_samples} and \code{entropies}.
 }
 \references{
 Peixoto, T. P. (2015). Model selection and hypothesis testing for large-scale
 network models with overlapping groups. \emph{Physical Review X} 5, 011033.
 doi:10.1103/PhysRevX.5.011033
+
+Peixoto, T. P. (2020). Merge-split Markov chain Monte Carlo for community
+detection. \emph{Physical Review E} 102, 012305.
+doi:10.1103/PhysRevE.102.012305
 }
 \seealso{\code{\link{compare_model_classes}}, \code{\link{model_evidence}},
 \code{\link{plot_marginals}}, \code{demo("model_class_selection")}}

@@ -27,6 +27,7 @@
 #include "parallel.h"
 #include "weight_cov.h"
 #include "logq.h"
+#include "nested_moves.h"
 #include "layer_memb.h"
 
 namespace {
@@ -1719,17 +1720,23 @@ std::vector<LGraphEdge> build_upper_layered_edges(const LayeredLevel& lower,
 std::vector<int> parse_l_blocks(const Rcpp::IntegerVector& blocks, int N) {
     if (blocks.size() != N)
         Rcpp::stop("blocks must have length equal to number of vertices");
-    lt_hash_map<int, int> remap;
-    std::vector<int> out(N);
-    int next_id = 0;
+    // Labels keep their order: node i of the next level is the i-th group
+    // by label, so numbering the groups by first appearance would hand the
+    // partition of the level above to the wrong groups.
+    std::vector<int> uniq;
+    uniq.reserve(N);
     for (int i = 0; i < N; ++i) {
         int val = blocks[i];
         if (val == NA_INTEGER || val < 1)
             Rcpp::stop("blocks must contain positive integer labels");
-        auto it = remap.find(val);
-        if (it == remap.end()) it = remap.emplace(val, next_id++).first;
-        out[i] = it->second;
+        uniq.push_back(val);
     }
+    std::sort(uniq.begin(), uniq.end());
+    uniq.erase(std::unique(uniq.begin(), uniq.end()), uniq.end());
+    lt_hash_map<int, int> remap;
+    for (size_t i = 0; i < uniq.size(); ++i) remap.emplace(uniq[i], static_cast<int>(i));
+    std::vector<int> out(N);
+    for (int i = 0; i < N; ++i) out[i] = remap[blocks[i]];
     return out;
 }
 
@@ -2152,6 +2159,83 @@ public:
         rebuild_upper_from(0);
     }
 
+    // --- interface for rgt_nested::LevelSampler (nested_moves.h) ----------
+
+    std::vector<int> blocks_above(int l) const {
+        return rgt_nested::contiguous_blocks(_levels[l + 1]);
+    }
+
+    // The terms of the description length that are shared by the levels
+    // (the hyperprior of the normal covariates): see level_entropies()
+    double shared_entropy() const {
+        int L = static_cast<int>(_levels.size());
+        if (L <= 1 || _levels[0].normal_idx().empty()) return 0.0;
+        int S_strata = _levels[0].num_cov_strata();
+        double S = 0.0;
+        for (int st = 0; st < S_strata; ++st) {
+            long L_active = 0;
+            for (int l = 0; l < L; ++l) if (_levels[l].B_E_D_c(st) > 0) ++L_active;
+            for (int k : _levels[0].normal_idx()) {
+                double L_recdx = 0.0;
+                for (int l = 0; l < L; ++l) {
+                    long bed = _levels[l].B_E_D_c(st);
+                    L_recdx += _levels[l].recdx_c(st, k) * static_cast<double>(bed);
+                    S += -w_safelog(static_cast<double>(bed));
+                }
+                const CovSpec& c = _up_covs[k];
+                S += -positive_w_log_P(static_cast<double>(L_active), L_recdx,
+                                       c.p2, c.p3, c.eps);
+            }
+        }
+        return S;
+    }
+
+    // Description length of the levels above l, plus the shared terms
+    double rest_entropy(int l) const {
+        double S = shared_entropy();
+        for (int j = l + 1; j < static_cast<int>(_levels.size()); ++j)
+            S += _levels[j].entropy(j == 0);
+        return S;
+    }
+
+    // Rebuild the levels above l from the groups of level l. `part` is the
+    // partition of level l + 1 when the groups of level l changed; the
+    // levels further up keep theirs. The replaced levels are kept for
+    // restore_above(). Levels 0, ..., l stay where they are.
+    void rebuild_above(int l, const std::vector<int>* part) {
+        _stash.clear();
+        int L = static_cast<int>(_levels.size());
+        if (l + 1 >= L) return;
+        std::vector<std::vector<int>> upper_bs;
+        upper_bs.reserve(L - l - 1);
+        for (int j = l + 1; j < L; ++j)
+            upper_bs.push_back((j == l + 1 && part != nullptr)
+                                   ? *part : rgt_nested::contiguous_blocks(_levels[j]));
+        for (int j = l + 1; j < L; ++j) _stash.push_back(std::move(_levels[j]));
+        _levels.erase(_levels.begin() + l + 1, _levels.end());
+        for (int j = l + 1; j < L; ++j) {
+            const LayeredLevel& prev = _levels[j - 1];
+            lt_hash_map<int, int> gmap;
+            std::vector<std::vector<int>> next_vl;
+            std::vector<LGraphEdge> next_edges = build_upper_layered_edges(prev, gmap, &next_vl);
+            int next_N = static_cast<int>(gmap.size());
+            LayeredLevel ulv(next_N, _C, _directed, _independent, false, false, false,
+                             j == L - 1, _up_covs);
+            ulv.set_edges(std::move(next_edges), _independent ? &next_vl : nullptr);
+            ulv.set_partition(upper_bs[j - l - 1]);
+            _levels.push_back(std::move(ulv));
+        }
+    }
+
+    void restore_above(int l) {
+        if (_stash.empty()) return;
+        _levels.erase(_levels.begin() + l + 1, _levels.end());
+        for (auto& lv : _stash) _levels.push_back(std::move(lv));
+        _stash.clear();
+    }
+
+    void discard_stash() { _stash.clear(); }
+
     // Build optimal upper hierarchy above a given level-0 partition b0
     void optimize_from_base(const std::vector<int>& b0, LRng& rng,
                             bool refine, double epsilon, int nthreads = 0) {
@@ -2313,6 +2397,7 @@ private:
     std::vector<CovSpec> _base_covs, _up_covs;
     std::vector<LGraphEdge> _base_edges;
     std::vector<LayeredLevel> _levels;
+    std::vector<LayeredLevel> _stash;
 };
 
 // ---------------------------------------------------------------------------
@@ -2574,121 +2659,19 @@ void layered_flat_mcmc_sweep(LayeredLevel& s, LRng& rng, double beta,
 // ---------------------------------------------------------------------------
 // Finite-temperature MCMC for NestedLayeredSBM
 
-// One sweep visits every node of every level once. With probability d the
-// visit is a move that changes the number of groups of that level, otherwise
-// a move between existing groups. Every move is judged by the change of the
-// whole nested description length.
-//
-// Moves that change the number of groups, as in the nested weighted sweep:
-//  - split-off: v, in a group r of two or more nodes with parent P, moves to
-//    a new group under P;
-//  - absorb: v, alone in its group t with parent P, joins one of the K other
-//    groups with parent P, chosen uniformly; t disappears.
-// They are exact reverses of each other, and P always keeps a member, so no
-// level above changes size: q_rev / q_fwd = 1/K for a split-off and K for an
-// absorb. The groups of the top level share one implicit parent.
-//
-// A move between existing groups never empties one (a node alone in its
-// group stays), so its reverse is always a move of the same kind.
-void layered_nested_mcmc_sweep(NestedLayeredSBM& nw, LRng& rng, double beta,
-                               double c, double d, size_t B_min, size_t B_max,
-                               double& total_dS, size_t& nattempts,
-                               size_t& nmoves) {
-    double cur_S = nw.entropy();
-    const double d_bc = (d > 0.0) ? std::min(d, 1.0) : 0.0;
-
-    auto accept_move = [&](double dS, double log_q_ratio) {
-        if (std::isnan(dS)) return false;
-        if (std::isinf(beta)) return dS < 0.0;
-        double log_a = -beta * dS + log_q_ratio;
-        return log_a >= 0.0 || rng.unif() < std::exp(log_a);
-    };
-
-    auto bchange_move = [&](int l, int v) {
-        std::vector<std::vector<int>> bs_old = nw.save_bs();
-        std::vector<std::vector<int>> bs_new = bs_old;
-        std::vector<int>& bl = bs_new[l];
-        const bool has_up = (l + 1 < nw.num_levels());
-        std::vector<int> no_up;
-        std::vector<int>& bu = has_up ? bs_new[l + 1] : no_up;
-        int r = bl[v];
-        int B_l = *std::max_element(bl.begin(), bl.end()) + 1;
-        auto parent = [&](int g) { return has_up ? bu[g] : 0; };
-        int nr = 0;
-        for (int x : bl) if (x == r) ++nr;
-        int P = parent(r);
-        double log_q_ratio;
-        if (nr >= 2) {
-            if (l == 0 && static_cast<size_t>(B_l) >= B_max) return;
-            int K = 0;  // groups with parent P before the move (r is one)
-            for (int g = 0; g < B_l; ++g) if (parent(g) == P) ++K;
-            bl[v] = B_l;
-            if (has_up) bu.push_back(P);
-            log_q_ratio = -std::log(static_cast<double>(K));
-        } else {
-            if (l == 0 && static_cast<size_t>(B_l) <= B_min) return;
-            std::vector<int> cand;
-            for (int g = 0; g < B_l; ++g) if (g != r && parent(g) == P) cand.push_back(g);
-            if (cand.empty()) return;
-            bl[v] = cand[rng.index(cand.size())];
-            for (int& x : bl) if (x > r) --x;
-            if (has_up) bu.erase(bu.begin() + r);
-            log_q_ratio = std::log(static_cast<double>(cand.size()));
-        }
-        ++nattempts;
-        nw.build(bs_new);
-        double new_S = nw.entropy();
-        double dS = new_S - cur_S;
-        if (accept_move(dS, log_q_ratio)) {
-            cur_S = new_S;
-            total_dS += dS;
-            ++nmoves;
-        } else {
-            nw.build(bs_old);
-        }
-    };
-
-    for (int l = 0; l < nw.num_levels(); ++l) {
-        int N_l = nw.level(l).N();
-        if (N_l <= 1) continue;
-        std::vector<int> vs(N_l);
-        std::iota(vs.begin(), vs.end(), 0);
-        rng.shuffle(vs);
-        double cl = c * std::pow(2.0, static_cast<double>(l));
-
-        for (int v : vs) {
-            if (d_bc > 0.0 && rng.unif() < d_bc) {
-                bchange_move(l, v);
-                continue;
-            }
-            // fetched again for every node: build() replaces the levels
-            LayeredLevel& lv = nw.level(l);
-            if (lv.B() <= 1) continue;
-            int r = lv.group(v);
-            if (lv.size(r) <= 1) continue;
-            int t = lv.sample_group(v, cl, rng);
-            if (t == r || lv.size(t) == 0) continue;
-            ++nattempts;
-            double pfwd = lv.move_prob(v, t, cl);
-            if (pfwd <= 0.0) continue;
-            lv.move(v, t);
-            double prev = lv.move_prob(v, r, cl);
-            if (l + 1 < nw.num_levels()) nw.rebuild_upper_from(l);
-            double new_S = nw.entropy();
-            double dS = new_S - cur_S;
-            bool accept = std::isinf(beta)
-                ? (dS < 0.0)
-                : (prev > 0.0 && accept_move(dS, std::log(prev) - std::log(pfwd)));
-            if (accept) {
-                cur_S = new_S;
-                total_dS += dS;
-                ++nmoves;
-            } else {
-                nw.level(l).move(v, r);
-                if (l + 1 < nw.num_levels()) nw.rebuild_upper_from(l);
-            }
-        }
-    }
+// One sweep: the moves of nested_moves.h at every level (single-node moves,
+// and merges, splits and merge-splits with multiflip). Every move is judged
+// by the change of the whole nested description length; a move of level l
+// costs the degree of the moved nodes plus the size of the block graphs
+// above l, and never rebuilds level l or the levels below.
+void layered_nested_mcmc_sweep(NestedLayeredSBM& nw, LRng& rng,
+                               const rgt_nested::Opts& o,
+                               const std::vector<double>& c_levels,
+                               rgt_nested::Stats& st) {
+    rgt_nested::NoLabels none;
+    for (int l = 0; l < nw.num_levels(); ++l)
+        rgt_nested::level_sweep(nw, l, nw.level(l), none, rng,
+                                c_levels[std::min<size_t>(l, c_levels.size() - 1)], o, st);
 }
 
 inline Rcpp::NumericMatrix unwrap_weights(Rcpp::Nullable<Rcpp::NumericMatrix> weights) {
@@ -3106,24 +3089,45 @@ Rcpp::List cpp_nested_layered_mcmc(SEXP pointer, Rcpp::List bs,
                                       : static_cast<size_t>(bmax_d);
 
     std::string mode = Rcpp::as<std::string>(eq_opts["mode"]);
-    double total_dS = 0.0;
-    size_t nattempts = 0, nmoves = 0;
     int steps_done = 0;
+
+    rgt_nested::Opts opts;
+    opts.beta = beta;
+    opts.d = d;
+    opts.B_min = B_min;
+    opts.B_max = B_max;
+    opts.multiflip = mcmc_opts.containsElementNamed("multiflip")
+        ? Rcpp::as<bool>(mcmc_opts["multiflip"]) : true;
+    // c of level l: c * 2^l, or the values given for the levels (graph-tool)
+    std::vector<double> c_levels(nw.num_levels());
+    for (size_t l = 0; l < c_levels.size(); ++l) c_levels[l] = c * std::pow(2.0, static_cast<double>(l));
+    if (mcmc_opts.containsElementNamed("c_levels")) {
+        Rcpp::NumericVector cv = mcmc_opts["c_levels"];
+        for (size_t l = 0; l < c_levels.size() && cv.size() > 0; ++l)
+            c_levels[l] = cv[std::min<R_xlen_t>(l, cv.size() - 1)];
+    }
+    rgt_nested::Stats stats;
+    auto multiflip_counts = [&]() {
+        return Rcpp::NumericVector::create(
+            Rcpp::Named("split") = static_cast<double>(stats.split),
+            Rcpp::Named("merge") = static_cast<double>(stats.merge),
+            Rcpp::Named("mergesplit") = static_cast<double>(stats.mergesplit));
+    };
 
     if (mode == "sweep") {
         for (int it = 0; it < niter; ++it) {
-            layered_nested_mcmc_sweep(nw, rng, beta, c, d, B_min, B_max,
-                                      total_dS, nattempts, nmoves);
+            layered_nested_mcmc_sweep(nw, rng, opts, c_levels, stats);
             ++steps_done;
             Rcpp::checkUserInterrupt();
         }
         return Rcpp::List::create(
             Rcpp::Named("bs") = nw.external_bs_r(),
             Rcpp::Named("entropy") = nw.entropy(),
-            Rcpp::Named("dS") = total_dS,
-            Rcpp::Named("nattempts") = static_cast<double>(nattempts),
-            Rcpp::Named("nmoves") = static_cast<double>(nmoves),
-            Rcpp::Named("niter") = steps_done);
+            Rcpp::Named("dS") = stats.dS,
+            Rcpp::Named("nattempts") = static_cast<double>(stats.nattempts),
+            Rcpp::Named("nmoves") = static_cast<double>(stats.nmoves),
+            Rcpp::Named("niter") = steps_done,
+            Rcpp::Named("multiflip_accepted") = multiflip_counts());
     }
 
     int wait = static_cast<int>(Rcpp::as<double>(eq_opts["wait"]));
@@ -3148,8 +3152,8 @@ Rcpp::List cpp_nested_layered_mcmc(SEXP pointer, Rcpp::List bs,
         int breaks_left = nbreaks;
         for (int step = 1; step <= max_it; ++step) {
             for (int sub = 0; sub < std::max(1, niter); ++sub) {
-                layered_nested_mcmc_sweep(nw, rng, cur_beta, c, d, B_min, B_max,
-                                          total_dS, nattempts, nmoves);
+                opts.beta = cur_beta;
+                layered_nested_mcmc_sweep(nw, rng, opts, c_levels, stats);
             }
             double S_now = nw.entropy();
             ++steps_done;
@@ -3192,10 +3196,11 @@ Rcpp::List cpp_nested_layered_mcmc(SEXP pointer, Rcpp::List bs,
     Rcpp::List out = Rcpp::List::create(
         Rcpp::Named("bs") = nw.external_bs_r(),
         Rcpp::Named("entropy") = nw.entropy(),
-        Rcpp::Named("dS") = total_dS,
-        Rcpp::Named("nattempts") = static_cast<double>(nattempts),
-        Rcpp::Named("nmoves") = static_cast<double>(nmoves),
-        Rcpp::Named("niter") = steps_done);
+        Rcpp::Named("dS") = stats.dS,
+        Rcpp::Named("nattempts") = static_cast<double>(stats.nattempts),
+        Rcpp::Named("nmoves") = static_cast<double>(stats.nmoves),
+        Rcpp::Named("niter") = steps_done,
+        Rcpp::Named("multiflip_accepted") = multiflip_counts());
     if (keep_hist) out["history"] = Rcpp::NumericVector(hist_S.begin(), hist_S.end());
     if (collect) {
         Rcpp::List s_list(samples.size());

@@ -669,7 +669,8 @@ Rcpp::List cpp_closure_infer(
     Rcpp::List bs_list, bool dc, bool dist,
     int nsamples, int burnin, int thin, double beta,
     double pedges, double c_prop, double d_prop, bool sample_loops,
-    bool collect_partitions, double q_max) {
+    bool collect_partitions, double q_max,
+    int merge_split = 3, int gibbs_sweeps = 10) {
     ClosureEngine eng = build_closure_engine(
         N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, q_max);
     Rng rng;
@@ -681,6 +682,11 @@ Rcpp::List cpp_closure_infer(
             eng.edge_mcmc_sweep(rng, beta, sample_loops, total_dS, nattempts, nmoves);
         } else {
             eng.prior().mcmc_sweep(rng, beta, c_prop, d_prop, total_dS, nattempts, nmoves);
+            // merges and splits change the number of groups, which d = 0 fixes
+            if (merge_split > 0 && d_prop > 0.0) {
+                eng.prior().merge_split_mcmc(rng, beta, c_prop, merge_split, gibbs_sweeps,
+                                             total_dS, nattempts, nmoves);
+            }
         }
     };
 
@@ -782,6 +788,7 @@ Rcpp::List cpp_closure_infer(
         Rcpp::Named("dS") = total_dS,
         Rcpp::Named("nattempts") = static_cast<double>(nattempts),
         Rcpp::Named("nmoves") = static_cast<double>(nmoves));
+    out["merge_split"] = eng.prior().ms_counts();
     if (collect_partitions) {
         Rcpp::List pl(part_samples.size());
         for (size_t i = 0; i < part_samples.size(); ++i) pl[i] = part_samples[i];

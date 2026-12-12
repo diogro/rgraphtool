@@ -442,8 +442,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_closure_infer
-Rcpp::List cpp_closure_infer(int N, int L, Rcpp::IntegerMatrix obs_edges, Rcpp::IntegerVector gen_init, Rcpp::IntegerVector w0_init, Rcpp::IntegerVector loops_init, Rcpp::List ex_init, Rcpp::List bs_list, bool dc, bool dist, int nsamples, int burnin, int thin, double beta, double pedges, double c_prop, double d_prop, bool sample_loops, bool collect_partitions, double q_max);
-RcppExport SEXP _rgraphtool_cpp_closure_infer(SEXP NSEXP, SEXP LSEXP, SEXP obs_edgesSEXP, SEXP gen_initSEXP, SEXP w0_initSEXP, SEXP loops_initSEXP, SEXP ex_initSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP pedgesSEXP, SEXP c_propSEXP, SEXP d_propSEXP, SEXP sample_loopsSEXP, SEXP collect_partitionsSEXP, SEXP q_maxSEXP) {
+Rcpp::List cpp_closure_infer(int N, int L, Rcpp::IntegerMatrix obs_edges, Rcpp::IntegerVector gen_init, Rcpp::IntegerVector w0_init, Rcpp::IntegerVector loops_init, Rcpp::List ex_init, Rcpp::List bs_list, bool dc, bool dist, int nsamples, int burnin, int thin, double beta, double pedges, double c_prop, double d_prop, bool sample_loops, bool collect_partitions, double q_max, int merge_split, int gibbs_sweeps);
+RcppExport SEXP _rgraphtool_cpp_closure_infer(SEXP NSEXP, SEXP LSEXP, SEXP obs_edgesSEXP, SEXP gen_initSEXP, SEXP w0_initSEXP, SEXP loops_initSEXP, SEXP ex_initSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP pedgesSEXP, SEXP c_propSEXP, SEXP d_propSEXP, SEXP sample_loopsSEXP, SEXP collect_partitionsSEXP, SEXP q_maxSEXP, SEXP merge_splitSEXP, SEXP gibbs_sweepsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -467,7 +467,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type sample_loops(sample_loopsSEXP);
     Rcpp::traits::input_parameter< bool >::type collect_partitions(collect_partitionsSEXP);
     Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_closure_infer(N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, c_prop, d_prop, sample_loops, collect_partitions, q_max));
+    Rcpp::traits::input_parameter< int >::type merge_split(merge_splitSEXP);
+    Rcpp::traits::input_parameter< int >::type gibbs_sweeps(gibbs_sweepsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_closure_infer(N, L, obs_edges, gen_init, w0_init, loops_init, ex_init, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, c_prop, d_prop, sample_loops, collect_partitions, q_max, merge_split, gibbs_sweeps));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -537,8 +539,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_dynamics_reconstruct
-Rcpp::List cpp_dynamics_reconstruct(int model, int N, bool directed, bool self_loops, Rcpp::List s_list, Rcpp::NumericMatrix f_mat, bool has_zero, bool exposed, bool positive, double pslack, double xmin, double xmax, Rcpp::NumericVector tmin, Rcpp::NumericVector tmax, Rcpp::IntegerMatrix init_edges, Rcpp::NumericVector init_x, Rcpp::NumericMatrix init_theta, Rcpp::List bs_list, bool dc, bool dist, Rcpp::List prior_opts, int niter, int nsamples, int burnin, int thin, double beta, int k_cand, double w_step, double t_step, double tol, double q_max, int refresh_every, bool merge_split);
-RcppExport SEXP _rgraphtool_cpp_dynamics_reconstruct(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP s_listSEXP, SEXP f_matSEXP, SEXP has_zeroSEXP, SEXP exposedSEXP, SEXP positiveSEXP, SEXP pslackSEXP, SEXP xminSEXP, SEXP xmaxSEXP, SEXP tminSEXP, SEXP tmaxSEXP, SEXP init_edgesSEXP, SEXP init_xSEXP, SEXP init_thetaSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP prior_optsSEXP, SEXP niterSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP k_candSEXP, SEXP w_stepSEXP, SEXP t_stepSEXP, SEXP tolSEXP, SEXP q_maxSEXP, SEXP refresh_everySEXP, SEXP merge_splitSEXP) {
+Rcpp::List cpp_dynamics_reconstruct(int model, int N, bool directed, bool self_loops, Rcpp::List s_list, Rcpp::NumericMatrix f_mat, bool has_zero, bool exposed, bool positive, double pslack, double xmin, double xmax, Rcpp::NumericVector tmin, Rcpp::NumericVector tmax, Rcpp::IntegerMatrix init_edges, Rcpp::NumericVector init_x, Rcpp::NumericMatrix init_theta, Rcpp::List bs_list, bool dc, bool dist, Rcpp::List prior_opts, int niter, int nsamples, int burnin, int thin, double beta, int k_cand, double w_step, double t_step, double tol, double q_max, int refresh_every, bool merge_split, double pold);
+RcppExport SEXP _rgraphtool_cpp_dynamics_reconstruct(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP s_listSEXP, SEXP f_matSEXP, SEXP has_zeroSEXP, SEXP exposedSEXP, SEXP positiveSEXP, SEXP pslackSEXP, SEXP xminSEXP, SEXP xmaxSEXP, SEXP tminSEXP, SEXP tmaxSEXP, SEXP init_edgesSEXP, SEXP init_xSEXP, SEXP init_thetaSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP prior_optsSEXP, SEXP niterSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP k_candSEXP, SEXP w_stepSEXP, SEXP t_stepSEXP, SEXP tolSEXP, SEXP q_maxSEXP, SEXP refresh_everySEXP, SEXP merge_splitSEXP, SEXP poldSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -575,7 +577,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
     Rcpp::traits::input_parameter< int >::type refresh_every(refresh_everySEXP);
     Rcpp::traits::input_parameter< bool >::type merge_split(merge_splitSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_dynamics_reconstruct(model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, niter, nsamples, burnin, thin, beta, k_cand, w_step, t_step, tol, q_max, refresh_every, merge_split));
+    Rcpp::traits::input_parameter< double >::type pold(poldSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_dynamics_reconstruct(model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive, pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list, dc, dist, prior_opts, niter, nsamples, burnin, thin, beta, k_cand, w_step, t_step, tol, q_max, refresh_every, merge_split, pold));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1255,8 +1258,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_overlap_mcmc
-Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges, bool degree_corrected, bool distributed, bool gen_overlap, double beta, double c, double d, int niter, int thin, bool collect, int B_min, double B_max, double q_max);
-RcppExport SEXP _rgraphtool_cpp_overlap_mcmc(SEXP pointerSEXP, SEXP half_edgesSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP gen_overlapSEXP, SEXP betaSEXP, SEXP cSEXP, SEXP dSEXP, SEXP niterSEXP, SEXP thinSEXP, SEXP collectSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP q_maxSEXP) {
+Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges, bool degree_corrected, bool distributed, bool gen_overlap, double beta, double c, double d, int niter, int thin, bool collect, int B_min, double B_max, bool multiflip, int gibbs_sweeps, double q_max);
+RcppExport SEXP _rgraphtool_cpp_overlap_mcmc(SEXP pointerSEXP, SEXP half_edgesSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP gen_overlapSEXP, SEXP betaSEXP, SEXP cSEXP, SEXP dSEXP, SEXP niterSEXP, SEXP thinSEXP, SEXP collectSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP multiflipSEXP, SEXP gibbs_sweepsSEXP, SEXP q_maxSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1273,14 +1276,16 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type collect(collectSEXP);
     Rcpp::traits::input_parameter< int >::type B_min(B_minSEXP);
     Rcpp::traits::input_parameter< double >::type B_max(B_maxSEXP);
+    Rcpp::traits::input_parameter< bool >::type multiflip(multiflipSEXP);
+    Rcpp::traits::input_parameter< int >::type gibbs_sweeps(gibbs_sweepsSEXP);
     Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_overlap_mcmc(pointer, half_edges, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, q_max));
+    rcpp_result_gen = Rcpp::wrap(cpp_overlap_mcmc(pointer, half_edges, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, multiflip, gibbs_sweeps, q_max));
     return rcpp_result_gen;
 END_RCPP
 }
 // cpp_nested_overlap_mcmc
-Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges, Rcpp::List upper_bs, bool degree_corrected, bool distributed, bool gen_overlap, double beta, double c, double d, int niter, int thin, bool collect, int B_min, double B_max, double q_max);
-RcppExport SEXP _rgraphtool_cpp_nested_overlap_mcmc(SEXP pointerSEXP, SEXP half_edgesSEXP, SEXP upper_bsSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP gen_overlapSEXP, SEXP betaSEXP, SEXP cSEXP, SEXP dSEXP, SEXP niterSEXP, SEXP thinSEXP, SEXP collectSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP q_maxSEXP) {
+Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges, Rcpp::List upper_bs, bool degree_corrected, bool distributed, bool gen_overlap, double beta, double c, double d, int niter, int thin, bool collect, int B_min, double B_max, bool multiflip, int gibbs_sweeps, double q_max);
+RcppExport SEXP _rgraphtool_cpp_nested_overlap_mcmc(SEXP pointerSEXP, SEXP half_edgesSEXP, SEXP upper_bsSEXP, SEXP degree_correctedSEXP, SEXP distributedSEXP, SEXP gen_overlapSEXP, SEXP betaSEXP, SEXP cSEXP, SEXP dSEXP, SEXP niterSEXP, SEXP thinSEXP, SEXP collectSEXP, SEXP B_minSEXP, SEXP B_maxSEXP, SEXP multiflipSEXP, SEXP gibbs_sweepsSEXP, SEXP q_maxSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -1298,8 +1303,10 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type collect(collectSEXP);
     Rcpp::traits::input_parameter< int >::type B_min(B_minSEXP);
     Rcpp::traits::input_parameter< double >::type B_max(B_maxSEXP);
+    Rcpp::traits::input_parameter< bool >::type multiflip(multiflipSEXP);
+    Rcpp::traits::input_parameter< int >::type gibbs_sweeps(gibbs_sweepsSEXP);
     Rcpp::traits::input_parameter< double >::type q_max(q_maxSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_nested_overlap_mcmc(pointer, half_edges, upper_bs, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, q_max));
+    rcpp_result_gen = Rcpp::wrap(cpp_nested_overlap_mcmc(pointer, half_edges, upper_bs, degree_corrected, distributed, gen_overlap, beta, c, d, niter, thin, collect, B_min, B_max, multiflip, gibbs_sweeps, q_max));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2165,8 +2172,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_uncertain_reconstruct
-Rcpp::List cpp_uncertain_reconstruct(int model, int N, bool directed, bool self_loops, Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2, double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq, Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w, Rcpp::List bs_list, bool dc, bool dist, int nsamples, int burnin, int thin, double beta, double pedges, double ph, double hstep, double c_prop, double d_prop, bool collect_partitions, double q_max, Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas, double heat_bath, double hb_epsilon, Rcpp::Nullable<Rcpp::NumericVector> edge_prior);
-RcppExport SEXP _rgraphtool_cpp_uncertain_reconstruct(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP obs_edgesSEXP, SEXP obs_v1SEXP, SEXP obs_v2SEXP, SEXP def1SEXP, SEXP def2SEXP, SEXP hparamsSEXP, SEXP lpSEXP, SEXP lqSEXP, SEXP latent_edgesSEXP, SEXP latent_wSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP pedgesSEXP, SEXP phSEXP, SEXP hstepSEXP, SEXP c_propSEXP, SEXP d_propSEXP, SEXP collect_partitionsSEXP, SEXP q_maxSEXP, SEXP vtypeSEXP, SEXP measSEXP, SEXP heat_bathSEXP, SEXP hb_epsilonSEXP, SEXP edge_priorSEXP) {
+Rcpp::List cpp_uncertain_reconstruct(int model, int N, bool directed, bool self_loops, Rcpp::IntegerMatrix obs_edges, Rcpp::NumericVector obs_v1, Rcpp::NumericVector obs_v2, double def1, double def2, Rcpp::NumericVector hparams, double lp, double lq, Rcpp::IntegerMatrix latent_edges, Rcpp::IntegerVector latent_w, Rcpp::List bs_list, bool dc, bool dist, int nsamples, int burnin, int thin, double beta, double pedges, double ph, double hstep, double c_prop, double d_prop, bool collect_partitions, double q_max, Rcpp::IntegerVector vtype, Rcpp::Nullable<Rcpp::List> meas, double heat_bath, double hb_epsilon, Rcpp::Nullable<Rcpp::NumericVector> edge_prior, int merge_split, bool sbm_proposals, int gibbs_sweeps);
+RcppExport SEXP _rgraphtool_cpp_uncertain_reconstruct(SEXP modelSEXP, SEXP NSEXP, SEXP directedSEXP, SEXP self_loopsSEXP, SEXP obs_edgesSEXP, SEXP obs_v1SEXP, SEXP obs_v2SEXP, SEXP def1SEXP, SEXP def2SEXP, SEXP hparamsSEXP, SEXP lpSEXP, SEXP lqSEXP, SEXP latent_edgesSEXP, SEXP latent_wSEXP, SEXP bs_listSEXP, SEXP dcSEXP, SEXP distSEXP, SEXP nsamplesSEXP, SEXP burninSEXP, SEXP thinSEXP, SEXP betaSEXP, SEXP pedgesSEXP, SEXP phSEXP, SEXP hstepSEXP, SEXP c_propSEXP, SEXP d_propSEXP, SEXP collect_partitionsSEXP, SEXP q_maxSEXP, SEXP vtypeSEXP, SEXP measSEXP, SEXP heat_bathSEXP, SEXP hb_epsilonSEXP, SEXP edge_priorSEXP, SEXP merge_splitSEXP, SEXP sbm_proposalsSEXP, SEXP gibbs_sweepsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -2203,7 +2210,10 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type heat_bath(heat_bathSEXP);
     Rcpp::traits::input_parameter< double >::type hb_epsilon(hb_epsilonSEXP);
     Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type edge_prior(edge_priorSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_uncertain_reconstruct(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas, heat_bath, hb_epsilon, edge_prior));
+    Rcpp::traits::input_parameter< int >::type merge_split(merge_splitSEXP);
+    Rcpp::traits::input_parameter< bool >::type sbm_proposals(sbm_proposalsSEXP);
+    Rcpp::traits::input_parameter< int >::type gibbs_sweeps(gibbs_sweepsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_uncertain_reconstruct(model, N, directed, self_loops, obs_edges, obs_v1, obs_v2, def1, def2, hparams, lp, lq, latent_edges, latent_w, bs_list, dc, dist, nsamples, burnin, thin, beta, pedges, ph, hstep, c_prop, d_prop, collect_partitions, q_max, vtype, meas, heat_bath, hb_epsilon, edge_prior, merge_split, sbm_proposals, gibbs_sweeps));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2390,10 +2400,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rgraphtool_cpp_nested_check_move_prob", (DL_FUNC) &_rgraphtool_cpp_nested_check_move_prob, 4},
     {"_rgraphtool_cpp_closure_entropy", (DL_FUNC) &_rgraphtool_cpp_closure_entropy, 11},
     {"_rgraphtool_cpp_closure_check_moves", (DL_FUNC) &_rgraphtool_cpp_closure_check_moves, 12},
-    {"_rgraphtool_cpp_closure_infer", (DL_FUNC) &_rgraphtool_cpp_closure_infer, 20},
+    {"_rgraphtool_cpp_closure_infer", (DL_FUNC) &_rgraphtool_cpp_closure_infer, 22},
     {"_rgraphtool_cpp_dynamics_entropy", (DL_FUNC) &_rgraphtool_cpp_dynamics_entropy, 22},
     {"_rgraphtool_cpp_dynamics_check_moves", (DL_FUNC) &_rgraphtool_cpp_dynamics_check_moves, 23},
-    {"_rgraphtool_cpp_dynamics_reconstruct", (DL_FUNC) &_rgraphtool_cpp_dynamics_reconstruct, 33},
+    {"_rgraphtool_cpp_dynamics_reconstruct", (DL_FUNC) &_rgraphtool_cpp_dynamics_reconstruct, 34},
     {"_rgraphtool_cpp_sim_ising", (DL_FUNC) &_rgraphtool_cpp_sim_ising, 9},
     {"_rgraphtool_cpp_sim_epidemics", (DL_FUNC) &_rgraphtool_cpp_sim_epidemics, 9},
     {"_rgraphtool_cpp_sim_normal_dyn", (DL_FUNC) &_rgraphtool_cpp_sim_normal_dyn, 8},
@@ -2436,8 +2446,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rgraphtool_cpp_overlap_minimize", (DL_FUNC) &_rgraphtool_cpp_overlap_minimize, 10},
     {"_rgraphtool_cpp_nested_overlap_entropy", (DL_FUNC) &_rgraphtool_cpp_nested_overlap_entropy, 7},
     {"_rgraphtool_cpp_nested_overlap_minimize", (DL_FUNC) &_rgraphtool_cpp_nested_overlap_minimize, 10},
-    {"_rgraphtool_cpp_overlap_mcmc", (DL_FUNC) &_rgraphtool_cpp_overlap_mcmc, 14},
-    {"_rgraphtool_cpp_nested_overlap_mcmc", (DL_FUNC) &_rgraphtool_cpp_nested_overlap_mcmc, 15},
+    {"_rgraphtool_cpp_overlap_mcmc", (DL_FUNC) &_rgraphtool_cpp_overlap_mcmc, 16},
+    {"_rgraphtool_cpp_nested_overlap_mcmc", (DL_FUNC) &_rgraphtool_cpp_nested_overlap_mcmc, 17},
     {"_rgraphtool_cpp_nested_overlap_check_moves", (DL_FUNC) &_rgraphtool_cpp_nested_overlap_check_moves, 8},
     {"_rgraphtool_cpp_align_partition_labels", (DL_FUNC) &_rgraphtool_cpp_align_partition_labels, 2},
     {"_rgraphtool_cpp_partition_overlap", (DL_FUNC) &_rgraphtool_cpp_partition_overlap, 3},
@@ -2486,7 +2496,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rgraphtool_cpp_uncertain_edge_dS", (DL_FUNC) &_rgraphtool_cpp_uncertain_edge_dS, 23},
     {"_rgraphtool_cpp_uncertain_check_moves", (DL_FUNC) &_rgraphtool_cpp_uncertain_check_moves, 22},
     {"_rgraphtool_cpp_group_sum", (DL_FUNC) &_rgraphtool_cpp_group_sum, 3},
-    {"_rgraphtool_cpp_uncertain_reconstruct", (DL_FUNC) &_rgraphtool_cpp_uncertain_reconstruct, 33},
+    {"_rgraphtool_cpp_uncertain_reconstruct", (DL_FUNC) &_rgraphtool_cpp_uncertain_reconstruct, 36},
     {"_rgraphtool_cpp_latent_multigraph_em", (DL_FUNC) &_rgraphtool_cpp_latent_multigraph_em, 4},
     {"_rgraphtool_cpp_weighted_entropy", (DL_FUNC) &_rgraphtool_cpp_weighted_entropy, 10},
     {"_rgraphtool_cpp_weighted_check_moves", (DL_FUNC) &_rgraphtool_cpp_weighted_check_moves, 9},

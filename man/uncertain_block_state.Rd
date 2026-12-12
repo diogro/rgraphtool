@@ -69,7 +69,8 @@ reconstruct_network(state, nsamples = 200L, burnin = 100L, thin = 1L,
   beta = 1, pedges = 0.5, ph = 0.1, hstep = 1,
   c = 1, d = 0.01, init_sbm = TRUE,
   collect_partitions = FALSE, threshold = 0.5,
-  heat_bath = 0.5, epsilon = 1e-8)
+  heat_bath = 0.5, epsilon = 1e-8,
+  merge_split = TRUE, sbm_proposals = TRUE)
 
 latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L, type = NULL)
 }
@@ -158,6 +159,29 @@ latent_multigraph(graph, epsilon = 1e-8, max_niter = 0L, type = NULL)
   \item{beta}{Inverse MCMC temperature (default 1 for posterior sampling).}
   \item{pedges}{Probability of performing an edge-multiplicity sweep versus an
   SBM partition sweep.}
+  \item{merge_split}{If \code{TRUE}, each partition sweep of
+  \code{reconstruct_network()} ends with three proposals to merge two groups,
+  split one, or merge two and split them again, as in graph-tool's
+  \code{multiflip_mcmc_sweep()}. They sample the same posterior as the
+  single-vertex moves and move whole groups at once. They are not made when
+  \code{d = 0}, which keeps moves from creating groups. Counts of proposals
+  and acceptances are returned in \code{merge_split}.}
+  \item{sbm_proposals}{If \code{TRUE}, the edge sweeps of
+  \code{reconstruct_network()} choose the dyad that gains an edge as
+  graph-tool's edge sampler does: one that already holds an edge
+  (probability 0.25), otherwise a uniformly random dyad (0.25), otherwise a
+  dyad drawn from the current block model, a pair of groups in proportion to
+  the edges between them and a vertex in each in proportion to its degree
+  plus one. If \code{FALSE}, the dyad is uniformly random. In both cases the
+  reverse step takes an edge from a uniformly random dyad that holds one,
+  and both sample the same posterior. With \code{TRUE}, one step in five
+  also draws the new multiplicity of the dyad from a geometric distribution,
+  as graph-tool does, so it can change by more than one. Half of the steps
+  visit the dyads of \code{graph} in either case, and
+  \code{latent_multigraph_block_state()} is not affected. Counts of proposals and acceptances are returned in
+  \code{edge_proposals}: by the way the dyad was drawn (\code{edge},
+  \code{uniform}, \code{sbm}), and for the proposals that put an edge on a
+  dyad without one (\code{new_edges}).}
   \item{ph, hstep}{Hyperparameter move probability and proposal step size for
   \code{mixed_measured_block_state()}.}
   \item{c, d}{SBM proposal mixing and empty-group creation parameters.}

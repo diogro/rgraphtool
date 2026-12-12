@@ -29,6 +29,7 @@
 #include "parallel.h"
 #include "weight_cov.h"
 #include "logq.h"
+#include "nested_moves.h"
 
 namespace {
 
@@ -1887,12 +1888,84 @@ public:
         }
     }
 
+    // --- interface for rgt_nested::LevelSampler (nested_moves.h) ----------
+
+    int num_levels() const { return levels(); }
+
+    std::vector<int> blocks_above(int l) const {
+        return rgt_nested::contiguous_blocks(_levels[l + 1]);
+    }
+
+    // The terms of the description length that are shared by the levels
+    // (the hyperprior of the normal covariates): see level_entropies()
+    double shared_entropy() const {
+        int L = levels();
+        if (L <= 1 || _levels[0].normal_idx().empty()) return 0.0;
+        long L_active = 0;
+        for (int l = 0; l < L; ++l) if (_levels[l].B_E_D() > 0) ++L_active;
+        double S = 0.0;
+        for (int k : _levels[0].normal_idx()) {
+            double L_recdx = 0.0;
+            for (int l = 0; l < L; ++l) {
+                long bed = _levels[l].B_E_D();
+                L_recdx += _levels[l].recdx(k) * static_cast<double>(bed);
+                S += -w_safelog(static_cast<double>(bed));
+            }
+            const CovSpec& c = _up_covs[k];
+            S += -positive_w_log_P(static_cast<double>(L_active), L_recdx, c.p2, c.p3, c.eps);
+        }
+        return S;
+    }
+
+    // Description length of the levels above l, plus the shared terms
+    double rest_entropy(int l) const {
+        int L = levels();
+        double S = shared_entropy();
+        for (int j = l + 1; j < L; ++j) S += _levels[j].entropy(true, j == L - 1);
+        return S;
+    }
+
+    // Rebuild the levels above l from the groups of level l. `part` is the
+    // partition of level l + 1 when the groups of level l changed; the
+    // levels further up keep theirs. The replaced levels are kept for
+    // restore_above(). Levels 0, ..., l stay where they are.
+    void rebuild_above(int l, const std::vector<int>* part) {
+        _stash.clear();
+        int L = levels();
+        if (l + 1 >= L) return;
+        std::vector<std::vector<int>> upper_bs;
+        upper_bs.reserve(L - l - 1);
+        for (int j = l + 1; j < L; ++j)
+            upper_bs.push_back((j == l + 1 && part != nullptr)
+                                   ? *part : rgt_nested::contiguous_blocks(_levels[j]));
+        for (int j = l + 1; j < L; ++j) _stash.push_back(std::move(_levels[j]));
+        _levels.erase(_levels.begin() + l + 1, _levels.end());
+        for (int j = l + 1; j < L; ++j) {
+            wt_hash_map<int, int> lmap;
+            std::vector<WGraphEdge> uedges = build_upper_edges(_levels[j - 1], lmap);
+            int Nl = static_cast<int>(lmap.size());
+            _levels.emplace_back(Nl, _directed, false, false, false, j == L - 1, _up_covs);
+            _levels.back().set_edges(std::move(uedges));
+            _levels.back().set_partition(upper_bs[j - l - 1]);
+        }
+    }
+
+    void restore_above(int l) {
+        if (_stash.empty()) return;
+        _levels.erase(_levels.begin() + l + 1, _levels.end());
+        for (auto& lv : _stash) _levels.push_back(std::move(lv));
+        _stash.clear();
+    }
+
+    void discard_stash() { _stash.clear(); }
+
 private:
     bool _directed, _dc, _dist;
     std::vector<CovSpec> _base_covs, _up_covs;
     int _base_N;
     std::vector<WGraphEdge> _base_edges;
     std::vector<WeightedLevel> _levels;
+    std::vector<WeightedLevel> _stash;
 };
 
 // ---------------------------------------------------------------------------
@@ -2400,126 +2473,44 @@ Rcpp::List cpp_nested_weighted_mcmc(SEXP pointer, Rcpp::List bs,
                                       : static_cast<size_t>(bmax_d);
     std::string mode = Rcpp::as<std::string>(eq_opts["mode"]);
 
-    double total_dS = 0.0;
-    size_t nattempts = 0, nmoves = 0;
     int steps_done = 0;
     double S_cur = nw.entropy();
 
-    // Probability of a B-changing proposal per node visit.
-    double d_bc = mcmc_opts.containsElementNamed("d") ? Rcpp::as<double>(mcmc_opts["d"]) : 0.01;
-    if (!(d_bc > 0.0)) d_bc = 0.0;
-
-    // B-changing moves at every level, edited on the contiguous level
-    // vectors (level l + 1 node i is level-l group i) and evaluated by
-    // rebuilding the hierarchy:
-    //  - split-off: v (in a group r of size >= 2, parent P) moves to a new
-    //    group under P;
-    //  - absorb: a singleton v (group t, parent P) joins one of the K groups
-    //    s != t with parent P, chosen uniformly; t disappears.
-    // These are exact reverses of each other (P always keeps a member, so
-    // nothing cascades upward): q_rev / q_fwd = 1/K for a split-off, K for an
-    // absorb.
-    // At the top level the groups share one implicit parent.
-    auto bchange_move = [&](int l, int v, double cur_beta) {
-        std::vector<std::vector<int>> bs_old = nw.save_bs();
-        std::vector<std::vector<int>> bs_new = bs_old;
-        std::vector<int>& bl = bs_new[l];
-        const bool has_up = (l + 1 < nw.levels());
-        std::vector<int> no_up;
-        std::vector<int>& bu = has_up ? bs_new[l + 1] : no_up;
-        int r = bl[v];
-        int B_l = has_up ? static_cast<int>(bu.size())
-                         : (*std::max_element(bl.begin(), bl.end()) + 1);
-        auto parent = [&](int g) { return has_up ? bu[g] : 0; };
-        int nr = 0;
-        for (int x : bl) if (x == r) ++nr;
-        int P = parent(r);
-        double log_q_ratio;
-        if (nr >= 2) {
-            if (l == 0 && static_cast<size_t>(B_l) >= B_max) return;
-            bl[v] = B_l;
-            if (has_up) bu.push_back(P);
-            int K = 0;  // groups with parent P other than the new one (includes r)
-            for (int g = 0; g < B_l; ++g) if (parent(g) == P) ++K;
-            log_q_ratio = -std::log(static_cast<double>(K));
-        } else {
-            if (l == 0 && static_cast<size_t>(B_l) <= B_min) return;
-            std::vector<int> cand;
-            for (int s = 0; s < B_l; ++s) if (s != r && parent(s) == P) cand.push_back(s);
-            if (cand.empty()) return;
-            int K = static_cast<int>(cand.size());
-            int tgt = cand[rng.index(cand.size())];
-            bl[v] = tgt;
-            for (int& x : bl) if (x > r) --x;
-            if (has_up) bu.erase(bu.begin() + r);
-            log_q_ratio = std::log(static_cast<double>(K));
-        }
-        ++nattempts;
-        double S_old = S_cur;
-        nw.build(bs_new);
-        double S_new = nw.entropy();
-        double dS = S_new - S_old;
-        bool accept;
-        if (std::isinf(cur_beta)) {
-            accept = (dS < 0.0);
-        } else {
-            double log_a = -cur_beta * dS + log_q_ratio;
-            accept = (log_a >= 0.0 || rng.unif() < std::exp(log_a));
-        }
-        if (accept) {
-            total_dS += dS;
-            S_cur = S_new;
-            ++nmoves;
-        } else {
-            nw.build(bs_old);
-        }
+    rgt_nested::Opts opts;
+    opts.beta = beta;
+    opts.d = mcmc_opts.containsElementNamed("d") ? Rcpp::as<double>(mcmc_opts["d"]) : 0.01;
+    opts.B_min = B_min;
+    opts.B_max = B_max;
+    opts.multiflip = mcmc_opts.containsElementNamed("multiflip")
+        ? Rcpp::as<bool>(mcmc_opts["multiflip"]) : true;
+    // c of level l: c * 2^l, or the values given for the levels (graph-tool)
+    std::vector<double> c_levels(nw.levels());
+    for (size_t l = 0; l < c_levels.size(); ++l) c_levels[l] = c * std::pow(2.0, static_cast<double>(l));
+    if (mcmc_opts.containsElementNamed("c_levels")) {
+        Rcpp::NumericVector cv = mcmc_opts["c_levels"];
+        for (size_t l = 0; l < c_levels.size() && cv.size() > 0; ++l)
+            c_levels[l] = cv[std::min<R_xlen_t>(l, cv.size() - 1)];
+    }
+    rgt_nested::Stats stats;
+    auto multiflip_counts = [&]() {
+        return Rcpp::NumericVector::create(
+            Rcpp::Named("split") = static_cast<double>(stats.split),
+            Rcpp::Named("merge") = static_cast<double>(stats.merge),
+            Rcpp::Named("mergesplit") = static_cast<double>(stats.mergesplit));
     };
 
+    // One sweep: the moves of nested_moves.h at every level (single-node
+    // moves, and merges, splits and merge-splits with multiflip). Every move
+    // is judged by the change of the whole nested description length; a move
+    // of level l costs the degree of the moved nodes plus the size of the
+    // block graphs above l, and never rebuilds level l or the levels below.
     auto one_nested_sweep = [&](double cur_beta) {
-        // Level-by-level MH sweeps evaluated under exact total nested weighted entropy.
-        for (int l = 0; l < nw.levels(); ++l) {
-            if (nw.level(l).N() <= 1) continue;
-            const bool can_bc = d_bc > 0.0;
-            std::vector<int> ord(nw.level(l).N());
-            std::iota(ord.begin(), ord.end(), 0);
-            rng.shuffle(ord);
-            for (int v : ord) {
-                if (can_bc && rng.unif() < d_bc) {
-                    bchange_move(l, v, cur_beta);
-                    continue;
-                }
-                WeightedLevel& lv = nw.level(l);  // re-fetch: build() reallocates levels
-                if (lv.B() <= 1) continue;
-                int r = lv.group(v);
-                if (lv.size(r) <= 1) continue;  // B-preserving move; B changes above
-                int t = lv.sample_group(v, c, rng);
-                if (t == r) continue;
-                ++nattempts;
-                double pfwd = lv.move_prob(v, t, c);
-                lv.move(v, t);
-                if (l + 1 < nw.levels()) nw.rebuild_upper_keep_bs();
-                double S_new = nw.entropy();
-                double dS = S_new - S_cur;
-                bool accept = false;
-                if (std::isinf(cur_beta)) {
-                    accept = (dS < 0.0);
-                } else {
-                    double prev = nw.level(l).move_prob(v, r, c);
-                    if (prev > 0.0 && pfwd > 0.0) {
-                        double log_a = -cur_beta * dS + std::log(prev) - std::log(pfwd);
-                        accept = (log_a >= 0.0 || rng.unif() < std::exp(log_a));
-                    }
-                }
-                if (accept) {
-                    total_dS += dS;
-                    S_cur = S_new;
-                    ++nmoves;
-                } else {
-                    nw.level(l).move(v, r);
-                    if (l + 1 < nw.levels()) nw.rebuild_upper_keep_bs();
-                }
-            }
-        }
+        opts.beta = cur_beta;
+        rgt_nested::NoLabels none;
+        for (int l = 0; l < nw.levels(); ++l)
+            rgt_nested::level_sweep(nw, l, nw.level(l), none, rng,
+                                    c_levels[std::min<size_t>(l, c_levels.size() - 1)],
+                                    opts, stats);
     };
 
     if (mode == "sweep") {
@@ -2531,10 +2522,11 @@ Rcpp::List cpp_nested_weighted_mcmc(SEXP pointer, Rcpp::List bs,
         return Rcpp::List::create(
             Rcpp::Named("bs") = nw.external_bs_r(),
             Rcpp::Named("entropy") = nw.entropy(),
-            Rcpp::Named("dS") = total_dS,
-            Rcpp::Named("nattempts") = static_cast<double>(nattempts),
-            Rcpp::Named("nmoves") = static_cast<double>(nmoves),
-            Rcpp::Named("niter") = steps_done);
+            Rcpp::Named("dS") = stats.dS,
+            Rcpp::Named("nattempts") = static_cast<double>(stats.nattempts),
+            Rcpp::Named("nmoves") = static_cast<double>(stats.nmoves),
+            Rcpp::Named("niter") = steps_done,
+            Rcpp::Named("multiflip_accepted") = multiflip_counts());
     }
 
     int wait = static_cast<int>(Rcpp::as<double>(eq_opts["wait"]));
@@ -2598,10 +2590,11 @@ Rcpp::List cpp_nested_weighted_mcmc(SEXP pointer, Rcpp::List bs,
     Rcpp::List out = Rcpp::List::create(
         Rcpp::Named("bs") = nw.external_bs_r(),
         Rcpp::Named("entropy") = nw.entropy(),
-        Rcpp::Named("dS") = total_dS,
-        Rcpp::Named("nattempts") = static_cast<double>(nattempts),
-        Rcpp::Named("nmoves") = static_cast<double>(nmoves),
-        Rcpp::Named("niter") = steps_done);
+        Rcpp::Named("dS") = stats.dS,
+        Rcpp::Named("nattempts") = static_cast<double>(stats.nattempts),
+        Rcpp::Named("nmoves") = static_cast<double>(stats.nmoves),
+        Rcpp::Named("niter") = steps_done,
+        Rcpp::Named("multiflip_accepted") = multiflip_counts());
     if (keep_hist) out["history"] = hist_S;
     if (collect) {
         Rcpp::List sl(samples.size());

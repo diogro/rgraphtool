@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -732,6 +733,79 @@ public:
         return (mts + c) / (et + c * Bo);
     }
 
+    // The proposal of graph-tool's overlap state (get_neighborhood() in
+    // overlap/half_edge_adaptor.hh): the group t of a half-edge drawn
+    // uniformly among the half-edges of the vertex of h (h included) and
+    // their mates, then a group in proportion to e_ts + c, as in the
+    // ordinary model. sample_group() above looks at the mate of h only.
+    int sample_group_nb(int h, double c, ORng& rng) const {
+        if (std::isinf(c) || _occupied.empty())
+            return random_occupied(rng);
+        const auto& hs = _v_hes[_he_v[h]];
+        int w = hs[rng.index(hs.size())];
+        if (rng.unif() < 0.5) w ^= 1;
+        int t = _b[w];
+        double et = static_cast<double>(_ep[t] + (_directed ? _em[t] : 0));
+        double Bo = static_cast<double>(_occupied.size());
+        double p_rand = (c > 0) ? (c * Bo / (et + c * Bo)) : 0.0;
+        if (et <= 0 || (c > 0 && rng.unif() < p_rand))
+            return random_occupied(rng);
+        double u = rng.unif() * et;
+        for (const auto& [s, m] : _m_out[t]) {
+            u -= m;
+            if (u < 0)
+                return s;
+        }
+        if (_directed) {
+            for (const auto& [s, m] : _m_in[t]) {
+                u -= m;
+                if (u < 0)
+                    return s;
+            }
+        }
+        return t;
+    }
+
+    // Probability that sample_group_nb() proposes s for h in the current state
+    double move_prob_nb(int h, int s, double c) const {
+        double Bo = static_cast<double>(_occupied.size());
+        if (std::isinf(c))
+            return 1.0 / Bo;
+        const auto& hs = _v_hes[_he_v[h]];
+        double p = 0.0;
+        for (int w0 : hs) {
+            for (int w : {w0, w0 ^ 1}) {
+                int t = _b[w];
+                double et = static_cast<double>(_ep[t] + (_directed ? _em[t] : 0));
+                if (et <= 0) {
+                    p += 1.0 / Bo;
+                    continue;
+                }
+                double mts = static_cast<double>(get_m(t, s) + (_directed ? get_m(s, t) : 0));
+                p += (mts + c) / (et + c * Bo);
+            }
+        }
+        return p / (2.0 * static_cast<double>(hs.size()));
+    }
+
+    // The partner of a merge of group r, as in graph-tool's MergeSplit
+    // (sample_move()): the group proposed for a half-edge of r drawn
+    // uniformly. It may be r itself.
+    int sample_merge_partner(int r, double c, ORng& rng) const {
+        const auto& hs = _he_members[r];
+        return sample_group_nb(hs[rng.index(hs.size())], c, rng);
+    }
+
+    // Log probability that a merge chooses the groups r and s: one of the
+    // occupied groups uniformly, then sample_merge_partner() gives the other.
+    // Either may be the one drawn first.
+    double log_merge_pair_prob(int r, int s, double c) const {
+        double p = 0.0;
+        for (int h : _he_members[r]) p += move_prob_nb(h, s, c) / static_cast<double>(_he_members[r].size());
+        for (int h : _he_members[s]) p += move_prob_nb(h, r, c) / static_cast<double>(_he_members[s].size());
+        return std::log(p) - std::log(static_cast<double>(_occupied.size()));
+    }
+
     // Per-vertex overlap summary for R export.
     Rcpp::List overlap_groups_r() const {
         // Relabel occupied groups to contiguous 1..B in sorted internal group order.
@@ -1346,6 +1420,7 @@ public:
     int group(int x) const { return _b[x]; }
     int size(int r) const { return _wr[r]; }
     const std::vector<int>& occupied() const { return _occupied; }
+    const std::vector<int>& members(int r) const { return _members[r]; }
     const std::vector<int>& blocks() const { return _b; }
     // Group that x, a group of the level below that is empty now, will
     // belong to when it is next filled
@@ -1934,6 +2009,352 @@ private:
     OverlapSBM _base;
     std::vector<OUpperLevel> _up;
     std::vector<OChangeSet> _cs;
+};
+
+// ---------------------------------------------------------------------------
+// Merge, split and merge-split of groups, after graph-tool's MergeSplit
+// (loops/merge_split.hh), as in the bipartite sampler (src/bipartite.cpp).
+//
+// The items are the half-edges (level 0) or the groups of the level below.
+// A split of a set of items into two groups is proposed in three steps. A
+// stage places the items from scratch: graph-tool's random, scatter and
+// coalesce stages, each with probability 1/3 (see launch_state()).
+// `gibbs_sweeps - 1` Gibbs sweeps between the two groups follow, the first
+// half at beta = 1, each in a new random order. That gives the launch state,
+// which depends on the set of items only, not on how they were divided
+// before. One more Gibbs sweep from the launch state gives the proposal, and
+// its probability is the proposal probability. The reverse probability of a
+// merge is the probability that this last sweep, from a launch state drawn
+// the same way, recreates the two merged groups: the sweep is replayed with
+// every outcome forced.
+//
+// An item alone in its group stays there, so both groups stay occupied.
+// Group ids are not stable (an emptied group is freed), so a division is held
+// as one flag per item, and the two divisions that differ by swapping the
+// groups count as the same proposal.
+//
+// Ops gives the moves: group(x), move(x, s) (applies the move and returns the
+// change in description length) and fresh() (an empty group, ready to be
+// filled, or -1). The caller chooses the groups and passes the log
+// probabilities of those choices: that of the forward choice as a number,
+// that of the reverse choice of a split or a merge-split as a function of
+// the two groups proposed, called with the proposal in place.
+//
+// Differences from graph-tool. A division and its swap are one proposal with
+// the sum of the two probabilities (graph-tool keeps the labels and takes the
+// mean; here the ids of the groups carry nothing). In the coalesce stage the
+// first item stays in its group, so that the group, and with it its parent
+// in a hierarchy, is never emptied. The stages always start from the merged
+// group, also when the reverse of a merge is computed.
+
+template <class Ops>
+class OMergeSplit {
+public:
+    OMergeSplit(Ops& ops, ORng& rng, double beta, int gibbs_sweeps)
+        : _o(ops), _rng(rng), _beta(beta), _gs(std::max(1, gibbs_sweeps)) {}
+
+    // Change in description length of the last accepted move
+    double dS() const { return _dS; }
+
+    // Log probability of choosing the groups r and s for a merge
+    typedef std::function<double(int, int)> PairSel;
+
+    // Splits the items vs, all of them in r1. lsel_fwd is the log
+    // probability of choosing r1 for this split, and sel_rev gives that of
+    // choosing the two halves for a merge after the split.
+    bool split(int r1, std::vector<int> vs, double lsel_fwd, const PairSel& sel_rev) {
+        if (vs.size() < 2) return false;
+        _acc = 0.0;
+        std::vector<char> launch, prop;
+        int r2 = launch_state(vs, r1, launch);
+        double lp_z = scan_sample(vs, r1, r2, prop);
+        double dS = _acc;
+        bool accept;
+        if (std::isinf(_beta)) {
+            accept = dS < -1e-12;
+        } else {
+            double lsel_rev = sel_rev(r1, r2);
+            double lp_zbar = scan_prob(vs, launch, prop, true, r1);
+            accept = accept_log(-_beta * dS + lsel_rev - lsel_fwd - lse(lp_z, lp_zbar));
+        }
+        if (accept) {
+            if (!std::isinf(_beta)) set(vs, prop, r1);
+            _dS = dS;
+            return true;
+        }
+        all_to(vs, r1);
+        return false;
+    }
+
+    // Merges the items v2 into r1, the group of the items v1. lsel is the
+    // log probability of choosing the merged group for a split after the
+    // merge, minus that of choosing this pair of groups for the merge.
+    bool merge(int r1, const std::vector<int>& v1, const std::vector<int>& v2, double lsel) {
+        std::vector<int> vs(v1);
+        vs.insert(vs.end(), v2.begin(), v2.end());
+        std::vector<char> orig(vs.size());
+        for (size_t i = 0; i < vs.size(); ++i) orig[i] = (i >= v1.size());
+        _acc = 0.0;
+        all_to(vs, r1);
+        double dS = _acc;
+        bool accept;
+        if (std::isinf(_beta)) {
+            accept = dS < -1e-12;
+        } else {
+            std::vector<char> launch;
+            launch_state(vs, r1, launch, &orig);
+            double lp = lse(scan_prob(vs, launch, orig, false, r1),
+                            scan_prob(vs, launch, orig, true, r1));
+            accept = accept_log(-_beta * dS + lsel + lp);
+        }
+        if (accept) {
+            all_to(vs, r1);
+            _dS = dS;
+            return true;
+        }
+        set(vs, orig, r1);
+        return false;
+    }
+
+    // Merges the two groups and splits the result again. lsel_fwd is the
+    // log probability of choosing this pair, and sel_rev gives that of
+    // choosing the two new groups afterwards.
+    bool mergesplit(int r1, const std::vector<int>& v1, const std::vector<int>& v2,
+                    double lsel_fwd, const PairSel& sel_rev) {
+        std::vector<int> vs(v1);
+        vs.insert(vs.end(), v2.begin(), v2.end());
+        std::vector<char> orig(vs.size());
+        for (size_t i = 0; i < vs.size(); ++i) orig[i] = (i >= v1.size());
+        _acc = 0.0;
+        all_to(vs, r1);
+        std::vector<char> launch, prop;
+        int r2 = launch_state(vs, r1, launch, &orig);
+        double lp_prop = scan_sample(vs, r1, r2, prop);
+        double dS = _acc;
+        bool accept;
+        if (std::isinf(_beta)) {
+            accept = dS < -1e-12;
+            if (!accept) set(vs, orig, r1);
+        } else {
+            double lsel_rev = sel_rev(r1, r2);
+            lp_prop = lse(lp_prop, scan_prob(vs, launch, prop, true, r1));
+            double lp_orig = lse(scan_prob(vs, launch, orig, false, r1),
+                                 scan_prob(vs, launch, orig, true, r1));
+            accept = accept_log(-_beta * dS + lsel_rev - lsel_fwd + lp_orig - lp_prop);
+            set(vs, accept ? prop : orig, r1);
+        }
+        if (accept) _dS = dS;
+        return accept;
+    }
+
+private:
+    Ops& _o;
+    ORng& _rng;
+    double _beta;
+    int _gs;
+    double _acc = 0.0;  // description length change since the move started
+    double _dS = 0.0;
+
+    static double lse(double a, double b) {
+        if (a == -inf) return b;
+        if (b == -inf) return a;
+        double m = std::max(a, b);
+        return m + std::log(std::exp(a - m) + std::exp(b - m));
+    }
+
+    bool accept_log(double log_a) {
+        if (std::isnan(log_a)) return false;
+        return log_a >= 0.0 || std::log(_rng.unif()) < log_a;
+    }
+
+    // Moves x to s, or to a new group if s < 0. Returns the group.
+    int apply(int x, int s) {
+        if (s < 0) s = _o.fresh();
+        if (_o.group(x) != s) _acc += _o.move(x, s);
+        return s;
+    }
+
+    void all_to(const std::vector<int>& vs, int r1) {
+        for (int x : vs) apply(x, r1);
+    }
+
+    // Puts the items with `second` set in one new group and the others in
+    // r1. Both sides must be non-empty. Returns the new group.
+    int set(const std::vector<int>& vs, const std::vector<char>& second, int r1) {
+        all_to(vs, r1);
+        int r2 = -1;
+        for (size_t i = 0; i < vs.size(); ++i)
+            if (second[i]) r2 = apply(vs[i], r2);
+        return r2;
+    }
+
+    // One Gibbs step of x between r1 and r2. With target < 0 the group is
+    // sampled; otherwise x is put in group `target`. Returns the log
+    // probability of the outcome (0 at beta = inf, where the better group is
+    // taken).
+    double gibbs(int x, int r1, int r2, double beta, int target) {
+        int cur = _o.group(x);
+        int other = (cur == r1) ? r2 : r1;
+        if (_o.size(cur) == 1) return (target == other) ? -inf : 0.0;
+        double dS = _o.move(x, other);
+        bool go;
+        double lp;
+        if (!std::isfinite(dS)) {
+            go = false;
+            lp = (target == other) ? -inf : 0.0;
+        } else if (std::isinf(beta)) {
+            go = (target < 0) ? (dS < 0.0) : (target == other);
+            lp = 0.0;
+        } else {
+            double x_ = -beta * dS;  // log odds of the other group
+            double lp_other = (x_ > 0) ? -std::log1p(std::exp(-x_)) : x_ - std::log1p(std::exp(x_));
+            double lp_cur = (x_ > 0) ? -x_ - std::log1p(std::exp(-x_)) : -std::log1p(std::exp(x_));
+            go = (target < 0) ? (_rng.unif() < std::exp(lp_other)) : (target == other);
+            lp = go ? lp_other : lp_cur;
+        }
+        if (go) _acc += dS;
+        else _o.move(x, cur);
+        return lp;
+    }
+
+    void shuffle(std::vector<int>& vs, std::vector<char>* flags, size_t from = 0) {
+        for (size_t i = vs.size(); i > from + 1; --i) {
+            size_t j = from + _rng.index(i - from);
+            std::swap(vs[i - 1], vs[j]);
+            if (flags) std::swap((*flags)[i - 1], (*flags)[j]);
+        }
+    }
+
+    // Puts x in r1 or r2, with probability proportional to exp(-dS) (the
+    // better one at beta = inf)
+    void place(int x, int r1, int r2) {
+        double d1 = _o.move(x, r1);
+        double d2 = d1 + _o.move(x, r2);
+        bool to2;
+        if (std::isnan(d1) || std::isnan(d2)) {
+            to2 = std::isnan(d1) && !std::isnan(d2);
+        } else if (std::isinf(_beta)) {
+            to2 = d2 < d1;
+        } else {
+            double x_ = -(d2 - d1);
+            double p2 = (x_ > 0) ? 1.0 / (1.0 + std::exp(-x_))
+                                 : std::exp(x_) / (1.0 + std::exp(x_));
+            to2 = _rng.unif() < p2;
+        }
+        if (to2) {
+            _acc += d2;
+        } else {
+            _acc += d1;
+            _o.move(x, r1);
+        }
+    }
+
+    // Launch state for a division of vs, all of which are in r1 (at least two
+    // items). Reorders vs, and `flags` with it: the order vs is left in is
+    // that of the last sweep. Returns the second group and sets `launch` to
+    // the division.
+    //
+    // The first item stays in r1 and the second opens the other group. The
+    // others are placed by one of graph-tool's stages:
+    //  - random: each in the second group with a probability p0 drawn
+    //    uniformly;
+    //  - scatter: all to one new group, then one by one to r1 or the second
+    //    group with probability proportional to exp(-dS);
+    //  - coalesce: each to a new group of its own, then one by one as in the
+    //    scatter stage.
+    // There is always an empty group for these (the items outnumber the
+    // groups); were there none, the item would start from r1.
+    int launch_state(std::vector<int>& vs, int r1, std::vector<char>& launch,
+                     std::vector<char>* flags = nullptr) {
+        size_t n = vs.size();
+        shuffle(vs, flags);
+        int r2 = -1;
+        if (n == 2) {
+            r2 = apply(vs[1], -1);
+        } else {
+            size_t stage = _rng.index(3);
+            if (stage == 0) {
+                r2 = apply(vs[1], -1);
+                double p0 = _rng.unif();
+                for (size_t i = 2; i < n; ++i)
+                    if (_rng.unif() < p0) apply(vs[i], r2);
+            } else {
+                if (stage == 1) {
+                    int t = _o.fresh();
+                    if (t >= 0)
+                        for (size_t i = 1; i < n; ++i) apply(vs[i], t);
+                } else {
+                    for (size_t i = 1; i < n; ++i)
+                        if (_o.fresh() >= 0) apply(vs[i], -1);
+                }
+                // the items leave their groups in a new order
+                shuffle(vs, flags, 1);
+                // in the coalesce stage the second item has its group already
+                r2 = (stage == 2 && _o.group(vs[1]) != r1) ? _o.group(vs[1]) : apply(vs[1], -1);
+                for (size_t i = 2; i < n; ++i) place(vs[i], r1, r2);
+            }
+            for (int sw = 0; sw + 1 < _gs; ++sw) {
+                double bsw = (!std::isinf(_beta) && sw < _gs / 2) ? 1.0 : _beta;
+                shuffle(vs, flags);
+                for (int x : vs) gibbs(x, r1, r2, bsw, -1);
+            }
+            shuffle(vs, flags);
+        }
+        launch.resize(n);
+        for (size_t i = 0; i < n; ++i) launch[i] = (_o.group(vs[i]) == r2);
+        return r2;
+    }
+
+    // The last sweep, sampled: sets `prop` and returns its log probability.
+    double scan_sample(const std::vector<int>& vs, int r1, int r2, std::vector<char>& prop) {
+        double lp = 0.0;
+        prop.resize(vs.size());
+        for (size_t i = 0; i < vs.size(); ++i) {
+            lp += gibbs(vs[i], r1, r2, _beta, -1);
+            prop[i] = (_o.group(vs[i]) == r2);
+        }
+        return lp;
+    }
+
+    // Log probability that the last sweep, from the launch state, gives the
+    // division `target` (or its swap, with flip). Leaves the state anywhere.
+    double scan_prob(const std::vector<int>& vs, const std::vector<char>& launch,
+                     const std::vector<char>& target, bool flip, int r1) {
+        int r2 = set(vs, launch, r1);
+        double lp = 0.0;
+        for (size_t i = 0; i < vs.size(); ++i) {
+            bool sec = flip ? !target[i] : target[i];
+            lp += gibbs(vs[i], r1, r2, _beta, sec ? r2 : r1);
+            if (lp == -inf) break;
+        }
+        return lp;
+    }
+};
+
+struct OFlatMsOps {
+    OverlapSBM& s;
+    int group(int x) const { return s.group(x); }
+    int size(int r) const { return static_cast<int>(s.he_members(r).size()); }
+    double move(int x, int t) { return s.move(x, t); }
+    int fresh() const { return s.empty_group(); }
+};
+
+// The items of level l of a nested state: half-edges (l = 0) or the groups
+// of level l - 1. New groups go under the parent P.
+struct ONestedMsOps {
+    NestedOverlap& no;
+    int l;
+    int P;
+    int group(int x) { return (l == 0) ? no.base().group(x) : no.upper(l).group(x); }
+    int size(int r) {
+        return (l == 0) ? static_cast<int>(no.base().he_members(r).size()) : no.upper(l).size(r);
+    }
+    double move(int x, int t) { return (l == 0) ? no.move_he(x, t) : no.move_upper(l, x, t); }
+    int fresh() {
+        int t = (l == 0) ? no.base().empty_group() : no.upper(l).empty_group();
+        if (l + 1 < no.levels()) no.upper(l + 1).set_absent_group(t, P);
+        return t;
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -2863,7 +3284,8 @@ Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
                             bool degree_corrected, bool distributed,
                             bool gen_overlap, double beta, double c, double d,
                             int niter, int thin, bool collect, int B_min,
-                            double B_max, double q_max) {
+                            double B_max, bool multiflip, int gibbs_sweeps,
+                            double q_max) {
     Graph& graph = get_graph(pointer);
     OverlapSBM state(graph, degree_corrected, distributed, gen_overlap, o_q_cache_max(q_max));
     state.set_partition(parse_half_edges(graph, half_edges));
@@ -2878,6 +3300,51 @@ Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
     std::vector<Rcpp::IntegerVector> maj_samples;
     std::vector<double> entropies;
     double S = state.entropy();
+    size_t ms_att[3] = {0, 0, 0}, ms_acc[3] = {0, 0, 0};
+    OFlatMsOps ms_ops{state};
+    OMergeSplit<OFlatMsOps> ms(ms_ops, rng, beta, gibbs_sweeps);
+    // One attempt of a split, a merge or a merge-split, the kind drawn with
+    // equal probability whatever the state (a split is reversed by a merge);
+    // an attempt that cannot be made in this state counts as rejected. The
+    // group to split is drawn uniformly. For a merge or a merge-split a
+    // group is drawn uniformly and its partner through the edges of one of
+    // its half-edges, as in graph-tool.
+    OMergeSplit<OFlatMsOps>::PairSel pair_sel = [&](int r, int s) {
+        return state.log_merge_pair_prob(r, s, c);
+    };
+    auto multiflip_attempt = [&]() {
+        size_t kind = rng.index(3);
+        ++ms_att[kind];
+        ++nattempts;
+        size_t B = static_cast<size_t>(state.B());
+        if (B < 1) return;
+        const std::vector<int>& occ = state.occupied();
+        double lB = std::log(static_cast<double>(B));
+        bool ok = false;
+        if (kind == 0) {
+            if (B >= bmax) return;
+            int r1 = occ[rng.index(B)];
+            if (state.he_members(r1).size() < 2) return;
+            ok = ms.split(r1, state.he_members(r1), -lB, pair_sel);
+        } else {
+            if (B < 2 || (kind == 1 && B <= static_cast<size_t>(B_min))) return;
+            int r1 = occ[rng.index(B)];
+            int r2 = state.sample_merge_partner(r1, c, rng);
+            if (r2 == r1) return;
+            double lsel = std::isinf(beta) ? 0.0 : pair_sel(r1, r2);
+            std::vector<int> v1 = state.he_members(r1), v2 = state.he_members(r2);
+            if (kind == 1)
+                ok = ms.merge(r1, v1, v2, -std::log(static_cast<double>(B) - 1.0) - lsel);
+            else
+                ok = ms.mergesplit(r1, v1, v2, lsel, pair_sel);
+        }
+        if (ok) {
+            ++ms_acc[kind];
+            ++nmoves;
+            total_dS += ms.dS();
+            S += ms.dS();
+        }
+    };
 
     for (int it = 1; it <= niter; ++it) {
         rng.shuffle(hes);
@@ -2897,12 +3364,12 @@ Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
                 s = state.empty_group();
                 pfwd = p_new;
             } else {
-                s = state.sample_group(h, c, rng);
+                s = state.sample_group_nb(h, c, rng);
                 if (s == r)
                     continue;
                 if (state.he_members(r).size() == 1 && B_cur <= static_cast<size_t>(B_min))
                     continue;
-                pfwd = (1.0 - p_new) * state.move_prob(h, s, c);
+                pfwd = (1.0 - p_new) * state.move_prob_nb(h, s, c);
             }
             bool empties = (state.he_members(r).size() == 1);
             double dS = state.move(h, s);
@@ -2918,7 +3385,7 @@ Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
                     bool rev_can = (B_after < static_cast<size_t>(state.H()) &&
                                     B_after < bmax && d > 0);
                     double p_new_rev = rev_can ? d : 0.0;
-                    prev = (1.0 - p_new_rev) * state.move_prob(h, r, c);
+                    prev = (1.0 - p_new_rev) * state.move_prob_nb(h, r, c);
                 }
                 if (prev > 0 && pfwd > 0) {
                     double log_a = -beta * dS + std::log(prev) - std::log(pfwd);
@@ -2933,6 +3400,8 @@ Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
                 state.move(h, r);
             }
         }
+        if (multiflip && state.H() > 0)
+            for (int k = 0; k < 3; ++k) multiflip_attempt();
         if (collect && (it % std::max(1, thin) == 0)) {
             Rcpp::List ov = state.overlap_groups_r();
             maj_samples.push_back(Rcpp::as<Rcpp::IntegerVector>(ov["majority"]));
@@ -2948,6 +3417,14 @@ Rcpp::List cpp_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
         Rcpp::Named("nattempts") = static_cast<double>(nattempts),
         Rcpp::Named("nmoves") = static_cast<double>(nmoves),
         Rcpp::Named("overlap") = state.overlap_groups_r());
+    out["multiflip_attempts"] = Rcpp::NumericVector::create(
+        Rcpp::Named("split") = static_cast<double>(ms_att[0]),
+        Rcpp::Named("merge") = static_cast<double>(ms_att[1]),
+        Rcpp::Named("mergesplit") = static_cast<double>(ms_att[2]));
+    out["multiflip_accepted"] = Rcpp::NumericVector::create(
+        Rcpp::Named("split") = static_cast<double>(ms_acc[0]),
+        Rcpp::Named("merge") = static_cast<double>(ms_acc[1]),
+        Rcpp::Named("mergesplit") = static_cast<double>(ms_acc[2]));
     if (collect) {
         Rcpp::List sl(maj_samples.size());
         for (size_t i = 0; i < maj_samples.size(); ++i)
@@ -2966,7 +3443,8 @@ Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
                                    bool distributed, bool gen_overlap,
                                    double beta, double c, double d,
                                    int niter, int thin, bool collect,
-                                   int B_min, double B_max, double q_max) {
+                                   int B_min, double B_max, bool multiflip,
+                                   int gibbs_sweeps, double q_max) {
     Graph& graph = get_graph(pointer);
     int L = static_cast<int>(upper_bs.size()) + 1;
     NestedOverlap no(graph, degree_corrected, distributed, gen_overlap,
@@ -3062,6 +3540,120 @@ Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
         }
     };
 
+    // Merge, split and merge-split of the groups of level l. Only groups with
+    // the same parent are merged, and the halves of a split keep the parent,
+    // so no level above changes size. The group to split is drawn uniformly
+    // among the groups of the level. At level 0 the pair to merge is drawn
+    // as in the flat sampler (a group uniformly, its partner through the
+    // edges of one of its half-edges), and the attempt is void if the two
+    // have different parents. At the levels above, where single moves are
+    // proposed uniformly too, the pair is drawn uniformly among the pairs
+    // with the same parent.
+    size_t ms_att[3] = {0, 0, 0}, ms_acc[3] = {0, 0, 0};
+    auto members_at = [&](int l, int g) -> std::vector<int> {
+        return (l == 0) ? no.base().he_members(g) : no.upper(l).members(g);
+    };
+    typedef OMergeSplit<ONestedMsOps>::PairSel PairSel;
+    auto multiflip_attempt = [&](int l) {
+        size_t kind = rng.index(3);
+        ++ms_att[kind];
+        ++nattempts;
+        const std::vector<int>& occ = occupied_at(l);
+        size_t B = occ.size();
+        if (B < 1) return;
+        double lB = std::log(static_cast<double>(B));
+        if (kind == 0 && l == 0 && B >= bmax) return;
+        if (kind == 1 && l == 0 && B <= static_cast<size_t>(B_min)) return;
+        if (kind != 0 && B < 2) return;
+        bool ok = false;
+        double dS_ms = 0.0;
+        if (l == 0) {
+            PairSel pair_sel = [&](int r, int s) {
+                return no.base().log_merge_pair_prob(r, s, c);
+            };
+            int r1 = occ[rng.index(B)];
+            ONestedMsOps ops{no, 0, parent_of(0, r1)};
+            OMergeSplit<ONestedMsOps> ms(ops, rng, beta, gibbs_sweeps);
+            if (kind == 0) {
+                if (size_at(0, r1) < 2) return;
+                ok = ms.split(r1, members_at(0, r1), -lB, pair_sel);
+            } else {
+                int r2 = no.base().sample_merge_partner(r1, c, rng);
+                if (r2 == r1 || parent_of(0, r2) != parent_of(0, r1)) return;
+                double lsel = std::isinf(beta) ? 0.0 : pair_sel(r1, r2);
+                std::vector<int> v1 = members_at(0, r1), v2 = members_at(0, r2);
+                if (kind == 1)
+                    ok = ms.merge(r1, v1, v2, -std::log(static_cast<double>(B) - 1.0) - lsel);
+                else
+                    ok = ms.mergesplit(r1, v1, v2, lsel, pair_sel);
+            }
+            dS_ms = ms.dS();
+        } else {
+            // groups by parent, and the number of pairs with the same parent
+            std::vector<int> ord(occ);
+            std::sort(ord.begin(), ord.end(), [&](int a, int b) {
+                int pa = parent_of(l, a), pb = parent_of(l, b);
+                return pa != pb ? pa < pb : a < b;
+            });
+            std::vector<size_t> start;  // first group of each parent in ord
+            double npairs = 0.0;
+            for (size_t i = 0; i < B; ++i)
+                if (i == 0 || parent_of(l, ord[i]) != parent_of(l, ord[i - 1])) start.push_back(i);
+            start.push_back(B);
+            for (size_t k = 0; k + 1 < start.size(); ++k) {
+                double n = static_cast<double>(start[k + 1] - start[k]);
+                npairs += n * (n - 1.0) / 2.0;
+            }
+            if (kind == 0) {
+                int r1 = occ[rng.index(B)];
+                if (size_at(l, r1) < 2) return;
+                int P = parent_of(l, r1);
+                double nP = 0.0;
+                for (int g : occ) if (parent_of(l, g) == P) nP += 1.0;
+                // the split adds one pair for every group under P
+                PairSel sel_rev = [&](int, int) { return -std::log(npairs + nP); };
+                ONestedMsOps ops{no, l, P};
+                OMergeSplit<ONestedMsOps> ms(ops, rng, beta, gibbs_sweeps);
+                ok = ms.split(r1, members_at(l, r1), -lB, sel_rev);
+                dS_ms = ms.dS();
+            } else {
+                if (npairs < 1.0) return;
+                // a parent in proportion to its number of pairs, then a pair
+                double u = rng.unif() * npairs;
+                size_t k = 0;
+                for (; k + 2 < start.size(); ++k) {
+                    double n = static_cast<double>(start[k + 1] - start[k]);
+                    u -= n * (n - 1.0) / 2.0;
+                    if (u < 0.0) break;
+                }
+                size_t n = start[k + 1] - start[k];
+                while (n < 2) {  // only by rounding: any parent with a pair
+                    k = (k == 0) ? start.size() - 2 : k - 1;
+                    n = start[k + 1] - start[k];
+                }
+                size_t i = rng.index(n), j = rng.index(n - 1);
+                if (j >= i) ++j;
+                int r1 = ord[start[k] + i], r2 = ord[start[k] + j];
+                // the number of pairs is the same after a merge-split
+                PairSel sel_rev = [&](int, int) { return -std::log(npairs); };
+                ONestedMsOps ops{no, l, parent_of(l, r1)};
+                OMergeSplit<ONestedMsOps> ms(ops, rng, beta, gibbs_sweeps);
+                std::vector<int> v1 = members_at(l, r1), v2 = members_at(l, r2);
+                if (kind == 1)
+                    ok = ms.merge(r1, v1, v2, -std::log(static_cast<double>(B) - 1.0) + std::log(npairs));
+                else
+                    ok = ms.mergesplit(r1, v1, v2, -std::log(npairs), sel_rev);
+                dS_ms = ms.dS();
+            }
+        }
+        if (ok) {
+            ++ms_acc[kind];
+            ++nmoves;
+            total_dS += dS_ms;
+            S += dS_ms;
+        }
+    };
+
     for (int it = 1; it <= niter; ++it) {
         // Level 0: half-edges
         rng.shuffle(hes);
@@ -3073,13 +3665,13 @@ Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
             if (no.base().B() <= 1) continue;
             int r = no.base().group(h);
             if (no.base().he_members(r).size() <= 1) continue;
-            int s = no.base().sample_group(h, c, rng);
+            int s = no.base().sample_group_nb(h, c, rng);
             if (s == r || no.base().he_members(s).empty()) continue;
             ++nattempts;
-            double pfwd = no.base().move_prob(h, s, c);
+            double pfwd = no.base().move_prob_nb(h, s, c);
             if (pfwd <= 0.0) continue;
             double dS = no.move_he(h, s);
-            double prev = no.base().move_prob(h, r, c);
+            double prev = no.base().move_prob_nb(h, r, c);
             if (std::isinf(beta) || prev > 0.0) {
                 finish(0, h, r, dS, std::isinf(beta) ? 0.0 : std::log(prev) - std::log(pfwd));
             } else {
@@ -3108,6 +3700,9 @@ Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
                 finish(l, x, r, dS, 0.0);
             }
         }
+        if (multiflip && no.base().H() > 0)
+            for (int l = 0; l < L_no; ++l)
+                for (int k = 0; k < 3; ++k) multiflip_attempt(l);
         if (collect && (it % std::max(1, thin) == 0)) {
             Rcpp::List ov = no.base().overlap_groups_r();
             maj_samples.push_back(Rcpp::as<Rcpp::IntegerVector>(ov["majority"]));
@@ -3126,6 +3721,14 @@ Rcpp::List cpp_nested_overlap_mcmc(SEXP pointer, Rcpp::IntegerMatrix half_edges,
         Rcpp::Named("nattempts") = static_cast<double>(nattempts),
         Rcpp::Named("nmoves") = static_cast<double>(nmoves),
         Rcpp::Named("overlap") = no.base().overlap_groups_r());
+    out["multiflip_attempts"] = Rcpp::NumericVector::create(
+        Rcpp::Named("split") = static_cast<double>(ms_att[0]),
+        Rcpp::Named("merge") = static_cast<double>(ms_att[1]),
+        Rcpp::Named("mergesplit") = static_cast<double>(ms_att[2]));
+    out["multiflip_accepted"] = Rcpp::NumericVector::create(
+        Rcpp::Named("split") = static_cast<double>(ms_acc[0]),
+        Rcpp::Named("merge") = static_cast<double>(ms_acc[1]),
+        Rcpp::Named("mergesplit") = static_cast<double>(ms_acc[2]));
     if (collect) {
         Rcpp::List sl(maj_samples.size());
         for (size_t i = 0; i < maj_samples.size(); ++i)

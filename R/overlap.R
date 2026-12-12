@@ -269,7 +269,22 @@ print.rgraphtool_nested_overlap_block_state <- function(x, ...) {
 #' @export
 overlap_mcmc_sweep <- function(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
                                thin = 1L, collect = FALSE, B_min = 1L,
-                               B_max = Inf) {
+                               B_max = Inf, multiflip = TRUE,
+                               gibbs_sweeps = 10L) {
+  if (!is.numeric(c) || length(c) != 1L || is.na(c) || c < 0) {
+    stop("c must be a non-negative number", call. = FALSE)
+  }
+  if (!is.numeric(d) || length(d) != 1L || is.na(d) || d < 0 || d > 1) {
+    stop("d must be a number between 0 and 1", call. = FALSE)
+  }
+  if (!is.logical(multiflip) || length(multiflip) != 1L || is.na(multiflip)) {
+    stop("multiflip must be TRUE or FALSE", call. = FALSE)
+  }
+  if (!is.numeric(gibbs_sweeps) || length(gibbs_sweeps) != 1L ||
+      is.na(gibbs_sweeps) || gibbs_sweeps < 1) {
+    stop("gibbs_sweeps must be a positive integer", call. = FALSE)
+  }
+  gibbs_sweeps <- as.integer(gibbs_sweeps)
   if (inherits(state, "rgraphtool_nested_overlap_block_state")) {
     validate_nested_overlap_state(state)
     res <- cpp_nested_overlap_mcmc(graph_pointer(state$graph), state$half_edges,
@@ -280,7 +295,7 @@ overlap_mcmc_sweep <- function(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
                                    as.integer(niter), as.integer(thin),
                                    isTRUE(collect), as.integer(floor(B_min)),
                                    if (is.finite(B_max)) floor(B_max) else Inf,
-                                   q_cache_max())
+                                   multiflip, gibbs_sweeps, q_cache_max())
     new_st <- new_nested_overlap_state(state$graph, res$half_edges,
                                        res$upper_levels, state$degree_corrected,
                                        state$degree_prior, state$gen_overlap,
@@ -291,7 +306,9 @@ overlap_mcmc_sweep <- function(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
       entropy = res$entropy,
       dS = res$dS,
       nattempts = res$nattempts,
-      nmoves = res$nmoves
+      nmoves = res$nmoves,
+      multiflip_attempts = res$multiflip_attempts,
+      multiflip_accepted = res$multiflip_accepted
     )
     if (isTRUE(collect)) {
       out$majority_samples <- res$majority_samples
@@ -307,7 +324,7 @@ overlap_mcmc_sweep <- function(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
                           as.numeric(d), as.integer(niter), as.integer(thin),
                           isTRUE(collect), as.integer(floor(B_min)),
                           if (is.finite(B_max)) floor(B_max) else Inf,
-                          q_cache_max())
+                          multiflip, gibbs_sweeps, q_cache_max())
   new_st <- new_overlap_state(state$graph, res$half_edges, state$degree_corrected,
                               state$degree_prior, state$gen_overlap,
                               overlap_info = res$overlap,
@@ -317,7 +334,9 @@ overlap_mcmc_sweep <- function(state, beta = 1, niter = 1L, c = 0.5, d = 0.01,
     entropy = res$entropy,
     dS = res$dS,
     nattempts = res$nattempts,
-    nmoves = res$nmoves
+    nmoves = res$nmoves,
+    multiflip_attempts = res$multiflip_attempts,
+    multiflip_accepted = res$multiflip_accepted
   )
   if (isTRUE(collect)) {
     out$majority_samples <- res$majority_samples

@@ -606,7 +606,8 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
                                  xdist = NULL, tdist = NULL,
                                  xl1 = NULL, tl1 = NULL,
                                  normal = NULL, mu = NULL, sigma = NULL,
-                                 refresh_every = 3L, merge_split = TRUE) {
+                                 refresh_every = 3L, merge_split = TRUE,
+                                 pold = 0.5) {
   .check_dynamics_state(state)
   niter <- as.integer(niter)
   nsamples <- as.integer(nsamples)
@@ -619,6 +620,10 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
   if (is.na(nsamples) || nsamples < 0L) stop("nsamples must be >= 0", call. = FALSE)
   if (is.na(refresh_every) || refresh_every < 0L) stop("refresh_every must be >= 0", call. = FALSE)
   if (niter == 0L && nsamples == 0L) stop("At least one of niter or nsamples must be > 0", call. = FALSE)
+  pold <- as.numeric(pold)
+  if (length(pold) != 1L || is.na(pold) || pold < 0 || pold > 1) {
+    stop("pold must be a number between 0 and 1", call. = FALSE)
+  }
 
   opts <- .dyn_merge_prior(
     state, sbm = sbm, xdist = xdist, tdist = tdist,
@@ -637,7 +642,7 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
     state$degree_corrected, state$dist, opts,
     niter, nsamples, burnin, thin, as.numeric(beta),
     k_cand, as.numeric(w_step), as.numeric(t_step), as.numeric(tol), state$q_max,
-    refresh_every, merge_split
+    refresh_every, merge_split, pold
   )
 
   edges_df <- data.frame(
