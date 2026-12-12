@@ -292,6 +292,275 @@ struct QuantHist {
     }
 };
 
+// ---------------------------------------------------------------------------
+// graph-tool's bisection sampler (inference/support/bisection_sampler.hh,
+// segment_sampler.hh), which proposes a new value of one weight or node
+// parameter from an approximation of its conditional distribution.
+//
+// The function f is the part of the description length that depends on that
+// one value: it is minimized by Brent's method over a range that is extended
+// while f at its ends is close to the minimum, and every point evaluated on
+// the way becomes a node of a piecewise-linear density proportional to
+// exp(-beta f). A draw from that density is rounded to its grid cell, so the
+// proposal is a distribution over the grid cells, and the probability of a
+// cell is the integral of the density over it.
+
+struct BisectArgs {
+    double min_bound = -INF;
+    double max_bound = INF;
+    double tol = 2e-3;       // tolerance of Brent's method
+    double ftol = 100.0;     // extend a side while f there is this close to the minimum
+    size_t nmax_extend = 8;  // at most this many extensions
+};
+
+// Piecewise-linear density through the points (x_i, exp(w_i)), x sorted
+// (graph-tool's SegmentSampler). One point is a point mass.
+class SegSampler {
+public:
+    void build(const std::map<double, double>& fc, double beta) {
+        _xs.clear();
+        _p.clear();
+        _cum.clear();
+        double fmin = INF;
+        for (const auto& [x, fx] : fc) fmin = std::min(fmin, fx);
+        for (const auto& [x, fx] : fc) {
+            _xs.push_back(x);
+            _p.push_back(std::exp(-beta * (fx - fmin)));
+        }
+        _cum.assign(_xs.size(), 0.0);
+        for (size_t i = 0; i + 1 < _xs.size(); ++i) {
+            _cum[i + 1] = _cum[i] + 0.5 * (_p[i] + _p[i + 1]) * (_xs[i + 1] - _xs[i]);
+        }
+        _Z = _xs.empty() ? 0.0 : _cum.back();
+    }
+
+    bool empty() const { return _xs.empty(); }
+    double lo() const { return _xs.front(); }
+    double hi() const { return _xs.back(); }
+
+    double sample(Rng& rng) const {
+        if (_xs.size() == 1 || !(_Z > 0.0)) return _xs[0];
+        double r = rng.unif() * _Z;
+        size_t i = static_cast<size_t>(
+            std::upper_bound(_cum.begin(), _cum.end(), r) - _cum.begin());
+        i = (i == 0) ? 0 : i - 1;
+        if (i + 1 >= _xs.size()) i = _xs.size() - 2;
+        double dx = _xs[i + 1] - _xs[i];
+        double y = 2.0 * (r - _cum[i]) / dx;  // (2 p_i + d t) t = y, d = p_{i+1} - p_i
+        double d = _p[i + 1] - _p[i];
+        double den = _p[i] + std::sqrt(std::max(0.0, _p[i] * _p[i] + d * y));
+        double t = (den > 0.0) ? y / den : 0.0;
+        if (!(t >= 0.0)) t = 0.0;
+        if (t > 1.0) t = 1.0;
+        return _xs[i] + t * dx;
+    }
+
+    // probability of the interval [a, b), which may reach beyond the support
+    double mass(double a, double b) const {
+        if (_xs.empty()) return 0.0;
+        if (_xs.size() == 1 || !(_Z > 0.0)) return (a <= _xs[0] && _xs[0] < b) ? 1.0 : 0.0;
+        a = std::max(a, _xs.front());
+        b = std::min(b, _xs.back());
+        if (!(b > a)) return 0.0;
+        size_t i = static_cast<size_t>(
+            std::upper_bound(_xs.begin(), _xs.end(), a) - _xs.begin());
+        i = (i == 0) ? 0 : i - 1;
+        double m = 0.0;
+        for (; i + 1 < _xs.size() && _xs[i] < b; ++i) {
+            double ai = std::max(a, _xs[i]);
+            double bi = std::min(b, _xs[i + 1]);
+            if (!(bi > ai)) continue;
+            // the density is linear on the segment: its integral is the
+            // width times the density at the middle
+            double t = (0.5 * (ai + bi) - _xs[i]) / (_xs[i + 1] - _xs[i]);
+            m += (bi - ai) * (_p[i] + t * (_p[i + 1] - _p[i]));
+        }
+        return m / _Z;
+    }
+
+private:
+    std::vector<double> _xs, _p, _cum;
+    double _Z = 0.0;
+};
+
+class BisectionSampler {
+public:
+    // f must not depend on the current value of the variable, so that the
+    // sampler is the same before and after a move of that variable and the
+    // reverse proposal probability can be read from it.
+    template <class F>
+    void build(F&& fn, const BisectArgs& args, double beta, double delta) {
+        _fc.clear();
+        _nevals = 0;
+        _delta = delta;
+        auto f = [&](double x) -> double {
+            auto it = _fc.find(x);
+            if (it != _fc.end()) return it->second;
+            double fx = fn(x);
+            // a value that is not allowed has no density, and must not turn
+            // the arithmetic of the search into NaN
+            if (!std::isfinite(fx)) fx = 1e100;
+            ++_nevals;
+            _fc[x] = fx;
+            return fx;
+        };
+        _k_lo = std::isinf(args.min_bound) ? std::numeric_limits<long long>::min()
+                                           : static_cast<long long>(std::ceil(args.min_bound / delta));
+        _k_hi = std::isinf(args.max_bound) ? std::numeric_limits<long long>::max()
+                                           : static_cast<long long>(std::floor(args.max_bound / delta));
+        if (args.min_bound == args.max_bound) {
+            f(args.min_bound);
+        } else {
+            // the initial range does not depend on the current value
+            // (graph-tool's reversible = true)
+            double xmin = std::isinf(args.min_bound) ? -1.0 : args.min_bound;
+            double xmax = std::isinf(args.max_bound) ? 1.0 : args.max_bound;
+            if (!(xmin < xmax)) {
+                // one finite bound beyond the default end of the other side
+                if (std::isinf(args.max_bound)) xmax = xmin + 1.0;
+                else xmin = xmax - 1.0;
+            }
+            size_t it = 0;
+            double nx;
+            do {
+                double fx;
+                std::tie(nx, fx) = brent(f, xmin, xmax, args.tol);
+                if (f(xmin) < fx) { nx = xmin; fx = f(xmin); }
+                if (f(xmax) < fx) { nx = xmax; fx = f(xmax); }
+            } while (differ(f(xmin), f(xmax)) && update_bounds(args, nx, xmin, xmax) &&
+                     (++it < args.nmax_extend));
+        }
+        _seg.build(_fc, beta);
+    }
+
+    size_t nevals() const { return _nevals; }
+    const SegSampler& seg() const { return _seg; }
+    double draw(Rng& rng) const { return _seg.sample(rng); }
+
+    // the grid cell of a draw: the nearest multiple of delta within the bounds
+    long long cell_of(double x) const {
+        double kx = std::floor(x / _delta + 0.5);
+        long long k = (kx < -4e18) ? -4000000000000000000LL
+                    : (kx > 4e18) ? 4000000000000000000LL : static_cast<long long>(kx);
+        return std::min(std::max(k, _k_lo), _k_hi);
+    }
+    long long sample_cell(Rng& rng) const { return cell_of(_seg.sample(rng)); }
+
+    // the probability that sample_cell() gives k: the mass of the draws that
+    // are rounded to it (the cells at the bounds take everything beyond)
+    double cell_prob(long long k) const {
+        if (k < _k_lo || k > _k_hi) return 0.0;
+        double a = (k <= _k_lo) ? -INF : (static_cast<double>(k) - 0.5) * _delta;
+        double b = (k >= _k_hi) ? INF : (static_cast<double>(k) + 0.5) * _delta;
+        return _seg.mass(a, b);
+    }
+
+private:
+    std::map<double, double> _fc;  // the evaluated points
+    SegSampler _seg;
+    size_t _nevals = 0;
+    double _delta = 1.0;
+    long long _k_lo = 0, _k_hi = 0;
+
+    static bool differ(double a, double b) {
+        // more than three units in the last place apart
+        double m = std::min(std::abs(a), std::abs(b));
+        return std::abs(a - b) > 3.0 * std::numeric_limits<double>::epsilon() * m;
+    }
+
+    // Brent's minimization without derivatives, as in Boost.Math's
+    // brent_find_minima(), which graph-tool calls
+    template <class F>
+    static std::pair<double, double> brent(F& f, double min, double max, double tol) {
+        int bits = static_cast<int>(std::ceil(1.0 - std::log2(tol)));
+        bits = std::min(std::numeric_limits<double>::digits / 2, bits);
+        const double tolerance = std::ldexp(1.0, 1 - bits);
+        const double golden = 0.3819660;
+        double x, w, v, u, delta = 0.0, delta2 = 0.0, fu, fv, fw, fx, mid, fract1, fract2;
+        x = w = v = max;
+        fw = fv = fx = f(x);
+        for (int count = 0; count < 500; ++count) {
+            mid = (min + max) / 2;
+            fract1 = tolerance * std::abs(x) + tolerance / 4;
+            fract2 = 2 * fract1;
+            if (std::abs(x - mid) <= (fract2 - (max - min) / 2)) break;
+            if (std::abs(delta2) > fract1) {
+                double r = (x - w) * (fx - fv);
+                double q = (x - v) * (fx - fw);
+                double p = (x - v) * q - (x - w) * r;
+                q = 2 * (q - r);
+                if (q > 0) p = -p;
+                q = std::abs(q);
+                double td = delta2;
+                delta2 = delta;
+                if ((std::abs(p) >= std::abs(q * td / 2)) || (p <= q * (min - x)) ||
+                    (p >= q * (max - x))) {
+                    delta2 = (x >= mid) ? min - x : max - x;
+                    delta = golden * delta2;
+                } else {
+                    delta = p / q;
+                    u = x + delta;
+                    if (((u - min) < fract2) || ((max - u) < fract2)) {
+                        delta = (mid - x) < 0 ? -std::abs(fract1) : std::abs(fract1);
+                    }
+                }
+            } else {
+                delta2 = (x >= mid) ? min - x : max - x;
+                delta = golden * delta2;
+            }
+            u = (std::abs(delta) >= fract1) ? (x + delta)
+                : (delta > 0 ? (x + std::abs(fract1)) : (x - std::abs(fract1)));
+            fu = f(u);
+            if (fu <= fx) {
+                if (u >= x) min = x;
+                else max = x;
+                v = w; w = x; x = u;
+                fv = fw; fw = fx; fx = fu;
+            } else {
+                if (u < x) min = u;
+                else max = u;
+                if ((fu <= fw) || (w == x)) {
+                    v = w; w = u;
+                    fv = fw; fw = fu;
+                } else if ((fu <= fv) || (v == x) || (v == w)) {
+                    v = u;
+                    fv = fu;
+                }
+            }
+        }
+        return {x, fx};
+    }
+
+    // graph-tool's BisectionSampler::update_bounds(): extend a side of the
+    // range if the minimum is close to it, or if f at the outermost point
+    // evaluated on that side is within ftol of the minimum
+    bool update_bounds(const BisectArgs& args, double nx, double& xmin, double& xmax) const {
+        const double xmin0 = xmin, xmax0 = xmax;
+        double w = xmax0 - xmin0;
+        if (w <= 0) w = 1;
+        auto close = [&](double a, double b) {
+            return std::abs(a - b) < std::max(2 * args.tol, (xmax0 - xmin0) / 10);
+        };
+        if (nx < xmin) xmin = nx;
+        if (nx > xmax) xmax = nx;
+        double f_min = INF;
+        for (const auto& [x, fx] : _fc) f_min = std::min(f_min, fx);
+        if (close(nx, xmin) || _fc.begin()->second - f_min < args.ftol) {
+            if (xmin < 0) xmin *= 10;
+            else if (args.min_bound < 0 && xmin <= w) xmin -= w;
+            else xmin /= 10;
+            xmin = std::max(xmin, args.min_bound);
+        }
+        if (close(nx, xmax) || _fc.rbegin()->second - f_min < args.ftol) {
+            if (xmax > 0) xmax *= 10;
+            else if (args.max_bound > 0 && -xmax <= w) xmax += w;
+            else xmax /= 10;
+            xmax = std::min(xmax, args.max_bound);
+        }
+        return xmin != xmin0 || xmax != xmax0;
+    }
+};
+
 struct PriorOpts {
     bool sbm = true;
     bool latent_edges = true;
@@ -839,6 +1108,138 @@ public:
         double nll_new = compute_vertex_nll(i);
         _total_nll += (nll_new - _node_nll[i]);
         _node_nll[i] = nll_new;
+    }
+
+    // The part of the description length that depends on the weight w of
+    // the dyad (u, v) and varies smoothly with it: the data term and the
+    // weight prior without the histogram (graph-tool's bisect_x_init()).
+    // It is the function of the bisection sampler, and is called between
+    // exclude_edge() and restore_edge(), when the fields of the end nodes
+    // hold every edge but this one.
+    double edge_cond_S(int u0, int v0, double w, const PriorOpts& opts) const {
+        int u = u0, v = v0;
+        if (!_directed && u > v) std::swap(u, v);
+        double a = std::abs(w);
+        double S = 0.0;
+        if (opts.latent_edges) {
+            if (_directed) {
+                S += eval_vertex_nll_with_edge_delta(v, u, w, a);
+            } else {
+                S += eval_vertex_nll_with_edge_delta(u, v, w, a);
+                if (u != v) S += eval_vertex_nll_with_edge_delta(v, u, w, a);
+            }
+        }
+        if (!opts.xdist) {
+            if (opts.normal_prior) {
+                double d = (w - opts.normal_mu) / opts.normal_sigma;
+                S += 0.5 * d * d;
+            }
+            if (opts.xl1 > 0.0) S += opts.xl1 * a;
+        }
+        return S;
+    }
+
+    // The cached fields of the end nodes carry the rounding of every change
+    // made to them, so the same weights reached by different moves give
+    // fields that differ in the last bits, and a search over a function of
+    // those fields can then take a different path. The bisection sampler of
+    // a dyad must be the same before and after the dyad's weight changes
+    // (its reverse proposal probability is read from the sampler built
+    // before the move), so its function is evaluated on fields that are
+    // recomputed from the other edges alone, summed in the order of their
+    // nodes: the same bits whatever the dyad holds and however the state
+    // was reached. exclude_edge() sets these fields and restore_edge() puts
+    // the cached ones back.
+    struct ExcludedNode {
+        int i = -1;
+        gt_hash_map<int, double> adj;
+        std::vector<double> field;
+        double abs_deg = 0.0;
+    };
+    struct ExcludedEdge {
+        ExcludedNode a, b;
+    };
+
+    void exclude_node(int i, int nbr, ExcludedNode& sv) {
+        sv.i = i;
+        sv.abs_deg = _abs_deg[i];
+        if (_use_gram) {
+            sv.field = {_pn_C[i], _pn_D[i], _pn_H[i]};
+        } else if (_model == DYN_PSEUDO_POTTS || _model == DYN_POTTS_GLAUBER) {
+            const double* hi = &_h_potts[static_cast<size_t>(i) * _f_q * _M];
+            sv.field.assign(hi, hi + static_cast<size_t>(_f_q) * _M);
+        } else {
+            const double* hi = &_h[static_cast<size_t>(i) * _M];
+            sv.field.assign(hi, hi + _M);
+        }
+        std::vector<std::pair<int, double>> nb;
+        nb.reserve(_adj_in[i].size());
+        for (const auto& [k, w] : _adj_in[i]) {
+            if (k != nbr) nb.emplace_back(k, w);
+        }
+        std::sort(nb.begin(), nb.end());
+        sv.adj = std::move(_adj_in[i]);
+        // a new map filled in the order of the nodes is iterated in the
+        // same order whatever the history of the one it replaces
+        gt_hash_map<int, double> fresh;
+        double ad = 0.0;
+        for (const auto& [k, w] : nb) {
+            fresh.emplace(k, w);
+            ad += std::abs(w);
+        }
+        _adj_in[i] = std::move(fresh);
+        _abs_deg[i] = ad;
+        recompute_vertex_field(i);
+    }
+
+    void restore_node(ExcludedNode& sv) {
+        int i = sv.i;
+        if (i < 0) return;
+        _adj_in[i] = std::move(sv.adj);
+        _abs_deg[i] = sv.abs_deg;
+        if (_use_gram) {
+            _pn_C[i] = sv.field[0];
+            _pn_D[i] = sv.field[1];
+            _pn_H[i] = sv.field[2];
+        } else if (_model == DYN_PSEUDO_POTTS || _model == DYN_POTTS_GLAUBER) {
+            std::copy(sv.field.begin(), sv.field.end(),
+                      &_h_potts[static_cast<size_t>(i) * _f_q * _M]);
+        } else {
+            std::copy(sv.field.begin(), sv.field.end(), &_h[static_cast<size_t>(i) * _M]);
+        }
+        sv.i = -1;
+    }
+
+    void exclude_edge(int u0, int v0, ExcludedEdge& ex) {
+        int u = u0, v = v0;
+        if (!_directed && u > v) std::swap(u, v);
+        if (_directed) {
+            exclude_node(v, u, ex.a);
+        } else {
+            exclude_node(u, v, ex.a);
+            if (u != v) exclude_node(v, u, ex.b);
+        }
+    }
+
+    void restore_edge(ExcludedEdge& ex) {
+        restore_node(ex.a);
+        restore_node(ex.b);
+    }
+
+    // The same for the node parameter l of node i (graph-tool's
+    // bisect_t_init()).
+    double theta_cond_S(int i, int l, double t, const PriorOpts& opts) {
+        double S = 0.0;
+        if (opts.latent_edges) {
+            double t_old = _theta[i][l];
+            _theta[i][l] = t;
+            S += compute_vertex_nll(i);
+            _theta[i][l] = t_old;
+        }
+        bool td = (l < static_cast<int>(opts.tdist.size())) ? opts.tdist[l] : false;
+        double lam = (l < static_cast<int>(opts.tl1.size())) ? opts.tl1[l] : 0.0;
+        if (!td && lam > 0.0) S += lam * std::abs(t);
+        return S;
     }
 
     // Fast exact O(1)/O(log K)-per-eval 1D edge optimizer for undirected Gram PseudoNormal
@@ -1757,18 +2158,30 @@ public:
     // (theta_mcmc_sweep, edge_mcmc_sweep), the sweeps over the values in
     // use (tvals_sweep, xvals_sweep), adding and deleting edges
     // (edge_mcmc_sweep), exchanging the states of dyads
-    // (swap_mcmc_sweep), and the partition. Where graph-tool draws a new
-    // value from its bisection sampler, this sampler takes a random-walk
-    // step on the grid (or, for an added edge, a uniform cell of a window).
+    // (swap_mcmc_sweep), and the partition. A new value of a weight or a
+    // node parameter is a random-walk step on the grid, and an added edge
+    // draws its weight uniformly from a window. With bisection = true a
+    // new value is proposed twice per visit, by the random walk and by
+    // graph-tool's bisection sampler (BisectionSampler), which approximates
+    // the conditional distribution of the value, and an added edge draws
+    // its weight from the bisection sampler. With bisection = false no
+    // sampler is built and the sweep is the one without it, draw for draw.
     //
     // p_old is the probability that a single-value proposal takes a value
     // already in use (graph-tool's pold / (pold + pnew)); it only applies to
-    // the values that have a histogram prior (xdist, tdist).
+    // the values that have a histogram prior (xdist, tdist). With the
+    // bisection sampler, the value in use is drawn uniformly with
+    // probability p_xu (weights) or p_tu (node parameters), and is
+    // otherwise the one nearest to a draw from the sampler (graph-tool's
+    // pxu and ptu).
+    size_t n_bisect() const { return _n_bisect; }
+
     void mcmc_sweep(Rng& rng, double beta, const std::vector<uint64_t>& cands,
                     const PriorOpts& opts, double w_step, double t_step,
                     bool update_sbm,
                     double& total_dS, size_t& nattempts, size_t& nmoves,
-                    double p_old = 0.5, bool merge_split = true) {
+                    double p_old = 0.5, bool merge_split = true,
+                    bool bisection = false, double p_xu = 0.1, double p_tu = 0.1) {
         // The description length charges a weight (and a node parameter) the
         // probability of a cell of width xdelta (tdelta), so the state that
         // is sampled lives on that grid: every proposal is a whole number of
@@ -1804,6 +2217,69 @@ public:
         };
         if (!(p_old >= 0.0)) p_old = 0.0;
         if (p_old > 1.0) p_old = 1.0;
+        p_xu = std::min(std::max(p_xu, 0.0), 1.0);
+        p_tu = std::min(std::max(p_tu, 0.0), 1.0);
+
+        // The bisection sampler (BisectionSampler) is built from the part
+        // of the description length that depends on the one value, which
+        // is the same function before and after that value moves (see
+        // exclude_edge() for what makes it the same to the last bit). So
+        // one sampler gives the probability of the proposed cell and, for
+        // the reverse move, of the current one.
+        //
+        // The value in use nearest to a draw x (graph-tool's
+        // SetBisectionSampler). The histogram is not empty.
+        auto nearest_val = [](const QuantHist& h, double x) -> long long {
+            double kx = x / h.delta;
+            double kc = std::ceil(kx);
+            int64_t kq = (kc < -4e18) ? std::numeric_limits<int64_t>::min()
+                       : (kc > 4e18) ? std::numeric_limits<int64_t>::max()
+                       : static_cast<int64_t>(kc);
+            auto it = h.cnt.lower_bound(kq);
+            if (it == h.cnt.end()) return static_cast<long long>(std::prev(it)->first);
+            if (it == h.cnt.begin()) return static_cast<long long>(it->first);
+            double kb = static_cast<double>(it->first);
+            double ka = static_cast<double>(std::prev(it)->first);
+            return static_cast<long long>((kx - ka) < (kb - kx) ? std::prev(it)->first : it->first);
+        };
+        // The probability that the value in use nearest to a draw is k:
+        // the mass of the draws between the midpoints to its neighbours.
+        // k must be in use. With has_add, the set of values in use also
+        // holds k_add (the set as it is after a move that created k_add).
+        auto nearest_prob = [](const BisectionSampler& bs, const QuantHist& h, long long k,
+                               bool has_add, long long k_add) -> double {
+            auto it = h.cnt.lower_bound(static_cast<int64_t>(k));
+            bool hp = false, hn = false;
+            long long kp = 0, kn = 0;
+            if (it != h.cnt.begin()) {
+                kp = static_cast<long long>(std::prev(it)->first);
+                hp = true;
+            }
+            if (it != h.cnt.end() && it->first == k) ++it;
+            if (it != h.cnt.end()) {
+                kn = static_cast<long long>(it->first);
+                hn = true;
+            }
+            if (has_add && k_add < k && (!hp || k_add > kp)) { kp = k_add; hp = true; }
+            if (has_add && k_add > k && (!hn || k_add < kn)) { kn = k_add; hn = true; }
+            double a = hp ? 0.5 * (static_cast<double>(kp) + static_cast<double>(k)) * h.delta : -INF;
+            double b = hn ? 0.5 * (static_cast<double>(k) + static_cast<double>(kn)) * h.delta : INF;
+            return bs.seg().mass(a, b);
+        };
+        BisectionSampler bsamp;
+        // without the bisection sampler only the random walk proposes
+        const int n_kernels = bisection ? 2 : 1;
+        BisectArgs ba_x;
+        ba_x.min_bound = _xmin;
+        ba_x.max_bound = _xmax;
+        ExcludedEdge excl;
+        auto build_edge_sampler = [&](int u, int v) {
+            exclude_edge(u, v, excl);
+            ++_n_bisect;
+            bsamp.build([&](double w) { return edge_cond_S(u, v, w, opts); },
+                        ba_x, beta, opts.xdelta);
+            restore_edge(excl);
+        };
 
         // 1. Node parameters (graph-tool's theta_mcmc_sweep). Under the
         //    histogram prior (tdist) two nodes are cheaper when they hold
@@ -1829,47 +2305,84 @@ public:
         for (int i = 0; i < _N; ++i) {
             for (int l = 0; l < _q_t; ++l) {
                 if (!(t_step > 0.0)) continue;
-                ++nattempts;
                 double tdel = (l < static_cast<int>(opts.tdelta.size())) ? opts.tdelta[l] : 1e-8;
                 bool td = (l < static_cast<int>(opts.tdist.size())) ? opts.tdist[l] : false;
                 const double po = td ? p_old : 0.0;
-                long long m = walk_reach(t_step, tdel);
-                double t0 = _theta[i][l];
-                long long k0 = std::llround(t0 / tdel);
-                long long k1;
                 ValSet& vs = tvals[l];
-                if (po > 0.0 && rng.unif() < po) {
-                    k1 = vs.v[rng.index(vs.v.size())];
-                } else {
-                    k1 = k0 + walk_steps(m);
-                }
-                if (k1 == k0) continue;
-                double t1 = tdel * static_cast<double>(k1);
-                if (t1 < _tmin[l] || t1 > _tmax[l]) continue;
-                double log_q = 0.0;
-                long long c0 = 0, c1 = 0;
-                if (po > 0.0) {
-                    ensure_t_hist(l, tdel);
-                    c0 = hist_count(_t_hist[l], k0);
-                    c1 = hist_count(_t_hist[l], k1);
-                    double K0 = static_cast<double>(vs.v.size());
-                    double K1 = K0 - (c0 == 1 ? 1.0 : 0.0) + (c1 == 0 ? 1.0 : 0.0);
-                    double pw = (1.0 - po) * walk_prob(k0, k1, m);
-                    double q_fwd = (c1 > 0 ? po / K0 : 0.0) + pw;
-                    double q_rev = (c0 > 1 ? po / K1 : 0.0) + pw;
-                    if (!(q_rev > 0.0) || !(q_fwd > 0.0)) continue;
-                    log_q = std::log(q_rev) - std::log(q_fwd);
-                }
-                double dS = theta_move_dS(i, l, t1, opts);
-                if (!std::isfinite(dS)) continue;
-                if (accept(-beta * dS + log_q)) {
-                    apply_theta_move(i, l, t1);
-                    if (po > 0.0) {
-                        vs.sync(k0, c0 > 1);
-                        vs.sync(k1, true);
+                // which = 0: the random walk; which = 1: the bisection
+                // sampler. Each is a Metropolis-Hastings move of its own.
+                for (int which = 0; which < n_kernels; ++which) {
+                    ++nattempts;
+                    long long m = walk_reach(t_step, tdel);
+                    double t0 = _theta[i][l];
+                    long long k0 = std::llround(t0 / tdel);
+                    long long k1;
+                    if (which == 1) {
+                        BisectArgs ba;
+                        ba.min_bound = _tmin[l];
+                        ba.max_bound = _tmax[l];
+                        ++_n_bisect;
+                        bsamp.build([&](double t) { return theta_cond_S(i, l, t, opts); },
+                                    ba, beta, tdel);
                     }
-                    total_dS += dS;
-                    ++nmoves;
+                    if (po > 0.0 && rng.unif() < po) {
+                        if (which == 0 || rng.unif() < p_tu) {
+                            k1 = vs.v[rng.index(vs.v.size())];
+                        } else {
+                            k1 = nearest_val(_t_hist[l], bsamp.draw(rng));
+                        }
+                    } else {
+                        k1 = (which == 0) ? k0 + walk_steps(m) : bsamp.sample_cell(rng);
+                    }
+                    if (k1 == k0) continue;
+                    double t1 = tdel * static_cast<double>(k1);
+                    if (t1 < _tmin[l] || t1 > _tmax[l]) continue;
+                    double log_q = 0.0;
+                    long long c0 = 0, c1 = 0;
+                    if (po > 0.0) {
+                        ensure_t_hist(l, tdel);
+                        c0 = hist_count(_t_hist[l], k0);
+                        c1 = hist_count(_t_hist[l], k1);
+                    }
+                    if (po > 0.0 || which == 1) {
+                        double K0 = static_cast<double>(vs.v.size());
+                        double K1 = K0 - (c0 == 1 ? 1.0 : 0.0) + (c1 == 0 ? 1.0 : 0.0);
+                        double q_fwd, q_rev;
+                        if (which == 0) {
+                            double pw = (1.0 - po) * walk_prob(k0, k1, m);
+                            q_fwd = (c1 > 0 ? po / K0 : 0.0) + pw;
+                            q_rev = (c0 > 1 ? po / K1 : 0.0) + pw;
+                        } else {
+                            // forwards in the set of values in use now;
+                            // backwards in the set after the move, which
+                            // holds k1 and, as the old-value proposal can
+                            // only return to a value another node holds,
+                            // still holds k0
+                            q_fwd = (1.0 - po) * bsamp.cell_prob(k1);
+                            q_rev = (1.0 - po) * bsamp.cell_prob(k0);
+                            if (c1 > 0) {
+                                q_fwd += po * (p_tu / K0 + (1.0 - p_tu) *
+                                               nearest_prob(bsamp, _t_hist[l], k1, false, 0));
+                            }
+                            if (c0 > 1) {
+                                q_rev += po * (p_tu / K1 + (1.0 - p_tu) *
+                                               nearest_prob(bsamp, _t_hist[l], k0, c1 == 0, k1));
+                            }
+                        }
+                        if (!(q_rev > 0.0) || !(q_fwd > 0.0)) continue;
+                        log_q = std::log(q_rev) - std::log(q_fwd);
+                    }
+                    double dS = theta_move_dS(i, l, t1, opts);
+                    if (!std::isfinite(dS)) continue;
+                    if (accept(-beta * dS + log_q)) {
+                        apply_theta_move(i, l, t1);
+                        if (po > 0.0) {
+                            vs.sync(k0, c0 > 1);
+                            vs.sync(k1, true);
+                        }
+                        total_dS += dS;
+                        ++nmoves;
+                    }
                 }
             }
         }
@@ -1941,42 +2454,66 @@ public:
         for (uint64_t k : act) {
             if (!(w_step > 0.0)) break;
             auto [u, v] = unpack_key(k);
-            ++nattempts;
-            double w0 = get_x(u, v);
-            long long k0 = std::llround(w0 / xdel);
-            long long k1;
-            if (po_x > 0.0 && rng.unif() < po_x) {
-                k1 = xvals.v[rng.index(xvals.v.size())];
-            } else {
-                k1 = k0 + walk_steps(m_x);
-            }
-            if (k1 == k0 || k1 == 0) continue;
-            double w1 = xdel * static_cast<double>(k1);
-            if (w1 < _xmin || w1 > _xmax) continue;
-            double log_q = 0.0;
-            long long c0 = 0, c1 = 0;
-            if (po_x > 0.0) {
-                ensure_x_hist(xdel);
-                c0 = hist_count(_x_hist, k0);
-                c1 = hist_count(_x_hist, k1);
-                double K0 = static_cast<double>(xvals.v.size());
-                double K1 = K0 - (c0 == 1 ? 1.0 : 0.0) + (c1 == 0 ? 1.0 : 0.0);
-                double pw = (1.0 - po_x) * walk_prob(k0, k1, m_x);
-                double q_fwd = (c1 > 0 ? po_x / K0 : 0.0) + pw;
-                double q_rev = (c0 > 1 ? po_x / K1 : 0.0) + pw;
-                if (!(q_rev > 0.0) || !(q_fwd > 0.0)) continue;
-                log_q = std::log(q_rev) - std::log(q_fwd);
-            }
-            double dS = edge_move_dS(u, v, true, w1, opts);
-            if (!std::isfinite(dS)) continue;
-            if (accept(-beta * dS + log_q)) {
-                apply_edge_move(u, v, true, w1, opts);
-                if (po_x > 0.0) {
-                    xvals.sync(k0, c0 > 1);
-                    xvals.sync(k1, true);
+            // which = 0: the random walk; which = 1: the bisection sampler
+            for (int which = 0; which < n_kernels; ++which) {
+                ++nattempts;
+                double w0 = get_x(u, v);
+                long long k0 = std::llround(w0 / xdel);
+                long long k1;
+                if (which == 1) build_edge_sampler(u, v);
+                if (po_x > 0.0 && rng.unif() < po_x) {
+                    if (which == 0 || rng.unif() < p_xu) {
+                        k1 = xvals.v[rng.index(xvals.v.size())];
+                    } else {
+                        k1 = nearest_val(_x_hist, bsamp.draw(rng));
+                    }
+                } else {
+                    k1 = (which == 0) ? k0 + walk_steps(m_x) : bsamp.sample_cell(rng);
                 }
-                total_dS += dS;
-                ++nmoves;
+                if (k1 == k0 || k1 == 0) continue;
+                double w1 = xdel * static_cast<double>(k1);
+                if (w1 < _xmin || w1 > _xmax) continue;
+                double log_q = 0.0;
+                long long c0 = 0, c1 = 0;
+                if (po_x > 0.0) {
+                    ensure_x_hist(xdel);
+                    c0 = hist_count(_x_hist, k0);
+                    c1 = hist_count(_x_hist, k1);
+                }
+                if (po_x > 0.0 || which == 1) {
+                    double K0 = static_cast<double>(xvals.v.size());
+                    double K1 = K0 - (c0 == 1 ? 1.0 : 0.0) + (c1 == 0 ? 1.0 : 0.0);
+                    double q_fwd, q_rev;
+                    if (which == 0) {
+                        double pw = (1.0 - po_x) * walk_prob(k0, k1, m_x);
+                        q_fwd = (c1 > 0 ? po_x / K0 : 0.0) + pw;
+                        q_rev = (c0 > 1 ? po_x / K1 : 0.0) + pw;
+                    } else {
+                        q_fwd = (1.0 - po_x) * bsamp.cell_prob(k1);
+                        q_rev = (1.0 - po_x) * bsamp.cell_prob(k0);
+                        if (c1 > 0) {
+                            q_fwd += po_x * (p_xu / K0 + (1.0 - p_xu) *
+                                             nearest_prob(bsamp, _x_hist, k1, false, 0));
+                        }
+                        if (c0 > 1) {
+                            q_rev += po_x * (p_xu / K1 + (1.0 - p_xu) *
+                                             nearest_prob(bsamp, _x_hist, k0, c1 == 0, k1));
+                        }
+                    }
+                    if (!(q_rev > 0.0) || !(q_fwd > 0.0)) continue;
+                    log_q = std::log(q_rev) - std::log(q_fwd);
+                }
+                double dS = edge_move_dS(u, v, true, w1, opts);
+                if (!std::isfinite(dS)) continue;
+                if (accept(-beta * dS + log_q)) {
+                    apply_edge_move(u, v, true, w1, opts);
+                    if (po_x > 0.0) {
+                        xvals.sync(k0, c0 > 1);
+                        xvals.sync(k1, true);
+                    }
+                    total_dS += dS;
+                    ++nmoves;
+                }
             }
         }
 
@@ -2029,7 +2566,7 @@ public:
         }
 
         // 3. Reversible add/delete edge moves over candidate dyads (a fixed
-        //    list). An added edge gets, with probability p_old (under
+        //    list). Without the bisection sampler an added edge gets, with probability p_old (under
         //    xdist, and if any value is in use), one of the K values in
         //    use, drawn uniformly, and otherwise a weight drawn uniformly
         //    from the n_c grid cells k_lo, ..., k_hi of the window (a draw
@@ -2038,66 +2575,143 @@ public:
         //    probability q_add of the weight under the mixture, in the
         //    state without the edge. A weight that the add could not have
         //    proposed is not deleted.
-        double lo_p = (_model == DYN_EPIDEMICS) ? std::max(_xmin, -5.0) : std::max(_xmin, -3.0);
-        double hi_p = (_model == DYN_EPIDEMICS) ? std::min(_xmax, -1e-4) : std::min(_xmax, 3.0);
-        long long k_lo = static_cast<long long>(std::ceil(lo_p / xdel));
-        long long k_hi = static_cast<long long>(std::floor(hi_p / xdel));
-        // no cell in the window: no edge can be added, and none is deleted
-        const bool can_add = (hi_p > lo_p) && (k_hi >= k_lo) && !(k_lo == 0 && k_hi == 0);
-        double n_c = static_cast<double>(k_hi - k_lo) + 1.0;
+        //    With the bisection sampler the weight of an added edge comes
+        //    from the sampler of the dyad, as in graph-tool: with probability p_old
+        //    (under xdist, and if any value is in use) a value in use, drawn
+        //    uniformly with probability p_xu and otherwise the one nearest
+        //    to a draw from the sampler, and with probability 1 - p_old the
+        //    grid cell of a draw. A draw of 0 is a rejected attempt. The
+        //    reverse is the deletion, proposed with probability 1, so the
+        //    acceptance carries the probability q_add of the weight, in the
+        //    state without the edge. The sampler of the dyad is the same
+        //    with and without the edge.
         // the probability that the add proposes cell kw, in a state (without
         // the edge) where K values are in use and kw is one of them or not
-        auto q_add = [&](long long kw, bool in_use, double K) -> double {
-            double pe = (K > 0.0) ? po_x : 0.0;
-            double q = (kw >= k_lo && kw <= k_hi) ? (1.0 - pe) / n_c : 0.0;
-            if (pe > 0.0 && in_use) q += pe / K;
-            return q;
-        };
+        if (!bisection) {
+            double lo_p = (_model == DYN_EPIDEMICS) ? std::max(_xmin, -5.0) : std::max(_xmin, -3.0);
+            double hi_p = (_model == DYN_EPIDEMICS) ? std::min(_xmax, -1e-4) : std::min(_xmax, 3.0);
+            long long k_lo = static_cast<long long>(std::ceil(lo_p / xdel));
+            long long k_hi = static_cast<long long>(std::floor(hi_p / xdel));
+            // no cell in the window: no edge can be added, and none is deleted
+            const bool can_add = (hi_p > lo_p) && (k_hi >= k_lo) && !(k_lo == 0 && k_hi == 0);
+            double n_c = static_cast<double>(k_hi - k_lo) + 1.0;
+            // the probability that the add proposes cell kw, in a state (without
+            // the edge) where K values are in use and kw is one of them or not
+            auto q_add = [&](long long kw, bool in_use, double K) -> double {
+                double pe = (K > 0.0) ? po_x : 0.0;
+                double q = (kw >= k_lo && kw <= k_hi) ? (1.0 - pe) / n_c : 0.0;
+                if (pe > 0.0 && in_use) q += pe / K;
+                return q;
+            };
 
-        std::vector<uint64_t> ord = cands;
-        rng.shuffle(ord);
-        for (uint64_t k : ord) {
-            if (!can_add) break;
-            auto [u, v] = unpack_key(k);
-            ++nattempts;
-            bool cur_pres = has_edge(u, v);
-            if (po_x > 0.0) ensure_x_hist(xdel);
-            double K0 = static_cast<double>(xvals.v.size());
-            if (!cur_pres) {
-                long long kw;
-                if (po_x > 0.0 && K0 > 0.0 && rng.unif() < po_x) {
-                    kw = xvals.v[rng.index(xvals.v.size())];
+            std::vector<uint64_t> ord = cands;
+            rng.shuffle(ord);
+            for (uint64_t k : ord) {
+                if (!can_add) break;
+                auto [u, v] = unpack_key(k);
+                ++nattempts;
+                bool cur_pres = has_edge(u, v);
+                if (po_x > 0.0) ensure_x_hist(xdel);
+                double K0 = static_cast<double>(xvals.v.size());
+                if (!cur_pres) {
+                    long long kw;
+                    if (po_x > 0.0 && K0 > 0.0 && rng.unif() < po_x) {
+                        kw = xvals.v[rng.index(xvals.v.size())];
+                    } else {
+                        kw = k_lo + static_cast<long long>(std::floor(rng.unif() * n_c));
+                        if (kw > k_hi) kw = k_hi;
+                    }
+                    if (kw == 0) continue;
+                    double w1 = xdel * static_cast<double>(kw);
+                    double q = q_add(kw, po_x > 0.0 && hist_count(_x_hist, kw) > 0, K0);
+                    if (!(q > 0.0)) continue;
+                    double dS = edge_move_dS(u, v, true, w1, opts);
+                    if (!std::isfinite(dS)) continue;
+                    // P_fwd(0 -> w1) = q; P_rev(w1 -> 0) = 1
+                    if (accept(-beta * dS - std::log(q))) {
+                        apply_edge_move(u, v, true, w1, opts);
+                        if (po_x > 0.0) xvals.sync(kw, true);
+                        total_dS += dS;
+                        ++nmoves;
+                    }
                 } else {
-                    kw = k_lo + static_cast<long long>(std::floor(rng.unif() * n_c));
-                    if (kw > k_hi) kw = k_hi;
+                    double w0 = get_x(u, v);
+                    long long k0 = std::llround(w0 / xdel);
+                    long long c0 = (po_x > 0.0) ? hist_count(_x_hist, k0) : 0;
+                    double q = q_add(k0, c0 > 1, K0 - (c0 == 1 ? 1.0 : 0.0));
+                    if (!(q > 0.0)) continue;  // the add could not have made it
+                    double dS = edge_move_dS(u, v, false, 0.0, opts);
+                    if (!std::isfinite(dS)) continue;
+                    // P_fwd(w0 -> 0) = 1; P_rev(0 -> w0) = q
+                    if (accept(-beta * dS + std::log(q))) {
+                        apply_edge_move(u, v, false, 0.0, opts);
+                        if (po_x > 0.0) xvals.sync(k0, c0 > 1);
+                        total_dS += dS;
+                        ++nmoves;
+                    }
                 }
-                if (kw == 0) continue;
-                double w1 = xdel * static_cast<double>(kw);
-                double q = q_add(kw, po_x > 0.0 && hist_count(_x_hist, kw) > 0, K0);
-                if (!(q > 0.0)) continue;
-                double dS = edge_move_dS(u, v, true, w1, opts);
-                if (!std::isfinite(dS)) continue;
-                // P_fwd(0 -> w1) = q; P_rev(w1 -> 0) = 1
-                if (accept(-beta * dS - std::log(q))) {
-                    apply_edge_move(u, v, true, w1, opts);
-                    if (po_x > 0.0) xvals.sync(kw, true);
-                    total_dS += dS;
-                    ++nmoves;
+            }
+        } else {
+            auto q_add = [&](long long kw, bool in_use, double K) -> double {
+                double pe = (K > 0.0) ? po_x : 0.0;
+                double q = (1.0 - pe) * bsamp.cell_prob(kw);
+                if (pe > 0.0 && in_use) {
+                    q += pe * (p_xu / K + (1.0 - p_xu) * nearest_prob(bsamp, _x_hist, kw, false, 0));
                 }
-            } else {
-                double w0 = get_x(u, v);
-                long long k0 = std::llround(w0 / xdel);
-                long long c0 = (po_x > 0.0) ? hist_count(_x_hist, k0) : 0;
-                double q = q_add(k0, c0 > 1, K0 - (c0 == 1 ? 1.0 : 0.0));
-                if (!(q > 0.0)) continue;  // the add could not have made it
-                double dS = edge_move_dS(u, v, false, 0.0, opts);
-                if (!std::isfinite(dS)) continue;
-                // P_fwd(w0 -> 0) = 1; P_rev(0 -> w0) = q
-                if (accept(-beta * dS + std::log(q))) {
-                    apply_edge_move(u, v, false, 0.0, opts);
-                    if (po_x > 0.0) xvals.sync(k0, c0 > 1);
-                    total_dS += dS;
-                    ++nmoves;
+                return q;
+            };
+
+            std::vector<uint64_t> ord = cands;
+            rng.shuffle(ord);
+            for (uint64_t k : ord) {
+                auto [u, v] = unpack_key(k);
+                if (!valid_dyad(u, v)) continue;
+                ++nattempts;
+                bool cur_pres = has_edge(u, v);
+                if (po_x > 0.0) ensure_x_hist(xdel);
+                double K0 = static_cast<double>(xvals.v.size());
+                build_edge_sampler(u, v);
+                if (!cur_pres) {
+                    long long kw;
+                    if (po_x > 0.0 && K0 > 0.0 && rng.unif() < po_x) {
+                        if (rng.unif() < p_xu) {
+                            kw = xvals.v[rng.index(xvals.v.size())];
+                        } else {
+                            kw = nearest_val(_x_hist, bsamp.draw(rng));
+                        }
+                    } else {
+                        kw = bsamp.sample_cell(rng);
+                    }
+                    if (kw == 0) continue;
+                    double w1 = xdel * static_cast<double>(kw);
+                    double q = q_add(kw, po_x > 0.0 && hist_count(_x_hist, kw) > 0, K0);
+                    if (!(q > 0.0)) continue;
+                    double dS = edge_move_dS(u, v, true, w1, opts);
+                    if (!std::isfinite(dS)) continue;
+                    // P_fwd(0 -> w1) = q; P_rev(w1 -> 0) = 1
+                    if (accept(-beta * dS - std::log(q))) {
+                        apply_edge_move(u, v, true, w1, opts);
+                        if (po_x > 0.0) xvals.sync(kw, true);
+                        total_dS += dS;
+                        ++nmoves;
+                    }
+                } else {
+                    double w0 = get_x(u, v);
+                    long long k0 = std::llround(w0 / xdel);
+                    long long c0 = (po_x > 0.0) ? hist_count(_x_hist, k0) : 0;
+                    // without the edge, k0 is still in use if another edge
+                    // holds it, and then the values in use are the same
+                    double q = q_add(k0, c0 > 1, K0 - (c0 == 1 ? 1.0 : 0.0));
+                    if (!(q > 0.0)) continue;  // the add could not have made it
+                    double dS = edge_move_dS(u, v, false, 0.0, opts);
+                    if (!std::isfinite(dS)) continue;
+                    // P_fwd(w0 -> 0) = 1; P_rev(0 -> w0) = q
+                    if (accept(-beta * dS + std::log(q))) {
+                        apply_edge_move(u, v, false, 0.0, opts);
+                        if (po_x > 0.0) xvals.sync(k0, c0 > 1);
+                        total_dS += dS;
+                        ++nmoves;
+                    }
                 }
             }
         }
@@ -2237,6 +2851,7 @@ private:
     std::vector<double> _f;
 
     // Gram-matrix sufficient statistics for DYN_PSEUDO_NORMAL
+    size_t _n_bisect = 0;  // bisection samplers built by mcmc_sweep()
     bool _use_gram = false;
     double _M_eff = 0.0;
     std::vector<double> _G, _s_sum;
@@ -2695,7 +3310,8 @@ Rcpp::List cpp_dynamics_reconstruct(
     bool dc, bool dist, Rcpp::List prior_opts,
     int niter, int nsamples, int burnin, int thin, double beta,
     int k_cand, double w_step, double t_step, double tol, double q_max,
-    int refresh_every = 3, bool merge_split = true, double pold = 0.5) {
+    int refresh_every = 3, bool merge_split = true, double pold = 0.5,
+    bool bisection = false, double pxu = 0.1, double ptu = 0.1) {
     DynamicsEngine eng = build_dynamics_engine(
         model, N, directed, self_loops, s_list, f_mat, has_zero, exposed, positive,
         pslack, xmin, xmax, tmin, tmax, init_edges, init_x, init_theta, bs_list,
@@ -2778,13 +3394,15 @@ Rcpp::List cpp_dynamics_reconstruct(
     if (nsamples > 0) {
         double beta_samp = std::isinf(beta) ? 1.0 : beta;
         for (int b = 0; b < burnin; ++b) {
-            eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold, merge_split);
+            eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves,
+                           pold, merge_split, bisection, pxu, ptu);
             if ((b & 7) == 0) Rcpp::checkUserInterrupt();
         }
         int thin_n = std::max(1, thin);
         for (int s = 0; s < nsamples; ++s) {
             for (int t = 0; t < thin_n; ++t) {
-                eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves, pold, merge_split);
+                eng.mcmc_sweep(rng, beta_samp, cands, opts, w_step, t_step, true, total_dS, nattempts, nmoves,
+                               pold, merge_split, bisection, pxu, ptu);
             }
             for (const auto& [k, w] : eng.weights()) {
                 edge_cnt[k] += 1;
@@ -2868,7 +3486,7 @@ Rcpp::List cpp_dynamics_reconstruct(
         th_mean = Rcpp::clone(fin_theta);
     }
 
-    return Rcpp::List::create(
+    Rcpp::List out = Rcpp::List::create(
         Rcpp::Named("from") = m_u,
         Rcpp::Named("to") = m_v,
         Rcpp::Named("prob") = m_prob,
@@ -2887,6 +3505,8 @@ Rcpp::List cpp_dynamics_reconstruct(
         Rcpp::Named("dS") = total_dS,
         Rcpp::Named("nattempts") = static_cast<double>(nattempts),
         Rcpp::Named("nmoves") = static_cast<double>(nmoves));
+    out["nbisect"] = static_cast<double>(eng.n_bisect());
+    return out;
 }
 
 // ---------------------------------------------------------------------------

@@ -233,6 +233,23 @@
   co-clustering probabilities of two chains differed by 0.40 on average.
   With the new moves the four chains agree (0.012 or less). Edge
   probabilities and mean weights agreed between chains before and after.
+* New option `bisection` of `reconstruct_dynamics()`, off by default. With
+  `bisection = TRUE`, sampling (`nsamples > 0`) also proposes new weights
+  and node parameters from graph-tool's bisection sampler, which
+  approximates the conditional distribution of a value from the points
+  evaluated while its minimum is located, and an added edge draws its
+  weight from the same sampler instead of a uniform window. `pxu` and `ptu`
+  (0.1, as in graph-tool) are then the probabilities that a proposed value
+  already in use is drawn uniformly, and otherwise it is the one nearest to
+  a draw from the sampler. It helps when the random walk seldom has a new
+  value accepted (0.001 of the proposals on a 100-node pseudo-normal
+  example, against 0.06 to 0.07 from the sampler). A sweep costs 3.3 times
+  more on that example and 5.6 times more on a 30-node pseudo-Ising one,
+  and edge probabilities and partitions agree between chains without it.
+  The sampled posterior is the same: on 14 enumerable models the total
+  variation distance to the exact posterior stays at the level of
+  independent samples. The default gives the same output as before for the
+  same seed.
 * `minimize_ranked_blockmodel_dl()` and
   `minimize_nested_ranked_blockmodel_dl()` are about 10 times faster and
   find shorter description lengths. On the C. elegans neural network (297

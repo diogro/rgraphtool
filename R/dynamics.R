@@ -607,7 +607,8 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
                                  xl1 = NULL, tl1 = NULL,
                                  normal = NULL, mu = NULL, sigma = NULL,
                                  refresh_every = 3L, merge_split = TRUE,
-                                 pold = 0.5) {
+                                 pold = 0.5, bisection = FALSE,
+                                 pxu = 0.1, ptu = 0.1) {
   .check_dynamics_state(state)
   niter <- as.integer(niter)
   nsamples <- as.integer(nsamples)
@@ -623,6 +624,21 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
   pold <- as.numeric(pold)
   if (length(pold) != 1L || is.na(pold) || pold < 0 || pold > 1) {
     stop("pold must be a number between 0 and 1", call. = FALSE)
+  }
+  if (!is.logical(bisection) || length(bisection) != 1L || is.na(bisection)) {
+    stop("bisection must be TRUE or FALSE", call. = FALSE)
+  }
+  if (!bisection && (!missing(pxu) || !missing(ptu)) &&
+      !(isTRUE(all.equal(pxu, 0.1)) && isTRUE(all.equal(ptu, 0.1)))) {
+    warning("pxu and ptu are only used with bisection = TRUE", call. = FALSE)
+  }
+  pxu <- as.numeric(pxu)
+  if (length(pxu) != 1L || is.na(pxu) || pxu < 0 || pxu > 1) {
+    stop("pxu must be a number between 0 and 1", call. = FALSE)
+  }
+  ptu <- as.numeric(ptu)
+  if (length(ptu) != 1L || is.na(ptu) || ptu < 0 || ptu > 1) {
+    stop("ptu must be a number between 0 and 1", call. = FALSE)
   }
 
   opts <- .dyn_merge_prior(
@@ -642,7 +658,7 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
     state$degree_corrected, state$dist, opts,
     niter, nsamples, burnin, thin, as.numeric(beta),
     k_cand, as.numeric(w_step), as.numeric(t_step), as.numeric(tol), state$q_max,
-    refresh_every, merge_split, pold
+    refresh_every, merge_split, pold, bisection, pxu, ptu
   )
 
   edges_df <- data.frame(
@@ -692,7 +708,8 @@ reconstruct_dynamics <- function(state, niter = 25L, nsamples = 0L, burnin = 50L
       nll = res$nll,
       dS = res$dS,
       nattempts = res$nattempts,
-      nmoves = res$nmoves
+      nmoves = res$nmoves,
+      nbisect = res$nbisect
     ),
     class = "rgraphtool_dynamics_reconstruction"
   )

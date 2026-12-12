@@ -104,7 +104,8 @@ reconstruct_dynamics(state, niter = 25L, nsamples = 0L, burnin = 50L,
   thin = 2L, beta = Inf, k_cand = 20L, w_step = 0.25, t_step = 0.25,
   tol = 1e-4, threshold = 0.5, sbm = NULL, xdist = NULL, tdist = NULL,
   xl1 = NULL, tl1 = NULL, normal = NULL, mu = NULL, sigma = NULL,
-  refresh_every = 3L, merge_split = TRUE, pold = 0.5)
+  refresh_every = 3L, merge_split = TRUE, pold = 0.5, bisection = FALSE,
+  pxu = 0.1, ptu = 0.1)
 
 reconstruct_l1_path(state, xl1_values = c(0.25, 0.5, 1, 2, 5, 10),
   tl1 = 0.1, sbm = FALSE, niter = 20L, truth = NULL, k_cand = 20L,
@@ -195,6 +196,36 @@ dynamics_transmission_probs(state)
   nodes of a value together, or as the weight of the first edge). It
   corresponds to \code{pold / (pold + pnew)} in graph-tool, whose default
   is also one half.}
+  \item{bisection}{If \code{TRUE}, finite-temperature sampling also uses
+  graph-tool's bisection sampler. It locates the minimum of the part of the
+  description length that depends on one weight or node parameter, and
+  draws a new value from an approximation of the conditional distribution
+  built from the points evaluated on the way. Each weight and node
+  parameter then gets two proposals per sweep, the random-walk step and a
+  draw from the sampler, and an added edge draws its weight from the
+  sampler instead of the uniform window. The sampled posterior is the same
+  either way; only the mixing and the cost change. Each sampler takes about
+  12 evaluations of the likelihood of the end nodes, so a sweep took 5.6
+  times longer on a pseudo-Ising example with 30 nodes and 500 samples, 3.3
+  times on a pseudo-normal one with 100 nodes and 300 samples, and 8 to 15
+  times on models of 20 nodes. It is worth this when the random walk
+  seldom has a new value accepted (0.001 of the proposals in the
+  pseudo-normal example, against 0.06 to 0.07 from the sampler), or when
+  the weights start farther from their posterior than steps of
+  \code{w_step} can cover in the sweeps available. It is not worth it when
+  only the edge probabilities and the partition are wanted: in the
+  pseudo-Ising example these agreed between chains without it, and the
+  number of distinct weights mixed slowly with and without it. The default
+  \code{FALSE} builds no sampler. The number built is returned as
+  \code{nbisect}.}
+  \item{pxu, ptu}{Used only with \code{bisection = TRUE} (changing them
+  without it gives a warning). Probability, between 0 and 1, that a value
+  in use proposed alongside the bisection sampler (see \code{pold}) is
+  drawn uniformly from the values in use (\code{pxu} for weights,
+  \code{ptu} for node parameters); otherwise it is the value in use
+  nearest to a draw from the sampler. Alongside the random walk the value
+  in use is always drawn uniformly. The names and the default of 0.1 are
+  graph-tool's.}
   \item{threshold}{Marginal edge-probability threshold for the returned
   \code{graph}.}
   \item{xl1_values}{Grid of L1 regularization strengths \eqn{\lambda} swept
