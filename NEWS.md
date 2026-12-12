@@ -1,4 +1,4 @@
-# rgraphtool 0.9.1
+# rgraphtool 0.10.0
 
 * The bipartite minimizers (`minimize_bipartite_blockmodel_dl()`,
   `minimize_nested_bipartite_blockmodel_dl()`) now search as graph-tool 4.2's

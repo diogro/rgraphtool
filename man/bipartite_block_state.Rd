@@ -129,7 +129,7 @@ compare_bipartite_models(graph, type = NULL, weights = NULL, types = NULL,
   search to the next; \code{merge_sweeps} (10), the merge partners tried per
   block; \code{mh_sweeps} (10), the most single-vertex sweeps after the merges
   of a level. A smaller \code{r} is faster and finds worse fits. Before
-  0.9.1 \code{r} was the divisor (default 2), so a value above 1 is read as
+  0.10.0 \code{r} was the divisor (default 2), so a value above 1 is read as
   \code{1 / r}.}
   \item{init_blocks}{Optional warm-start block assignment vector.}
   \item{state}{A bipartite or nested bipartite block state.}

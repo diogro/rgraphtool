@@ -272,7 +272,7 @@ minimize_bipartite_blockmodel_dl <- function(graph, type = NULL,
 }
 
 # Search controls of the bipartite minimisers, with graph-tool's defaults.
-# `r` is the fraction of blocks kept from one level to the next. Before 0.9.1
+# `r` is the fraction of blocks kept from one level to the next. Before 0.10.0
 # it was the divisor (default 2), so a value above 1 is read as 1 / r.
 bipartite_search_control <- function(control) {
   known <- c("r", "merge_sweeps", "mh_sweeps", "n_cand")
